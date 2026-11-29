@@ -8,7 +8,7 @@ import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
-  complete, knowledgeFor, systemPrompt, invalidateKnowledge,
+  complete, knowledgeFor, systemPrompt, invalidateKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
 import { speak, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable } from './kami-voice.js';
 
@@ -117,8 +117,10 @@ export function mountKami({ me } = {}) {
     if (e.type === 'start') setState('speaking');
     if (e.type === 'end' && state === 'speaking') setState('idle');
     if (e.type === 'engine') {
-      engineChip.hidden = e.engine === 'studio';
-      engineChip.textContent = e.engine === 'studio' ? '' : 'BROWSER VOICE · VOICESTUDIO OFFLINE';
+      engineChip.hidden = e.engine !== 'browser' || getSettings().voiceSource === 'browser';
+      const r = String(e.reason || '');
+      const why = /quota|429|exhaust/i.test(r) ? 'GEMINI VOICE OUT OF QUOTA' : /no gemini key/i.test(r) ? 'NO GEMINI KEY' : /voicestudio/i.test(r) ? 'VOICESTUDIO OFFLINE' : /gemini/i.test(r) ? 'GEMINI VOICE FAILED' : 'VOICE UNAVAILABLE';
+      engineChip.textContent = `BROWSER VOICE · ${why}`;
       engineChip.title = e.reason ? `${e.reason} — open voice settings` : 'Voice settings';
     }
   });
@@ -210,6 +212,7 @@ export function mountKami({ me } = {}) {
     const flash = () => { saved.textContent = 'Saved'; clearTimeout(savedTimer); savedTimer = setTimeout(() => { saved.textContent = ''; }, 1400); };
     const save = (patch) => { saveSettings(patch); flash(); };
 
+    const testers = [];
     const keyRows = s.keys.map((k, i) => {
       const chip = el('span', { class: 'km-chip' });
       const dot = el('i', { class: 'km-dot' });
@@ -220,7 +223,7 @@ export function mountKami({ me } = {}) {
       const paintRow = () => {
         const p = providerOf(keyIn.value);
         chip.textContent = p ? PROVIDERS[p].label.toUpperCase() : keyIn.value.trim() ? 'UNKNOWN' : '—';
-        modelIn.placeholder = p ? PROVIDERS[p].model : 'model (optional)';
+        modelIn.placeholder = p ? `model: ${PROVIDERS[p].model}` : 'model (optional)';
         const st = slotStatus(i);
         dot.dataset.s = st;
         dot.title = { active: 'In use', ready: 'Ready', resting: 'Ran out — resting, will retry', refused: 'Refused — check this key', unknown: 'Unknown key type', empty: 'Empty' }[st];
@@ -229,12 +232,19 @@ export function mountKami({ me } = {}) {
         const keys = getSettings().keys.map((x) => ({ ...x }));
         const changed = keys[i].key !== keyIn.value.trim();
         keys[i] = { key: keyIn.value.trim(), model: modelIn.value.trim() };
-        save({ keys }); if (changed) resetSlot(i); paintRow();
+        save({ keys }); if (changed) { resetSlot(i); forgetModels(); result.textContent = ''; } paintRow();
       };
+      const result = el('div', { class: 'km-result', 'aria-live': 'polite' });
+      testers.push(async () => {
+        if (!keyIn.value.trim()) { result.textContent = ''; return; }
+        result.dataset.ok = ''; result.textContent = 'Testing…';
+        const r = await testSlot(i);
+        result.dataset.ok = r.ok ? '1' : '0'; result.textContent = r.message; paintRow();
+      });
       keyIn.addEventListener('change', commit); modelIn.addEventListener('change', commit);
       keyIn.addEventListener('input', paintRow);
       paintRow();
-      return el('div', { class: 'km-keyrow' }, el('span', { class: 'km-num', text: String(i + 1) }), dot, keyIn, eyeBtn, chip, modelIn);
+      return el('div', { class: 'km-keyrow' }, el('span', { class: 'km-num', text: String(i + 1) }), dot, keyIn, eyeBtn, chip, modelIn, result);
     });
 
     const field = (label, value, onChange, attrs = {}) => {
@@ -247,26 +257,44 @@ export function mountKami({ me } = {}) {
       b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); onChange(v); });
       return el('div', { class: 'km-trow' }, el('div', {}, el('b', { text: label }), el('span', { text: sub })), b);
     };
-    const vsState = el('span', { class: 'km-vs', text: 'Checking…' });
+    const select = (label, value, options, onChange) => {
+      const sel = el('select', { class: 'km-in km-select' }, options.map(([v, t]) => el('option', { value: v, selected: v === value, text: t })));
+      sel.addEventListener('change', () => onChange(sel.value));
+      return el('label', { class: 'km-field' }, el('span', { class: 'km-lab', text: label }), sel);
+    };
+    const vsState = el('span', { class: 'km-vs' });
     const checkVS = async () => { vsState.textContent = 'Checking…'; vsState.dataset.ok = ''; const ok = await studioReachable(); vsState.textContent = ok ? 'Connected' : 'Not reachable'; vsState.dataset.ok = ok ? '1' : '0'; };
-    checkVS();
+    const studioBox = el('div', { class: 'km-sub' },
+      el('div', { class: 'km-subhead' }, el('span', { text: 'VoiceStudio' }), vsState),
+      field('Address', s.voiceUrl, (v) => { save({ voiceUrl: v.trim() || 'http://localhost:3900' }); checkVS(); }, { type: 'url' }),
+      field('Voice (profile name or id)', s.voice, (v) => save({ voice: v.trim() || 'default' })),
+      field('Style', s.voiceStyle, (v) => save({ voiceStyle: v.trim() })));
+    const geminiBox = el('div', { class: 'km-sub' },
+      select('Gemini voice', s.geminiVoice || 'Charon', [['Charon', 'Charon — deep, measured'], ['Algieba', 'Algieba — smooth'], ['Alnilam', 'Alnilam — firm'], ['Iapetus', 'Iapetus — clear'], ['Orus', 'Orus — firm'], ['Fenrir', 'Fenrir — intense'], ['Enceladus', 'Enceladus — breathy'], ['Gacrux', 'Gacrux — mature']], (v) => save({ geminiVoice: v })));
+    const paintSource = (src) => {
+      geminiBox.hidden = !(src === 'auto' || src === 'gemini');
+      studioBox.hidden = src !== 'studio';
+      if (src === 'studio') checkVS();
+    };
+    paintSource(s.voiceSource || 'auto');
 
     settingsView.replaceChildren(
       el('div', { class: 'km-sethead' },
         el('button', { type: 'button', class: 'km-back', onclick: () => showSettings(false) }, ic('chevronLeft', 16), 'Back'), saved),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'API KEYS' }),
-        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. Gemini, Claude, OpenAI, Groq and OpenRouter keys are detected automatically. Saved on this device.' }),
-        el('div', { class: 'km-keys' }, keyRows)),
-      el('section', { class: 'km-sec' },
-        el('h3', {}, 'VOICE ', vsState),
-        field('VoiceStudio address', s.voiceUrl, (v) => { save({ voiceUrl: v.trim() || 'http://localhost:3900' }); checkVS(); }, { type: 'url' }),
-        field('Voice (profile name or id)', s.voice, (v) => save({ voice: v.trim() || 'default' })),
-        field('Style', s.voiceStyle, (v) => save({ voiceStyle: v.trim() })),
-        field('Speed', s.voiceSpeed, (v) => save({ voiceSpeed: Math.min(1.5, Math.max(0.5, Number(v) || 0.92)) }), { type: 'number', step: '0.02', min: '0.5', max: '1.5' }),
+        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. Gemini, NVIDIA, Claude, OpenAI, Groq and OpenRouter keys are detected automatically, and Gemini / NVIDIA pick their newest model by themselves. Saved on this device.' }),
+        el('div', { class: 'km-keys' }, keyRows),
         el('div', { class: 'km-actions' },
-          el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: () => { unlockAudio(); speak('I am Kami. Everything in Architect, I see.'); } }),
-          el('button', { type: 'button', class: 'km-btn', text: 'Check again', onclick: checkVS }))),
+          el('button', { type: 'button', class: 'km-btn', text: 'Test keys', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await Promise.all(testers.map((t) => t())); b.disabled = false; } }))),
+      el('section', { class: 'km-sec' },
+        el('h3', { text: 'VOICE' }),
+        select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Gemini voice, browser if it fails'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
+        geminiBox,
+        studioBox,
+        field('Depth (0.75 deepest – 1 natural)', s.voiceDepth ?? 0.9, (v) => save({ voiceDepth: Math.min(1, Math.max(0.75, Number(v) || 0.9)) }), { type: 'number', step: '0.05', min: '0.75', max: '1' }),
+        el('div', { class: 'km-actions' },
+          el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: () => { unlockAudio(); speak('I am Kami. Everything in Architect, I see.'); } }))),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'PRIVACY' }),
         toggleRow('Include private Organs', 'Off: Organs are left out of every search.', s.organs, (v) => { save({ organs: v }); invalidateKnowledge(); }),

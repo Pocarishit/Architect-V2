@@ -1,10 +1,12 @@
-// ARCHITECT — Kami's voice and ears (Nov 29g).
+// ARCHITECT — Kami's voice and ears (Nov 29g; Gemini voice Nov 29h).
+// Nov 29h: Auto speaks with Gemini's text-to-speech (deep "Charon" voice, pitched down a little) using your
+// Gemini keys from the API KEYS list — nothing to install. VoiceStudio stays available as a choice.
 // Speaks through VoiceStudio running on this computer (its OpenAI-style /v1/audio/speech, default
 // http://localhost:3900), with a deep voice-design style ("male, middle-aged, very low pitch"). Text is split
 // into sentences; the next one is generated while the current one plays, so Kami starts talking quickly.
 // If VoiceStudio can't be reached, Kami says so (a chip in the panel) and uses the deepest browser voice
 // instead — never silently. Listening uses the browser's speech recognition (Chrome / Edge).
-import { getSettings } from './kami-brain.js';
+import { getSettings, providerOf, geminiModel } from './kami-brain.js';
 
 let ctx = null, analyser = null, audio = null, buf = null;
 let synthLevel = 0, synthTimer = 0;
@@ -94,6 +96,9 @@ function playUrl(url, id) {
     const done = () => { audio.onended = audio.onerror = null; URL.revokeObjectURL(url); resolve(); };
     audio.onended = done; audio.onerror = done;
     audio.src = url;
+    const depth = Math.min(1, Math.max(0.75, Number(getSettings().voiceDepth) || 0.9));
+    audio.preservesPitch = false; audio.mozPreservesPitch = false; audio.webkitPreservesPitch = false;
+    audio.defaultPlaybackRate = depth; audio.playbackRate = depth;
     audio.play().catch(done);
   });
 }
@@ -126,7 +131,70 @@ function speakBrowser(parts, id) {
   });
 }
 
-/** Speak a reply. Resolves when done (or interrupted). Emits {type:'engine', engine:'studio'|'browser', reason?}. */
+// ── Gemini text-to-speech: raw 24 kHz PCM back → wrapped as WAV for the audio element ──
+const TTS_COOL = 'architect.kami.ttscool';
+const coolMap = () => { try { return JSON.parse(localStorage.getItem(TTS_COOL)) || {}; } catch { return {}; } };
+const setCool = (m) => { try { localStorage.setItem(TTS_COOL, JSON.stringify(m)); } catch {} };
+export const hasGeminiKey = () => getSettings().keys.some((k) => providerOf(k.key) === 'gemini');
+
+function pcmToWav(b64, rate = 24000) {
+  const bin = atob(b64);
+  const n = bin.length;
+  const out = new Uint8Array(44 + n);
+  const v = new DataView(out.buffer);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) out[44 + i] = bin.charCodeAt(i);
+  return new Blob([out], { type: 'audio/wav' });
+}
+
+async function geminiClip(text, signal) {
+  const s = getSettings();
+  const keys = s.keys.map((k, i) => ({ key: (k.key || '').trim(), i })).filter((k) => providerOf(k.key) === 'gemini');
+  if (!keys.length) throw new Error('No Gemini key for the voice');
+  const cool = coolMap();
+  let last = null;
+  for (const k of keys) {
+    if (cool[k.i] > Date.now()) { last = new Error('Gemini voice is out of quota for now'); continue; }
+    const model = await geminiModel(k.key, 'tts');
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(k.key)}`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `${s.voicePrompt || 'Say in a deep, slow, calm and commanding voice, like an ancient all-knowing god'}: ${text}` }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || 'Charon' } } } },
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      const msg = String(data?.error?.message || res.statusText);
+      last = new Error(`Gemini voice ${res.status}: ${msg.slice(0, 140)}`);
+      if (res.status === 429 || /quota|exhaust|rate/i.test(msg)) { cool[k.i] = Date.now() + 10 * 60_000; setCool(cool); }
+      continue;
+    }
+    const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
+    if (!part) { last = new Error('Gemini sent no audio'); continue; }
+    const rate = Number(String(part.inlineData.mimeType || '').match(/rate=(\d+)/)?.[1]) || 24000;
+    return URL.createObjectURL(pcmToWav(part.inlineData.data, rate));
+  }
+  throw last || new Error('Gemini voice failed');
+}
+
+function enginesFor() {
+  const src = getSettings().voiceSource || 'auto';
+  if (src === 'browser') return ['browser'];
+  if (src === 'gemini') return ['gemini', 'browser'];
+  if (src === 'studio') return ['studio', 'browser'];
+  const list = [];
+  if (hasGeminiKey()) list.push('gemini');
+  if (studioSeen && Date.now() > downUntil) list.push('studio');
+  list.push('browser');
+  return list;
+}
+let studioSeen = false; // VoiceStudio answered at least once on this device
+
+/** Speak a reply. Resolves when done (or interrupted). Emits {type:'engine', engine:'gemini'|'studio'|'browser', reason?}. */
 export async function speak(text) {
   stopSpeaking();
   const id = ++queueId;
@@ -135,33 +203,43 @@ export async function speak(text) {
   unlockAudio();
   speaking = true;
   emit({ type: 'start' });
+  let reason = '';
+  const engines = enginesFor();
+  if (getSettings().voiceSource === 'studio' && Date.now() < downUntil) reason = 'VoiceStudio isn’t reachable';
 
-  let useStudio = Date.now() > downUntil;
-  if (useStudio) {
+  for (const engine of engines) {
+    if (engine === 'browser') break;
+    if (engine === 'studio' && Date.now() < downUntil) continue;
+    // Gemini: few, larger pieces (each piece is one request against your quota); VoiceStudio: sentence by sentence
+    const pieces = engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : parts;
+    const clip = engine === 'gemini' ? geminiClip : studioClip;
     const ctl = new AbortController();
-    const kill = () => ctl.abort();
-    const watch = setInterval(() => { if (id !== queueId) kill(); }, 120);
+    const watch = setInterval(() => { if (id !== queueId) ctl.abort(); }, 120);
+    let played = 0;
     try {
-      let nextClip = studioClip(parts[0], ctl.signal);
-      for (let i = 0; i < parts.length; i++) {
-        const url = await nextClip;
-        if (i + 1 < parts.length) { nextClip = studioClip(parts[i + 1], ctl.signal); nextClip.catch(() => {}); }
-        if (i === 0) emit({ type: 'engine', engine: 'studio' });
+      let next = clip(pieces[0], ctl.signal);
+      for (let i = 0; i < pieces.length; i++) {
+        const url = await next;
+        if (i + 1 < pieces.length) { next = clip(pieces[i + 1], ctl.signal); next.catch(() => {}); }
+        if (i === 0) emit({ type: 'engine', engine });
         await playUrl(url, id);
+        played = i + 1;
         if (id !== queueId) break;
       }
       clearInterval(watch);
+      if (engine === 'studio') studioSeen = true;
       if (id === queueId) { speaking = false; emit({ type: 'end' }); }
       return;
     } catch (e) {
       clearInterval(watch);
       if (id !== queueId) return;
-      downUntil = Date.now() + 30_000;
-      emit({ type: 'engine', engine: 'browser', reason: e?.message || 'VoiceStudio isn’t reachable' });
+      if (engine === 'studio') downUntil = Date.now() + 30_000;
+      reason = e?.message || `${engine} voice failed`;
+      if (played) { parts.splice(0, parts.length, ...pieces.slice(played).join(' ').match(/[^.!?…]+[.!?…]*/g) || []); }
     }
-  } else emit({ type: 'engine', engine: 'browser', reason: 'VoiceStudio isn’t reachable' });
-
-  if ('speechSynthesis' in window) await speakBrowser(parts, id);
+  }
+  emit({ type: 'engine', engine: 'browser', reason: reason || 'Browser voice' });
+  if ('speechSynthesis' in window && parts.length) await speakBrowser(parts, id);
   if (id === queueId) { speaking = false; emit({ type: 'end' }); }
 }
 
@@ -170,7 +248,7 @@ export async function studioReachable() {
   const base = String(getSettings().voiceUrl || '').replace(/\/+$/, '');
   const ctl = new AbortController();
   const stop = setTimeout(() => ctl.abort(), 2500);
-  try { const r = await fetch(`${base}/v1/models`, { signal: ctl.signal }); if (r.ok) downUntil = 0; return r.ok; } catch { return false; } finally { clearTimeout(stop); }
+  try { const r = await fetch(`${base}/v1/models`, { signal: ctl.signal }); if (r.ok) { downUntil = 0; studioSeen = true; } return r.ok; } catch { return false; } finally { clearTimeout(stop); }
 }
 
 // ── ears ────────────────────────────────────────────────────────────────────────────────────────────────

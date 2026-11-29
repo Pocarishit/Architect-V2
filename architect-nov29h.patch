@@ -1,0 +1,610 @@
+diff --git a/api/kami.js b/api/kami.js
+new file mode 100644
+index 0000000..0f595d4
+--- /dev/null
++++ b/api/kami.js
+@@ -0,0 +1,47 @@
++// ARCHITECT — Kami relay (Nov 29h). Vercel Function (Node.js runtime) at /api/kami.
++// NVIDIA's API (integrate.api.nvidia.com) refuses requests made straight from a browser (no CORS), so Kami
++// sends NVIDIA calls here and this forwards them. Your key travels in the request's Authorization header and
++// is never stored. Only NVIDIA's chat and model-list endpoints are reachable, and only from your own site.
++export const config = { maxDuration: 60 }; // big NVIDIA models can take a while to answer
++
++const TARGETS = {
++  nvidia: {
++    chat: { method: 'POST', url: 'https://integrate.api.nvidia.com/v1/chat/completions' },
++    models: { method: 'GET', url: 'https://integrate.api.nvidia.com/v1/models' },
++  },
++};
++
++const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
++
++async function handler(req) {
++  const url = new URL(req.url);
++  // same site only: browsers always send Origin on POST and on cross-site GET
++  const origin = req.headers.get('origin');
++  if (origin && new URL(origin).host !== url.host) return json(403, { error: { message: 'Not allowed from this origin.' } });
++
++  const t = TARGETS[url.searchParams.get('to')]?.[url.searchParams.get('path')];
++  if (!t) return json(404, { error: { message: 'Unknown relay target.' } });
++  if (req.method !== t.method) return json(405, { error: { message: `Use ${t.method}.` } });
++  const auth = req.headers.get('authorization') || '';
++  if (!/^Bearer\s+nvapi-[\w-]{10,}$/.test(auth)) return json(401, { error: { message: 'Missing or malformed NVIDIA key.' } });
++
++  let body;
++  if (t.method === 'POST') {
++    body = await req.text();
++    if (body.length > 400_000) return json(413, { error: { message: 'Request too large.' } });
++    try { const b = JSON.parse(body); b.stream = false; body = JSON.stringify(b); } catch { return json(400, { error: { message: 'Bad JSON.' } }); }
++  }
++  try {
++    const res = await fetch(t.url, {
++      method: t.method,
++      headers: { Authorization: auth, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
++      body,
++    });
++    return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': res.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' } });
++  } catch {
++    return json(502, { error: { message: 'Couldn’t reach NVIDIA.' } });
++  }
++}
++
++export const GET = handler;
++export const POST = handler;
+diff --git a/css/kami.css b/css/kami.css
+index 11a1662..c4253d2 100644
+--- a/css/kami.css
++++ b/css/kami.css
+@@ -129,6 +129,19 @@
+ .km-ibtn { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-3); cursor: pointer; }
+ .km-ibtn:hover { background: var(--s3); color: var(--fg); }
+ .km-chip { min-width: 56px; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--line-2); font: 600 9px/1 var(--f-mono); letter-spacing: .08em; color: var(--fg-2); text-align: center; }
++.km-result { grid-column: 3 / 6; font: 500 11px/1.4 var(--f-mono); color: var(--fg-3); overflow-wrap: anywhere; }
++.km-result:empty { display: none; }
++.km-result[data-ok="1"] { color: #7fd6a4; }
++.km-result[data-ok="0"] { color: #e2a07b; }
++.km-select { font-family: var(--f-sans, inherit); appearance: none; -webkit-appearance: none; padding-right: 30px; cursor: pointer;
++  background-image: linear-gradient(45deg, transparent 50%, var(--fg-3) 50%), linear-gradient(135deg, var(--fg-3) 50%, transparent 50%);
++  background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
++.km-select option { background: var(--s1); color: var(--fg); }
++.km-sub { margin: 2px 0 10px; }
++.km-sub[hidden] { display: none; }
++.km-subhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12px; color: var(--fg-2); }
++.km-subhead .km-vs { font: 600 9.5px/1 var(--f-mono); }
++.km-btn:disabled { opacity: .5; cursor: default; }
+ .km-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+ .km-lab { font-size: 12px; color: var(--fg-2); }
+ .km-vs { padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line-2); letter-spacing: .06em; }
+diff --git a/js/ai/kami-brain.js b/js/ai/kami-brain.js
+index 690ecf3..7baa94d 100644
+--- a/js/ai/kami-brain.js
++++ b/js/ai/kami-brain.js
+@@ -4,7 +4,9 @@
+ //    grounded and the request stays small.
+ // 2) Who answers: up to five API keys, used in order. When one runs out (quota / rate limit) or is refused,
+ //    Kami moves to the next and remembers which one is working. Keys are detected from their prefix:
+-//    AIza… Gemini · sk-ant-… Claude · gsk_… Groq · sk-or-… OpenRouter · sk-… OpenAI.
++//    AIza… Gemini · nvapi-… NVIDIA · sk-ant-… Claude · gsk_… Groq · sk-or-… OpenRouter · sk-… OpenAI.
++//    Nov 29h: Gemini and NVIDIA pick their newest chat model by themselves ("auto"); NVIDIA goes through
++//    /api/kami on your Vercel site, because NVIDIA's API refuses calls made straight from a browser.
+ import { api } from '../data/api.js';
+ import { loadMyVars, myVars } from '../data/myvars.js';
+ import { getPref, setPref, loadPrefs } from '../data/prefs.js';
+@@ -18,6 +20,10 @@ export const DEFAULTS = {
+   voice: 'default',
+   voiceStyle: 'male, middle-aged, very low pitch',
+   voiceSpeed: 0.92,
++  voiceSource: 'auto', // auto (Gemini → VoiceStudio → browser) | gemini | studio | browser
++  geminiVoice: 'Charon',
++  voiceDepth: 0.9, // playback rate with pitch following it: lower = deeper and slower
++  voicePrompt: '',
+   speak: true,
+   organs: false,
+   sync: false,
+@@ -55,7 +61,8 @@ export async function syncSettingsIn() {
+ 
+ // ── providers ───────────────────────────────────────────────────────────────────────────────────────────
+ export const PROVIDERS = {
+-  gemini: { label: 'Gemini', model: 'gemini-2.5-flash' },
++  gemini: { label: 'Gemini', model: 'auto' },
++  nvidia: { label: 'NVIDIA', model: 'auto' },
+   anthropic: { label: 'Claude', model: 'claude-haiku-4-5' },
+   groq: { label: 'Groq', model: 'llama-3.3-70b-versatile' },
+   openrouter: { label: 'OpenRouter', model: 'openrouter/auto' },
+@@ -65,6 +72,7 @@ export function providerOf(key) {
+   const k = String(key || '').trim();
+   if (!k) return null;
+   if (k.startsWith('AIza')) return 'gemini';
++  if (k.startsWith('nvapi-')) return 'nvidia';
+   if (k.startsWith('sk-ant-')) return 'anthropic';
+   if (k.startsWith('gsk_')) return 'groq';
+   if (k.startsWith('sk-or-')) return 'openrouter';
+@@ -79,14 +87,19 @@ async function post(url, headers, body, ms = 60_000) {
+   const stop = setTimeout(() => ctl.abort(), ms);
+   let res;
+   try {
+-    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctl.signal });
++    res = await fetch(url, body === undefined
++      ? { method: 'GET', headers, signal: ctl.signal }
++      : { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ctl.signal });
+   } catch {
+     throw new KeyError(ctl.signal.aborted ? 'The model took too long to answer.' : 'Can’t reach the model. Check your connection.', 'network', 0);
+   } finally { clearTimeout(stop); }
+   const text = await res.text();
+   let data = null; try { data = JSON.parse(text); } catch {}
++  if (url.startsWith('/api/kami') && (res.status === 404 || res.status === 405 || (data === null && /<html/i.test(text)))) {
++    throw new KeyError('NVIDIA keys need the /api/kami relay on your Vercel site. Push api/kami.js from the update, then try again.', 'relay', res.status);
++  }
+   if (!res.ok) {
+-    const msg = String(data?.error?.message || data?.error || data?.message || text || res.statusText).slice(0, 300);
++    const msg = String(data?.error?.message || data?.error || data?.detail || data?.message || text || res.statusText).slice(0, 300);
+     const quota = res.status === 429 || res.status === 402 || /quota|exceed|insufficient|credit|billing|rate.?limit|exhausted/i.test(msg);
+     const auth = res.status === 401 || res.status === 403 || /api.?key|unauthori[sz]ed|permission|invalid.*key/i.test(msg);
+     const model = res.status === 404 || /model.*(not.?found|does not exist|unsupported)/i.test(msg);
+@@ -95,27 +108,129 @@ async function post(url, headers, body, ms = 60_000) {
+   return data;
+ }
+ 
+-async function ask(provider, key, model, system, messages) {
++// ── model discovery (Nov 29h): providers retire model names, so "auto" asks the key which models exist ──
++const MKEY = 'architect.kami.models';
++const keyTag = (key) => `${key.slice(0, 6)}…${key.slice(-4)}`;
++function cachedModel(provider, key, kind = 'chat') {
++  const all = read(MKEY, {});
++  const hit = all[`${provider}:${kind}:${keyTag(key)}`];
++  return hit && hit.exp > Date.now() ? hit.model : null;
++}
++function rememberModel(provider, key, model, kind = 'chat') {
++  const all = read(MKEY, {});
++  all[`${provider}:${kind}:${keyTag(key)}`] = { model, exp: Date.now() + 24 * 3600_000 };
++  write(MKEY, all);
++}
++export function forgetModels() { write(MKEY, {}); }
++const verOf = (name) => { const m = String(name).match(/(\d+(?:\.\d+)?)/); return m ? parseFloat(m[1]) : 0; };
++
++async function geminiModels(key) {
++  const d = await post(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`, {}, undefined, 15_000);
++  return (d?.models || []).map((m) => ({ id: String(m.name || '').replace(/^models\//, ''), methods: m.supportedGenerationMethods || [] }));
++}
++export async function geminiModel(key, kind = 'chat') {
++  const c = cachedModel('gemini', key, kind);
++  if (c) return c;
++  let pick = null;
++  try {
++    const list = (await geminiModels(key)).filter((m) => m.methods.includes('generateContent'));
++    if (kind === 'tts') {
++      const tts = list.filter((m) => /tts/i.test(m.id));
++      tts.sort((a, b) => (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || verOf(b.id) - verOf(a.id));
++      pick = tts[0]?.id;
++    } else {
++      const chat = list.filter((m) => /^gemini-[\d.]+-flash/i.test(m.id) && !/tts|image|live|audio|embed|exp|thinking|robotics|computer/i.test(m.id));
++      // stable before preview; then the newest Flash; full Flash before Flash-Lite
++      chat.sort((a, b) => (/preview/.test(a.id) - /preview/.test(b.id)) || verOf(b.id) - verOf(a.id) || (/lite/.test(a.id) - /lite/.test(b.id)));
++      pick = chat[0]?.id;
++    }
++  } catch (e) {
++    if (e.kind === 'auth' || e.kind === 'quota') throw e;
++  }
++  pick = pick || (kind === 'tts' ? 'gemini-3.1-flash-tts-preview' : 'gemini-flash-latest');
++  rememberModel('gemini', key, pick, kind);
++  return pick;
++}
++
++const NV_PREFER = [/llama-3\.3-70b-instruct$/i, /nemotron.*super/i, /llama-3\.1-70b-instruct$/i, /qwen.*instruct/i, /kimi/i, /deepseek/i, /mistral.*large/i, /nemotron/i];
++async function nvidiaModel(key) {
++  const c = cachedModel('nvidia', key);
++  if (c) return c;
++  let pick = null;
++  try {
++    const d = await post('/api/kami?to=nvidia&path=models', { Authorization: `Bearer ${key}` }, undefined, 15_000);
++    const ids = (d?.data || []).map((m) => m.id).filter((id) => id && !/embed|rerank|guard|reward|parse|clip|vision|vl\b|tts|asr|whisper|safety|retriev|nv-|cosmos|sdxl|flux|translate/i.test(id));
++    for (const re of NV_PREFER) { pick = ids.find((id) => re.test(id)); if (pick) break; }
++    pick = pick || ids[0];
++  } catch (e) {
++    if (e.kind === 'auth' || e.kind === 'quota' || e.kind === 'relay') throw e;
++  }
++  pick = pick || 'meta/llama-3.3-70b-instruct';
++  rememberModel('nvidia', key, pick);
++  return pick;
++}
++
++const stripThink = (t) => String(t || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*?<\/think>/i, '').trim();
++
++async function askOnce(provider, key, model, system, messages) {
+   if (provider === 'gemini') {
+     const d = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {}, {
+       systemInstruction: { parts: [{ text: system }] },
+       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+-      generationConfig: { temperature: 0.3, maxOutputTokens: 900 },
++      // newer Gemini models think before answering, and thinking counts toward this limit — keep it roomy
++      generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
+     });
+-    return (d?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('').trim();
++    const cand = d?.candidates?.[0];
++    const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
++    if (!text && (d?.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY')) throw new KeyError('Gemini blocked this answer for safety reasons.', 'other', 200);
++    return text;
+   }
+   if (provider === 'anthropic') {
+     const d = await post('https://api.anthropic.com/v1/messages', {
+       'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
+-    }, { model, system, messages, max_tokens: 900, temperature: 0.3 });
++    }, { model, system, messages, max_tokens: 1200, temperature: 0.3 });
+     return (d?.content || []).map((p) => p.text || '').join('').trim();
+   }
++  const body = { model, temperature: 0.3, max_tokens: provider === 'nvidia' ? 2048 : 1200, messages: [{ role: 'system', content: system }, ...messages] };
++  if (provider === 'nvidia') {
++    const d = await post('/api/kami?to=nvidia&path=chat', { Authorization: `Bearer ${key}` }, body, 90_000);
++    return stripThink(d?.choices?.[0]?.message?.content);
++  }
+   const base = provider === 'groq' ? 'https://api.groq.com/openai/v1' : provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
+   const extra = provider === 'openrouter' ? { 'HTTP-Referer': location.origin, 'X-Title': 'Architect' } : {};
+-  const d = await post(`${base}/chat/completions`, { Authorization: `Bearer ${key}`, ...extra }, {
+-    model, temperature: 0.3, max_tokens: 900, messages: [{ role: 'system', content: system }, ...messages],
+-  });
+-  return String(d?.choices?.[0]?.message?.content || '').trim();
++  const d = await post(`${base}/chat/completions`, { Authorization: `Bearer ${key}`, ...extra }, body);
++  return stripThink(d?.choices?.[0]?.message?.content);
++}
++
++async function ask(provider, key, model, system, messages) {
++  const auto = !model || model === 'auto';
++  const pickModel = async () => (provider === 'gemini' ? geminiModel(key) : provider === 'nvidia' ? nvidiaModel(key) : PROVIDERS[provider].model);
++  const m = auto ? await pickModel() : model;
++  try {
++    return { text: await askOnce(provider, key, m, system, messages), model: m };
++  } catch (e) {
++    // the model was retired (remembered or typed in) → find the newest one that exists, once
++    if (e.kind === 'model' && (provider === 'gemini' || provider === 'nvidia')) {
++      forgetModels();
++      const m2 = await pickModel();
++      if (m2 !== m) return { text: await askOnce(provider, key, m2, system, messages), model: m2 };
++    }
++    throw e;
++  }
++}
++
++/** Send a tiny request with one slot's key. → { ok, model, message } */
++export async function testSlot(i) {
++  const k = getSettings().keys[i];
++  const p = providerOf(k?.key);
++  if (!p) return { ok: false, message: k?.key ? 'Unknown key type.' : 'Empty.' };
++  try {
++    const r = await ask(p, k.key.trim(), (k.model || '').trim(), 'Reply with the single word: ready', [{ role: 'user', content: 'Status?' }]);
++    resetSlot(i);
++    return { ok: true, model: r.model, message: r.text ? `Works · ${r.model}` : `Answered empty · ${r.model}` };
++  } catch (e) {
++    return { ok: false, message: `${e.kind === 'quota' ? 'Out of quota' : e.kind === 'auth' ? 'Refused' : e.kind === 'model' ? 'Model not found' : e.kind === 'relay' ? 'Relay missing' : 'Error'}${e.status ? ` (${e.status})` : ''}: ${e.message}` };
++  }
+ }
+ 
+ // rotation state: { active, cool: { i: untilMs }, dead: { i: reason } } — on this device
+@@ -147,21 +262,22 @@ export async function complete(system, messages) {
+   const fresh = order.filter((k) => !r.dead[k.i] && !(r.cool[k.i] > now));
+   for (const k of fresh.length ? fresh : order.filter((x) => !r.dead[x.i])) {
+     try {
+-      const text = await ask(k.p, k.key.trim(), (k.model || '').trim() || PROVIDERS[k.p].model, system, messages);
++      const { text, model } = await ask(k.p, k.key.trim(), (k.model || '').trim(), system, messages);
+       const r2 = rotation(); r2.active = k.i; delete r2.cool[k.i]; setRotation(r2);
+       if (!text) throw new KeyError('The model sent back an empty answer.', 'other', 200);
+-      return { text, slot: k.i, provider: k.p };
++      return { text, slot: k.i, provider: k.p, model };
+     } catch (e) {
+       lastErr = e;
+       const r2 = rotation();
+       if (e.kind === 'quota') r2.cool[k.i] = Date.now() + 10 * 60_000;
+       else if (e.kind === 'auth') r2.dead[k.i] = e.message;
+       else if (e.kind === 'server' || e.kind === 'network') r2.cool[k.i] = Date.now() + 30_000;
+-      else if (e.kind === 'model') { setRotation(r2); throw new KeyError(`Key ${k.i + 1}: the model “${(k.model || PROVIDERS[k.p].model)}” isn’t available. Set another model for it in settings.`, 'model', e.status); }
++      else if (e.kind === 'model') { setRotation(r2); throw new KeyError(`Key ${k.i + 1}: the model “${k.model || 'auto'}” isn’t available. Clear its model field (auto) or type another.`, 'model', e.status); }
++      else if (e.kind === 'relay') r2.cool[k.i] = Date.now() + 60_000;
+       setRotation(r2);
+     }
+   }
+-  const why = lastErr?.kind === 'quota' ? 'Every key has run out for now.' : lastErr?.kind === 'auth' ? 'Every key was refused. Check them in settings.' : lastErr?.message || 'No key could answer.';
++  const why = lastErr?.kind === 'relay' ? lastErr.message : lastErr?.kind === 'quota' ? 'Every key has run out for now.' : lastErr?.kind === 'auth' ? 'Every key was refused. Check them in settings.' : lastErr?.message || 'No key could answer.';
+   throw new KeyError(why, lastErr?.kind || 'other', lastErr?.status || 0);
+ }
+ 
+diff --git a/js/ai/kami-voice.js b/js/ai/kami-voice.js
+index 62af3fa..995f0a2 100644
+--- a/js/ai/kami-voice.js
++++ b/js/ai/kami-voice.js
+@@ -1,10 +1,12 @@
+-// ARCHITECT — Kami's voice and ears (Nov 29g).
++// ARCHITECT — Kami's voice and ears (Nov 29g; Gemini voice Nov 29h).
++// Nov 29h: Auto speaks with Gemini's text-to-speech (deep "Charon" voice, pitched down a little) using your
++// Gemini keys from the API KEYS list — nothing to install. VoiceStudio stays available as a choice.
+ // Speaks through VoiceStudio running on this computer (its OpenAI-style /v1/audio/speech, default
+ // http://localhost:3900), with a deep voice-design style ("male, middle-aged, very low pitch"). Text is split
+ // into sentences; the next one is generated while the current one plays, so Kami starts talking quickly.
+ // If VoiceStudio can't be reached, Kami says so (a chip in the panel) and uses the deepest browser voice
+ // instead — never silently. Listening uses the browser's speech recognition (Chrome / Edge).
+-import { getSettings } from './kami-brain.js';
++import { getSettings, providerOf, geminiModel } from './kami-brain.js';
+ 
+ let ctx = null, analyser = null, audio = null, buf = null;
+ let synthLevel = 0, synthTimer = 0;
+@@ -94,6 +96,9 @@ function playUrl(url, id) {
+     const done = () => { audio.onended = audio.onerror = null; URL.revokeObjectURL(url); resolve(); };
+     audio.onended = done; audio.onerror = done;
+     audio.src = url;
++    const depth = Math.min(1, Math.max(0.75, Number(getSettings().voiceDepth) || 0.9));
++    audio.preservesPitch = false; audio.mozPreservesPitch = false; audio.webkitPreservesPitch = false;
++    audio.defaultPlaybackRate = depth; audio.playbackRate = depth;
+     audio.play().catch(done);
+   });
+ }
+@@ -126,7 +131,70 @@ function speakBrowser(parts, id) {
+   });
+ }
+ 
+-/** Speak a reply. Resolves when done (or interrupted). Emits {type:'engine', engine:'studio'|'browser', reason?}. */
++// ── Gemini text-to-speech: raw 24 kHz PCM back → wrapped as WAV for the audio element ──
++const TTS_COOL = 'architect.kami.ttscool';
++const coolMap = () => { try { return JSON.parse(localStorage.getItem(TTS_COOL)) || {}; } catch { return {}; } };
++const setCool = (m) => { try { localStorage.setItem(TTS_COOL, JSON.stringify(m)); } catch {} };
++export const hasGeminiKey = () => getSettings().keys.some((k) => providerOf(k.key) === 'gemini');
++
++function pcmToWav(b64, rate = 24000) {
++  const bin = atob(b64);
++  const n = bin.length;
++  const out = new Uint8Array(44 + n);
++  const v = new DataView(out.buffer);
++  const str = (o, t) => { for (let i = 0; i < t.length; i++) out[o + i] = t.charCodeAt(i); };
++  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
++  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true);
++  v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n, true);
++  for (let i = 0; i < n; i++) out[44 + i] = bin.charCodeAt(i);
++  return new Blob([out], { type: 'audio/wav' });
++}
++
++async function geminiClip(text, signal) {
++  const s = getSettings();
++  const keys = s.keys.map((k, i) => ({ key: (k.key || '').trim(), i })).filter((k) => providerOf(k.key) === 'gemini');
++  if (!keys.length) throw new Error('No Gemini key for the voice');
++  const cool = coolMap();
++  let last = null;
++  for (const k of keys) {
++    if (cool[k.i] > Date.now()) { last = new Error('Gemini voice is out of quota for now'); continue; }
++    const model = await geminiModel(k.key, 'tts');
++    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(k.key)}`, {
++      method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
++      body: JSON.stringify({
++        contents: [{ parts: [{ text: `${s.voicePrompt || 'Say in a deep, slow, calm and commanding voice, like an ancient all-knowing god'}: ${text}` }] }],
++        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || 'Charon' } } } },
++      }),
++    });
++    const data = await res.json().catch(() => null);
++    if (!res.ok) {
++      const msg = String(data?.error?.message || res.statusText);
++      last = new Error(`Gemini voice ${res.status}: ${msg.slice(0, 140)}`);
++      if (res.status === 429 || /quota|exhaust|rate/i.test(msg)) { cool[k.i] = Date.now() + 10 * 60_000; setCool(cool); }
++      continue;
++    }
++    const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
++    if (!part) { last = new Error('Gemini sent no audio'); continue; }
++    const rate = Number(String(part.inlineData.mimeType || '').match(/rate=(\d+)/)?.[1]) || 24000;
++    return URL.createObjectURL(pcmToWav(part.inlineData.data, rate));
++  }
++  throw last || new Error('Gemini voice failed');
++}
++
++function enginesFor() {
++  const src = getSettings().voiceSource || 'auto';
++  if (src === 'browser') return ['browser'];
++  if (src === 'gemini') return ['gemini', 'browser'];
++  if (src === 'studio') return ['studio', 'browser'];
++  const list = [];
++  if (hasGeminiKey()) list.push('gemini');
++  if (studioSeen && Date.now() > downUntil) list.push('studio');
++  list.push('browser');
++  return list;
++}
++let studioSeen = false; // VoiceStudio answered at least once on this device
++
++/** Speak a reply. Resolves when done (or interrupted). Emits {type:'engine', engine:'gemini'|'studio'|'browser', reason?}. */
+ export async function speak(text) {
+   stopSpeaking();
+   const id = ++queueId;
+@@ -135,33 +203,43 @@ export async function speak(text) {
+   unlockAudio();
+   speaking = true;
+   emit({ type: 'start' });
++  let reason = '';
++  const engines = enginesFor();
++  if (getSettings().voiceSource === 'studio' && Date.now() < downUntil) reason = 'VoiceStudio isn’t reachable';
+ 
+-  let useStudio = Date.now() > downUntil;
+-  if (useStudio) {
++  for (const engine of engines) {
++    if (engine === 'browser') break;
++    if (engine === 'studio' && Date.now() < downUntil) continue;
++    // Gemini: few, larger pieces (each piece is one request against your quota); VoiceStudio: sentence by sentence
++    const pieces = engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : parts;
++    const clip = engine === 'gemini' ? geminiClip : studioClip;
+     const ctl = new AbortController();
+-    const kill = () => ctl.abort();
+-    const watch = setInterval(() => { if (id !== queueId) kill(); }, 120);
++    const watch = setInterval(() => { if (id !== queueId) ctl.abort(); }, 120);
++    let played = 0;
+     try {
+-      let nextClip = studioClip(parts[0], ctl.signal);
+-      for (let i = 0; i < parts.length; i++) {
+-        const url = await nextClip;
+-        if (i + 1 < parts.length) { nextClip = studioClip(parts[i + 1], ctl.signal); nextClip.catch(() => {}); }
+-        if (i === 0) emit({ type: 'engine', engine: 'studio' });
++      let next = clip(pieces[0], ctl.signal);
++      for (let i = 0; i < pieces.length; i++) {
++        const url = await next;
++        if (i + 1 < pieces.length) { next = clip(pieces[i + 1], ctl.signal); next.catch(() => {}); }
++        if (i === 0) emit({ type: 'engine', engine });
+         await playUrl(url, id);
++        played = i + 1;
+         if (id !== queueId) break;
+       }
+       clearInterval(watch);
++      if (engine === 'studio') studioSeen = true;
+       if (id === queueId) { speaking = false; emit({ type: 'end' }); }
+       return;
+     } catch (e) {
+       clearInterval(watch);
+       if (id !== queueId) return;
+-      downUntil = Date.now() + 30_000;
+-      emit({ type: 'engine', engine: 'browser', reason: e?.message || 'VoiceStudio isn’t reachable' });
++      if (engine === 'studio') downUntil = Date.now() + 30_000;
++      reason = e?.message || `${engine} voice failed`;
++      if (played) { parts.splice(0, parts.length, ...pieces.slice(played).join(' ').match(/[^.!?…]+[.!?…]*/g) || []); }
+     }
+-  } else emit({ type: 'engine', engine: 'browser', reason: 'VoiceStudio isn’t reachable' });
+-
+-  if ('speechSynthesis' in window) await speakBrowser(parts, id);
++  }
++  emit({ type: 'engine', engine: 'browser', reason: reason || 'Browser voice' });
++  if ('speechSynthesis' in window && parts.length) await speakBrowser(parts, id);
+   if (id === queueId) { speaking = false; emit({ type: 'end' }); }
+ }
+ 
+@@ -170,7 +248,7 @@ export async function studioReachable() {
+   const base = String(getSettings().voiceUrl || '').replace(/\/+$/, '');
+   const ctl = new AbortController();
+   const stop = setTimeout(() => ctl.abort(), 2500);
+-  try { const r = await fetch(`${base}/v1/models`, { signal: ctl.signal }); if (r.ok) downUntil = 0; return r.ok; } catch { return false; } finally { clearTimeout(stop); }
++  try { const r = await fetch(`${base}/v1/models`, { signal: ctl.signal }); if (r.ok) { downUntil = 0; studioSeen = true; } return r.ok; } catch { return false; } finally { clearTimeout(stop); }
+ }
+ 
+ // ── ears ────────────────────────────────────────────────────────────────────────────────────────────────
+diff --git a/js/ai/kami.js b/js/ai/kami.js
+index b26a3f2..0842124 100644
+--- a/js/ai/kami.js
++++ b/js/ai/kami.js
+@@ -8,7 +8,7 @@ import { icon } from '../core/icons.js';
+ import { createEye } from './kami-eye.js';
+ import {
+   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
+-  complete, knowledgeFor, systemPrompt, invalidateKnowledge,
++  complete, knowledgeFor, systemPrompt, invalidateKnowledge, testSlot, forgetModels,
+ } from './kami-brain.js';
+ import { speak, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable } from './kami-voice.js';
+ 
+@@ -117,8 +117,10 @@ export function mountKami({ me } = {}) {
+     if (e.type === 'start') setState('speaking');
+     if (e.type === 'end' && state === 'speaking') setState('idle');
+     if (e.type === 'engine') {
+-      engineChip.hidden = e.engine === 'studio';
+-      engineChip.textContent = e.engine === 'studio' ? '' : 'BROWSER VOICE · VOICESTUDIO OFFLINE';
++      engineChip.hidden = e.engine !== 'browser' || getSettings().voiceSource === 'browser';
++      const r = String(e.reason || '');
++      const why = /quota|429|exhaust/i.test(r) ? 'GEMINI VOICE OUT OF QUOTA' : /no gemini key/i.test(r) ? 'NO GEMINI KEY' : /voicestudio/i.test(r) ? 'VOICESTUDIO OFFLINE' : /gemini/i.test(r) ? 'GEMINI VOICE FAILED' : 'VOICE UNAVAILABLE';
++      engineChip.textContent = `BROWSER VOICE · ${why}`;
+       engineChip.title = e.reason ? `${e.reason} — open voice settings` : 'Voice settings';
+     }
+   });
+@@ -210,6 +212,7 @@ export function mountKami({ me } = {}) {
+     const flash = () => { saved.textContent = 'Saved'; clearTimeout(savedTimer); savedTimer = setTimeout(() => { saved.textContent = ''; }, 1400); };
+     const save = (patch) => { saveSettings(patch); flash(); };
+ 
++    const testers = [];
+     const keyRows = s.keys.map((k, i) => {
+       const chip = el('span', { class: 'km-chip' });
+       const dot = el('i', { class: 'km-dot' });
+@@ -220,7 +223,7 @@ export function mountKami({ me } = {}) {
+       const paintRow = () => {
+         const p = providerOf(keyIn.value);
+         chip.textContent = p ? PROVIDERS[p].label.toUpperCase() : keyIn.value.trim() ? 'UNKNOWN' : '—';
+-        modelIn.placeholder = p ? PROVIDERS[p].model : 'model (optional)';
++        modelIn.placeholder = p ? `model: ${PROVIDERS[p].model}` : 'model (optional)';
+         const st = slotStatus(i);
+         dot.dataset.s = st;
+         dot.title = { active: 'In use', ready: 'Ready', resting: 'Ran out — resting, will retry', refused: 'Refused — check this key', unknown: 'Unknown key type', empty: 'Empty' }[st];
+@@ -229,12 +232,19 @@ export function mountKami({ me } = {}) {
+         const keys = getSettings().keys.map((x) => ({ ...x }));
+         const changed = keys[i].key !== keyIn.value.trim();
+         keys[i] = { key: keyIn.value.trim(), model: modelIn.value.trim() };
+-        save({ keys }); if (changed) resetSlot(i); paintRow();
++        save({ keys }); if (changed) { resetSlot(i); forgetModels(); result.textContent = ''; } paintRow();
+       };
++      const result = el('div', { class: 'km-result', 'aria-live': 'polite' });
++      testers.push(async () => {
++        if (!keyIn.value.trim()) { result.textContent = ''; return; }
++        result.dataset.ok = ''; result.textContent = 'Testing…';
++        const r = await testSlot(i);
++        result.dataset.ok = r.ok ? '1' : '0'; result.textContent = r.message; paintRow();
++      });
+       keyIn.addEventListener('change', commit); modelIn.addEventListener('change', commit);
+       keyIn.addEventListener('input', paintRow);
+       paintRow();
+-      return el('div', { class: 'km-keyrow' }, el('span', { class: 'km-num', text: String(i + 1) }), dot, keyIn, eyeBtn, chip, modelIn);
++      return el('div', { class: 'km-keyrow' }, el('span', { class: 'km-num', text: String(i + 1) }), dot, keyIn, eyeBtn, chip, modelIn, result);
+     });
+ 
+     const field = (label, value, onChange, attrs = {}) => {
+@@ -247,26 +257,44 @@ export function mountKami({ me } = {}) {
+       b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); onChange(v); });
+       return el('div', { class: 'km-trow' }, el('div', {}, el('b', { text: label }), el('span', { text: sub })), b);
+     };
+-    const vsState = el('span', { class: 'km-vs', text: 'Checking…' });
++    const select = (label, value, options, onChange) => {
++      const sel = el('select', { class: 'km-in km-select' }, options.map(([v, t]) => el('option', { value: v, selected: v === value, text: t })));
++      sel.addEventListener('change', () => onChange(sel.value));
++      return el('label', { class: 'km-field' }, el('span', { class: 'km-lab', text: label }), sel);
++    };
++    const vsState = el('span', { class: 'km-vs' });
+     const checkVS = async () => { vsState.textContent = 'Checking…'; vsState.dataset.ok = ''; const ok = await studioReachable(); vsState.textContent = ok ? 'Connected' : 'Not reachable'; vsState.dataset.ok = ok ? '1' : '0'; };
+-    checkVS();
++    const studioBox = el('div', { class: 'km-sub' },
++      el('div', { class: 'km-subhead' }, el('span', { text: 'VoiceStudio' }), vsState),
++      field('Address', s.voiceUrl, (v) => { save({ voiceUrl: v.trim() || 'http://localhost:3900' }); checkVS(); }, { type: 'url' }),
++      field('Voice (profile name or id)', s.voice, (v) => save({ voice: v.trim() || 'default' })),
++      field('Style', s.voiceStyle, (v) => save({ voiceStyle: v.trim() })));
++    const geminiBox = el('div', { class: 'km-sub' },
++      select('Gemini voice', s.geminiVoice || 'Charon', [['Charon', 'Charon — deep, measured'], ['Algieba', 'Algieba — smooth'], ['Alnilam', 'Alnilam — firm'], ['Iapetus', 'Iapetus — clear'], ['Orus', 'Orus — firm'], ['Fenrir', 'Fenrir — intense'], ['Enceladus', 'Enceladus — breathy'], ['Gacrux', 'Gacrux — mature']], (v) => save({ geminiVoice: v })));
++    const paintSource = (src) => {
++      geminiBox.hidden = !(src === 'auto' || src === 'gemini');
++      studioBox.hidden = src !== 'studio';
++      if (src === 'studio') checkVS();
++    };
++    paintSource(s.voiceSource || 'auto');
+ 
+     settingsView.replaceChildren(
+       el('div', { class: 'km-sethead' },
+         el('button', { type: 'button', class: 'km-back', onclick: () => showSettings(false) }, ic('chevronLeft', 16), 'Back'), saved),
+       el('section', { class: 'km-sec' },
+         el('h3', { text: 'API KEYS' }),
+-        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. Gemini, Claude, OpenAI, Groq and OpenRouter keys are detected automatically. Saved on this device.' }),
+-        el('div', { class: 'km-keys' }, keyRows)),
++        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. Gemini, NVIDIA, Claude, OpenAI, Groq and OpenRouter keys are detected automatically, and Gemini / NVIDIA pick their newest model by themselves. Saved on this device.' }),
++        el('div', { class: 'km-keys' }, keyRows),
++        el('div', { class: 'km-actions' },
++          el('button', { type: 'button', class: 'km-btn', text: 'Test keys', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await Promise.all(testers.map((t) => t())); b.disabled = false; } }))),
+       el('section', { class: 'km-sec' },
+-        el('h3', {}, 'VOICE ', vsState),
+-        field('VoiceStudio address', s.voiceUrl, (v) => { save({ voiceUrl: v.trim() || 'http://localhost:3900' }); checkVS(); }, { type: 'url' }),
+-        field('Voice (profile name or id)', s.voice, (v) => save({ voice: v.trim() || 'default' })),
+-        field('Style', s.voiceStyle, (v) => save({ voiceStyle: v.trim() })),
+-        field('Speed', s.voiceSpeed, (v) => save({ voiceSpeed: Math.min(1.5, Math.max(0.5, Number(v) || 0.92)) }), { type: 'number', step: '0.02', min: '0.5', max: '1.5' }),
++        el('h3', { text: 'VOICE' }),
++        select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Gemini voice, browser if it fails'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
++        geminiBox,
++        studioBox,
++        field('Depth (0.75 deepest – 1 natural)', s.voiceDepth ?? 0.9, (v) => save({ voiceDepth: Math.min(1, Math.max(0.75, Number(v) || 0.9)) }), { type: 'number', step: '0.05', min: '0.75', max: '1' }),
+         el('div', { class: 'km-actions' },
+-          el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: () => { unlockAudio(); speak('I am Kami. Everything in Architect, I see.'); } }),
+-          el('button', { type: 'button', class: 'km-btn', text: 'Check again', onclick: checkVS }))),
++          el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: () => { unlockAudio(); speak('I am Kami. Everything in Architect, I see.'); } }))),
+       el('section', { class: 'km-sec' },
+         el('h3', { text: 'PRIVACY' }),
+         toggleRow('Include private Organs', 'Off: Organs are left out of every search.', s.organs, (v) => { save({ organs: v }); invalidateKnowledge(); }),
+diff --git a/sw.js b/sw.js
+index 11d2a44..c39a6c8 100644
+--- a/sw.js
++++ b/sw.js
+@@ -2,7 +2,7 @@
+ // Network first (you always get the newest deploy when online), the cached copy when offline or when the
+ // network hangs for more than 6 seconds. Supabase, R2 and other APIs are never touched here — your data's
+ // offline copy lives in js/data/offline.js.
+-const VERSION = 'architect-shell-2026-11-29g';
++const VERSION = 'architect-shell-2026-11-29h';
+ const SHELL = [
+   "./",
+   "assets/favicon.svg",

@@ -619,6 +619,38 @@ export function mountRadio(body, el, w) {
   build();
   paint();
 
+  // Nov 30 — Kami's hands on the Radio: play, pause, next, previous, a song by name, volume, shuffle, loop
+  const onKami = (e) => {
+    const d = e.detail || {};
+    if (d.handled || destroyed || !body.isConnected) return;
+    if (d.visibleOnly && body.offsetParent === null) return; // the Space on screen answers first
+    d.handled = true;
+    const q = queue();
+    const say = (t) => { d.result = t; };
+    const op = String(d.op || 'toggle').toLowerCase();
+    if (!w.current().src) { say('The Radio has no playlist yet — add one on the Radio first.'); return; }
+    const playingNow = ready && player.getPlayerState?.() === 1;
+    if (op === 'play' || op === 'resume' || op === 'tune') { if (!playingNow) { if (!tunedIn && st().playing) tuneIn(); else togglePlay(); } say(`Playing “${songName(st().vid || currentPos().vid)}”`); }
+    else if (op === 'pause' || op === 'stop') { if (playingNow) togglePlay(); say('Radio paused'); }
+    else if (op === 'toggle') { togglePlay(); say(playingNow ? 'Radio paused' : 'Radio playing'); }
+    else if (op === 'next' || op === 'skip') { const vid = currentPos().vid || st().vid; advanceFrom(vid); say(`Next: “${songName(nextAfter(vid)?.vid || st().vid)}”`); }
+    else if (op === 'prev' || op === 'previous' || op === 'back') { const i = Math.max(0, (qVids().indexOf(currentPos().vid || st().vid)) - 1); if (q[i]) { playItem(i); say(`Back to “${q[i].title || 'the last song'}”`); } }
+    else if (op === 'song' || op === 'play_song') {
+      const want = String(d.song || '').toLowerCase().trim();
+      const i = q.findIndex((x) => String(x.title || '').toLowerCase() === want) >= 0 ? q.findIndex((x) => String(x.title || '').toLowerCase() === want)
+        : q.findIndex((x) => want && String(x.title || '').toLowerCase().includes(want));
+      if (i < 0) say(`No song like “${d.song}” in the Radio’s queue.`); else { playItem(i); say(`Playing “${q[i].title}”`); }
+    } else if (op === 'volume') {
+      const v = Math.max(0, Math.min(100, Math.round(Number(d.volume))));
+      store.set(volKey, v); try { player?.setVolume?.(v); if (v > 0) player?.unMute?.(); } catch {}
+      say(`Radio volume ${v}%`);
+    } else if (op === 'shuffle') { act({ shuffle: d.on !== false }); say(`Shuffle ${d.on !== false ? 'on' : 'off'}`); }
+    else if (op === 'loop') { act({ loop: d.on !== false }); say(`Loop ${d.on !== false ? 'on' : 'off'}`); }
+    else if (op === 'now' || op === 'status') say(`${playingNow ? 'Playing' : 'Paused on'} “${songName(st().vid || currentPos().vid)}”`);
+    else { d.handled = false; }
+  };
+  window.addEventListener('architect:kami-radio', onKami);
+
   return {
     update(next) {
       const key = keyOf(next);
@@ -632,6 +664,6 @@ export function mountRadio(body, el, w) {
       if (streaming() && tunedIn && !iControl() && next.st?.at) apply(next.st);
       else paint();
     },
-    destroy() { destroyed = true; clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
+    destroy() { destroyed = true; window.removeEventListener('architect:kami-radio', onKami); clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
   };
 }

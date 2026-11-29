@@ -196,6 +196,23 @@ export function groqKey() {
   return k ? cleanKey(k.key) : '';
 }
 const GROQ = 'https://api.groq.com/openai/v1';
+const GROQ_TONE = '[authoritatively]';
+/** Pieces short enough for Orpheus (200 characters with the direction): split at commas, then words. */
+function groqPieces(list) {
+  const MAX = 200 - GROQ_TONE.length - 2;
+  const out = [];
+  for (const s0 of list) {
+    let rest = String(s0 || '').trim();
+    while (rest.length > MAX) {
+      let cut = Math.max(rest.lastIndexOf(', ', MAX), rest.lastIndexOf('; ', MAX), rest.lastIndexOf(' — ', MAX));
+      if (cut < MAX * 0.4) cut = rest.lastIndexOf(' ', MAX);
+      if (cut <= 0) cut = MAX;
+      out.push(rest.slice(0, cut + 1).trim()); rest = rest.slice(cut + 1).trim();
+    }
+    if (rest) out.push(rest);
+  }
+  return out;
+}
 async function groqError(res) {
   const t = await res.text().catch(() => '');
   let m = ''; try { m = JSON.parse(t)?.error?.message || ''; } catch {}
@@ -208,7 +225,9 @@ async function groqClip(text, signal) {
   if (!key) throw new Error('No Groq key for the voice');
   const res = await fetch(`${GROQ}/audio/speech`, {
     method: 'POST', signal, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: getSettings().groqVoice || 'troy', input: text.slice(0, 400), response_format: 'wav' }),
+    // Orpheus takes at most 200 characters per request; a 1–2 word direction in brackets sets the delivery and
+    // isn't spoken. Kami speaks with calm authority.
+    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: getSettings().groqVoice || 'troy', input: `${GROQ_TONE} ${text}`.slice(0, 200), response_format: 'wav' }),
   });
   if (!res.ok) throw await groqError(res);
   return URL.createObjectURL(await res.blob());
@@ -253,13 +272,13 @@ export async function speak(text, { rest = null } = {}) {
     if (engine === 'studio' && Date.now() < downUntil) continue;
     // Gemini: few, larger pieces (each piece is one request against your quota); Groq and VoiceStudio: sentence by
     // sentence. The next piece is always being made while the current one plays; a streamed rest joins the queue.
-    const queue = rest ? (engine === 'gemini' ? [parts.join(' ')] : [...parts]) : (engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : [...parts]);
+    const queue = engine === 'groq' ? groqPieces(parts) : rest ? (engine === 'gemini' ? [parts.join(' ')] : [...parts]) : (engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : [...parts]);
     const clip = engine === 'gemini' ? geminiClip : engine === 'groq' ? groqClip : studioClip;
     const ctl = new AbortController();
     const watch = setInterval(() => { if (id !== queueId) ctl.abort(); }, 120);
     const fetchPiece = (t) => (String(t || '').trim() ? clip(String(t).trim(), ctl.signal) : Promise.resolve(null));
     let restDone = !rest;
-    const pullRest = rest ? restP.then((t) => { const more = String(t || '').trim() ? (engine === 'gemini' ? [t] : sentences(t)) : []; queue.push(...more); restDone = true; }) : Promise.resolve();
+    const pullRest = rest ? restP.then((t) => { const more = String(t || '').trim() ? (engine === 'gemini' ? [t] : engine === 'groq' ? groqPieces(sentences(t)) : sentences(t)) : []; queue.push(...more); restDone = true; }) : Promise.resolve();
     let played = 0;
     try {
       if (!queue.length) await pullRest;
@@ -366,7 +385,7 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
   const chunks = [];
   let live = '', refined = '', refinedAt = 0, heard = false, lastVoice = performance.now(), startedAt = performance.now();
   let inflight = false;
-  const show = () => onPartial?.(refined && refined.length >= live.length * 0.6 ? `${refined}${live.length > refined.length + 12 ? ` ${live.slice(refined.length).trim()}` : ''}` : live || refined);
+  const show = () => onPartial?.(tidy(refined && refined.length >= live.length * 0.6 ? `${refined}${live.length > refined.length + 12 ? ` ${live.slice(refined.length).trim()}` : ''}` : live || refined));
   const finish = async () => {
     if (stopped) return; stopped = true;
     clearInterval(vadT); clearInterval(refineT);
@@ -408,15 +427,21 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
       micLevel = Math.min(1, rms * 6);
       const now = performance.now();
       if (loud) { lastVoice = now; heard = true; }
-      if ((heard && now - lastVoice > 900) || now - startedAt > 60_000 || (!heard && now - startedAt > 8000)) finish();
+      // Nov 30: send at the right moment — a short pause ends a finished thought; after "and", "so", "the"…
+      // or a trailing comma it waits a little longer, because you're still going
+      const said = (refined || live).trim();
+      const midThought = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
+      const pause = !said ? 1300 : midThought ? 1900 : /[.!?]$/.test(said) ? 750 : 1050;
+      if ((heard && now - lastVoice > pause && now - startedAt > 700) || now - startedAt > 60_000 || (!heard && now - startedAt > 8000)) finish();
     }, 60);
     // instant words from the browser, while Whisper catches up
-    if (Rec) {
+    // (not on phones: two recognisers on one microphone there doubles words and fights over the mic)
+    if (Rec && !matchMedia('(hover: none) and (pointer: coarse)').matches) {
       try {
         browserRec = new Rec();
         browserRec.lang = navigator.language || 'en-US'; browserRec.interimResults = true; browserRec.continuous = true;
         let fin = '';
-        browserRec.onresult = (e) => { let inter = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript; else inter += r[0].transcript; } live = `${fin} ${inter}`.replace(/\s+/g, ' ').trim(); show(); };
+        browserRec.onresult = (e) => { live = [...e.results].map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim(); show(); };
         browserRec.onerror = () => {};
         browserRec.start();
       } catch { browserRec = null; }
@@ -425,7 +450,7 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
     refineT = setInterval(async () => {
       if (stopped || inflight || !heard || chunks.length < 4) return;
       const sec = (performance.now() - startedAt) / 1000;
-      if (sec - refinedAt < 1.8) return;
+      if (sec - refinedAt < (browserRec ? 1.8 : 1.2)) return;
       inflight = true; refinedAt = sec;
       try { const t = await whisper(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), { prompt }); if (!stopped && t) { refined = t; show(); } }
       catch {} finally { inflight = false; }
@@ -447,16 +472,15 @@ export function listen(opts) {
   rec.continuous = false;
   rec.maxAlternatives = 1;
   let finalText = '';
+  // Nov 30: rebuilt from every result each time — adding up "final" pieces repeats words on Android
   rec.onresult = (e) => {
-    let interim = '';
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const r = e.results[i];
-      if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
-    }
-    onPartial?.((finalText + ' ' + interim).trim());
+    const all = [...e.results];
+    finalText = all.filter((r) => r.isFinal).map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
+    onPartial?.(all.map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim());
   };
   rec.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') onError?.(e.error === 'not-allowed' ? 'Microphone access is blocked for this site.' : `Voice input: ${e.error}`); };
-  rec.onend = () => { const t = finalText.trim(); if (t) onFinal?.(t); onEnd?.(); rec = null; };
+  let ended = false;
+  rec.onend = () => { if (ended) return; ended = true; const t = finalText.trim(); if (t) onFinal?.(t); onEnd?.(); rec = null; };
   try { rec.start(); } catch (e) { onError?.('Voice input couldn’t start.'); }
   return () => { try { rec?.stop(); } catch {} };
 }

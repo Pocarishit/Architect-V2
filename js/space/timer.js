@@ -370,9 +370,33 @@ export function mountTimer(root, el0, w) {
   if (prefersReducedMotion()) box.classList.add('is-still');
   let raf = requestAnimationFrame(frame);
 
+  // Nov 30 — Kami's hands on the Timer: set / start / pause / reset / add time / switch mode
+  const onKami = (e) => {
+    const d = e.detail || {};
+    if (d.handled || !root.isConnected) return;
+    if (d.visibleOnly && root.offsetParent === null) return; // the Space on screen answers first
+    d.handled = true;
+    const op = String(d.op || 'start').toLowerCase();
+    const secs = Math.round(Number(d.seconds) || 0) || Math.round((Number(d.minutes) || 0) * 60) || Math.round((Number(d.hours) || 0) * 3600);
+    const t = st();
+    if (op === 'set' || (op === 'start' && secs)) {
+      if (t.mode !== 'timer') save({ mode: 'timer' });
+      setDuration(secs || t.set || 1500);
+      if (op === 'start' || d.start !== false) setTimeout(() => toggle(), 30);
+      d.result = `Timer ${durLabel(secs || t.set || 1500)}${op === 'start' || d.start !== false ? ' started' : ' set'}`;
+    } else if (op === 'start' || op === 'resume') { if (!(t.end || t.wStart)) toggle(); d.result = 'Timer running'; }
+    else if (op === 'pause' || op === 'stop') { if (t.end || t.wStart) toggle(); d.result = 'Timer paused'; }
+    else if (op === 'reset') { reset(); d.result = 'Timer reset'; }
+    else if (op === 'add') { addTime(secs || 300); d.result = `Added ${durLabel(secs || 300)}`; }
+    else if (op === 'stopwatch' || op === 'watch') { save({ mode: 'watch' }); d.result = 'Stopwatch'; }
+    else if (op === 'setpoint') { save({ mode: 'setpoint' }); d.result = 'Setpoint timer'; }
+    else d.handled = false;
+  };
+  window.addEventListener('architect:kami-timer', onKami);
+
   return {
     // Started, paused, resumed or reset by someone else: show it now, not on the next tick.
     update(next) { el = next; lastFrame = 0; lastCtl = ''; },
-    destroy() { cancelAnimationFrame(raf); io?.disconnect(); clearInterval(chimeT); try { ac?.close(); } catch {} w.slot.replaceChildren(); box.remove(); },
+    destroy() { window.removeEventListener('architect:kami-timer', onKami); cancelAnimationFrame(raf); io?.disconnect(); clearInterval(chimeT); try { ac?.close(); } catch {} w.slot.replaceChildren(); box.remove(); },
   };
 }

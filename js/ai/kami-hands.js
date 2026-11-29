@@ -23,6 +23,10 @@ Actions (use the exact names you see in Architect; leave out fields you don't ne
 - create_chat {space, name, note?} — a new Variables chat in that space (or its section) · rename_chat {chat, name} · delete_chat {chat}
 - add_ideas {items:[text]} — Fleeting Ideas
 - create_blueprint {name, title?, checklist?:[text], notes?:[text]} · add_to_board {board ("space" = the Space on screen), title?, checklist?:[text], notes?:[text]}
+- radio {op:"play"|"pause"|"next"|"prev"|"song"|"volume"|"shuffle"|"loop"|"now", song?, volume?:0-100, on?} — the Space's Radio
+- timer {op:"set"|"start"|"pause"|"reset"|"add"|"stopwatch"|"setpoint", minutes?|seconds?|hours?} — the Space's Timer ("start" with a length sets and starts it)
+- theme {name:"dark"|"light"|"blueprint"|"clyde"|"graphite"}
+- go {view:"space"|"personal"|"variables"|"path"|"blueprints"} — switch what's on screen
 - open {place} — take the user there
 Only act when asked or clearly implied. Never claim you did something without the block. Deleting asks the user to confirm.`;
 
@@ -256,7 +260,38 @@ const HANDLERS = {
   async open(a) {
     return { label: `Opening ${a.place}`, open: a.place };
   },
+  // the Space's live objects answer these themselves (the one on screen first)
+  async radio(a) {
+    const d = widget('architect:kami-radio', { op: a.op, song: a.song, volume: a.volume, on: a.on });
+    if (!d.handled) throw new Error('There’s no Radio on your Space — add one from the Space’s Add menu.');
+    return { label: d.result || 'Radio' };
+  },
+  async timer(a) {
+    const d = widget('architect:kami-timer', { op: a.op, minutes: a.minutes, seconds: a.seconds, hours: a.hours, start: a.start });
+    if (!d.handled) throw new Error('There’s no Timer on your Space — add one from the Space’s Add menu.');
+    return { label: d.result || 'Timer' };
+  },
+  async theme(a) {
+    const id = String(a.name || '').toLowerCase().trim();
+    if (!['dark', 'light', 'blueprint', 'clyde', 'graphite'].includes(id)) throw new Error(`No theme called “${a.name}”.`);
+    const { setTheme, currentTheme } = await import('../views/shell.js');
+    const was = currentTheme();
+    setTheme(id);
+    return { label: `Theme: ${id[0].toUpperCase()}${id.slice(1)}`, undo: () => setTheme(was) };
+  },
+  async go(a) {
+    const v = String(a.view || 'space').toLowerCase();
+    const target = v === 'personal' ? { kind: 'space', mode: 'personal' } : v === 'space' || v === 'shared' ? { kind: 'space', mode: 'shared' } : { kind: 'view', view: v };
+    window.dispatchEvent(new CustomEvent('architect:kami-go', { detail: target }));
+    return { label: `Showing ${v[0].toUpperCase()}${v.slice(1)}` };
+  },
 };
+function widget(evt, detail) {
+  const d = { ...detail, visibleOnly: true };
+  window.dispatchEvent(new CustomEvent(evt, { detail: d }));
+  if (!d.handled) { d.visibleOnly = false; window.dispatchEvent(new CustomEvent(evt, { detail: d })); }
+  return d;
+}
 const goVar = (hit) => ({ kind: 'var', src: hit.key, cat: hit.key === 'mine' ? hit.trail?.[0]?.id : `s:${hit.key}`, entry: hit.entry.id });
 
 /* ---------------- parsing and running ---------------- */
@@ -292,4 +327,29 @@ export async function runActions(actions, { confirmed = false } = {}) {
     results, pending,
     undo: undos.length ? async () => { for (const u of undos.reverse()) { try { await u(); } catch {} } invalidateKnowledge(); } : null,
   };
+}
+
+/* ---------------- plain commands, done without the model (instant) ---------------- */
+const UNITS = { s: 1, sec: 1, second: 1, m: 60, min: 60, minute: 60, h: 3600, hr: 3600, hour: 3600 };
+export function quickCommand(text) {
+  const t = String(text || '').toLowerCase().replace(/[.!?]+$/, '').replace(/^(hey |ok |okay )?kami[, ]*/, '').trim();
+  if (t.length > 80) return null;
+  let m;
+  const music = '(radio|music|song|track|playlist)';
+  if (new RegExp(`^(pause|stop|mute)( the)? ${music}$|^pause$`).test(t)) return [{ do: 'radio', op: 'pause' }];
+  if (new RegExp(`^(play|resume|unpause|start|turn on)( the)? ${music}$|^(play|resume)$`).test(t)) return [{ do: 'radio', op: 'play' }];
+  if (/^(next|skip)( (song|track))?( please)?$|^skip (this|the) (song|track)$|^play the next (song|track)$/.test(t)) return [{ do: 'radio', op: 'next' }];
+  if (/^(previous|last|go back)( (song|track))?$|^play the (previous|last) (song|track)$/.test(t)) return [{ do: 'radio', op: 'prev' }];
+  if ((m = t.match(/^(?:set )?(?:the )?(?:radio |music )?volume (?:to )?(\d{1,3})%?$/))) return [{ do: 'radio', op: 'volume', volume: Number(m[1]) }];
+  if ((m = t.match(/^(shuffle|loop) (on|off)$/))) return [{ do: 'radio', op: m[1], on: m[2] === 'on' }];
+  if ((m = t.match(/^play (.{2,60}) on (?:the )?radio$/))) return [{ do: 'radio', op: 'song', song: m[1] }];
+  if (/^what('s| is) (playing|this song)$/.test(t)) return [{ do: 'radio', op: 'now' }];
+  if ((m = t.match(/^(?:start|set)(?: a| the)? (\d+(?:\.\d+)?) ?(s|sec|second|m|min|minute|h|hr|hour)s?(?: timer)?$|^(?:start |set )?(?:a |the )?timer (?:for )?(\d+(?:\.\d+)?) ?(s|sec|second|m|min|minute|h|hr|hour)s?$/))) {
+    const n = Number(m[1] || m[3]), u = UNITS[m[2] || m[4]];
+    return [{ do: 'timer', op: 'start', seconds: Math.round(n * u) }];
+  }
+  if ((m = t.match(/^(pause|stop|reset|resume|start)( the)? timer$/))) return [{ do: 'timer', op: m[1] }];
+  if ((m = t.match(/^(?:switch to |change to |use |set )?(?:the )?(dark|light|blueprint|clyde|graphite)(?: theme| mode)?$/)) && /theme|mode|switch|change|use|set/.test(t)) return [{ do: 'theme', name: m[1] }];
+  if ((m = t.match(/^(?:go to|show|open|switch to)(?: my| the)? (variables|path|blueprints|personal space|shared space|space)$/))) return [{ do: 'go', view: m[1].replace(' space', '').replace('shared', 'space') }];
+  return null;
 }

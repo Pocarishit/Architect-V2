@@ -6,7 +6,7 @@
 // Shortcut: Ctrl/⌘ + Shift + K. Esc closes.
 import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
-import { parseActions, runActions, spokenPart } from './kami-hands.js';
+import { parseActions, runActions, spokenPart, quickCommand } from './kami-hands.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
@@ -178,7 +178,7 @@ export function mountKami({ me } = {}) {
     if (m.role === 'user') return el('div', { class: 'km-msg is-me' }, el('div', { class: 'km-bubble', text: m.content }));
     if (m.role === 'error') return el('div', { class: 'km-msg is-err' }, el('div', { class: 'km-err', text: m.content }),
       m.retry ? el('button', { type: 'button', class: 'km-link', text: 'Retry', onclick: () => send(m.retry, { retry: true }) }) : null);
-    return el('div', { class: 'km-msg is-kami' }, richText(m.content), goChips(m.go), searchedLine(m.searched));
+    return el('div', { class: 'km-msg is-kami' }, richText(m.content), goChips(m.go));
   }
   function paint() {
     list.replaceChildren(...(log.length ? log.map(row) : [el('div', { class: 'km-empty' },
@@ -190,9 +190,13 @@ export function mountKami({ me } = {}) {
   }
   const add = (m) => { log.push(m); if (m.role !== 'error') writeLog(log.filter((x) => x.role !== 'error')); list.querySelector('.km-empty')?.remove(); list.append(row(m)); list.scrollTop = list.scrollHeight; };
 
+  let lastSent = { text: '', at: 0 };
   async function send(text, { retry = false, spoken = false } = {}) {
     text = String(text || '').trim();
     if (!text || busy) return;
+    // Nov 30: one message once — a voice final plus a tap (or a phone keyboard's double Enter) can't send it twice
+    if (!retry && text === lastSent.text && Date.now() - lastSent.at < 2500) return;
+    lastSent = { text, at: Date.now() };
     unlockAudio();
     stopSpeaking();
     busy = true;
@@ -202,6 +206,17 @@ export function mountKami({ me } = {}) {
     let live = null, liveText = '', raf = 0;
     try {
       const history = log.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-12, -1).map((m) => ({ role: m.role, content: m.content }));
+      // radio / timer / theme / "go to…" said plainly: done at once, no model
+      const quick = quickCommand(text);
+      if (quick) {
+        const out = await runActions(quick);
+        const ok = out.results.filter((r) => r.ok).map((r) => r.label);
+        const reply = ok.length ? `${ok.join('. ')}.` : out.results[0]?.error || 'That did not answer.';
+        add({ role: 'assistant', content: reply });
+        setState('idle');
+        if (getSettings().speak || spoken) speak(reply);
+        return;
+      }
       // "where is…" / "open…" / "find…": answered from the index at once — no model, no waiting
       const loc = await locate(text).catch(() => null);
       if (loc?.found) {
@@ -374,6 +389,9 @@ export function mountKami({ me } = {}) {
     settingsView.replaceChildren(
       el('div', { class: 'km-sethead' },
         el('button', { type: 'button', class: 'km-back', onclick: () => showSettings(false) }, ic('chevronLeft', 16), 'Back'), saved),
+      el('section', { class: 'km-sec' },
+        el('h3', { text: 'YOU' }),
+        field('What Kami calls you', s.nickname || '', (v) => save({ nickname: v.trim().slice(0, 40) }), { placeholder: me?.username || 'Your nickname' })),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'API KEYS' }),
         el('p', { class: 'km-note', text: 'Saved to your account, so every device gets them. Used in order. When one runs out, Kami switches to the next. The service is detected from the key (Gemini AIza… or AQ.…, NVIDIA, Claude, OpenAI, Groq, OpenRouter); if it shows UNKNOWN, pick it from the menu. Gemini and NVIDIA pick their newest model by themselves.' }),

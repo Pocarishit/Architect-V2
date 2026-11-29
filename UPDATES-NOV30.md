@@ -53,3 +53,11 @@ Ask in plain words ("plan my launch", "tick off the voiceover", "add a checklist
 - Open anything.
 - Deleting always asks you to Confirm first.
 - Kami now also reads: ER problems and threads, people, tracker streaks, the set-point log and tracker comments (on top of everything before).
+
+## Nov 30g — Kami adjustments
+- No more "SEARCHED…" lines in the chat.
+- Auto-send at the right moment: a finished sentence sends after a short pause; after "and / so / the…" or a trailing comma Kami waits a little longer.
+- Phones: no duplicated words or messages (one recogniser on the mic, results rebuilt instead of added up, and the same message can't be sent twice).
+- Kami calls you by your nickname (Kami → Settings → You; empty = your username). Never "child".
+- Controls everywhere: Radio (play, pause, next, previous, a song by name, volume, shuffle, loop, what's playing), Timer (set/start "25 minute timer", pause, reset, add, stopwatch), theme, and switching views. Plain commands like "pause the radio", "next song", "volume 40", "start a 25 minute timer", "switch to light theme" happen instantly without the AI.
+- Groq voice: fixed long sentences (Orpheus takes 200 characters a request, so speech is split at commas) and delivered "authoritatively".

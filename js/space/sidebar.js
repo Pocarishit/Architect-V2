@@ -1338,7 +1338,7 @@ export function mountSidebar(ctx) {
   // Nov 30 — Kami's Open buttons: a Variables chat, a sidebar view, or a Space
   const onKamiGo = (e) => {
     const t = e.detail || {};
-    if (t.kind === 'view') { show(t.view || 'space'); return; }
+    if (t.kind === 'view') { if (t.view === 'blueprints') { ctx.openBlueprints?.(); return; } show(['space', 'variables', 'path'].includes(t.view) ? t.view : 'space'); return; }
     if (t.kind === 'space') {
       if (cur !== 'space') show('space');
       if (t.mode && ctx.mode?.() && ctx.mode() !== t.mode) ctx.toggleSpace?.();

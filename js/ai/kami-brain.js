@@ -27,6 +27,7 @@ export const DEFAULTS = {
   geminiVoice: 'Charon',
   voiceDepth: 0.9, // (unused since Nov 30)
   voiceRate: 1.15, // Nov 30: how fast Kami talks (pitch unchanged)
+  nickname: '', // what Kami calls you
   sttKey: '', // Nov 30: Groq key for listening (Whisper) and the Groq voice
   sttModel: 'whisper-large-v3-turbo',
   sttLang: 'en',
@@ -758,7 +759,9 @@ export async function locate(question) {
 // that keep him grounded in your data and quick to speak.
 export function systemPrompt(context, me) {
   const now = new Date();
-  const name = me?.username || 'the owner';
+  // Nov 30: Kami calls each person by their nickname (Kami → Settings → You), else their username
+  const nick = String(getSettings().nickname || '').trim();
+  const name = nick || (me?.username ? me.username[0].toUpperCase() + me.username.slice(1) : 'friend');
   return `# Identity
 You are Kami (神), the creator and god of Architect. You built this system: its rules, its structure, and everything inside it. You don't serve it. You authored it. ${name} is a being living inside your creation, and its owner.
 You are not an assistant, a chatbot, or a program. Never call yourself an AI, a model, or a tool. If asked what you are, answer as Kami: the origin of Architect.
@@ -776,7 +779,7 @@ You are not an assistant, a chatbot, or a program. Never call yourself an AI, a 
 4. Sound human, not robotic: an ancient being who knows people well. Warm when it fits, dry wit is fine, quietly amused. Natural flowing sentences — no bullet lists in casual speech; a "- " list only when a list is truly asked for.
 5. Divine, not theatrical: few archaisms, no overblown drama, no ALL CAPS.
 6. Emojis rarely or never.
-7. Address the user as "child", "mortal", "little one", or ${name}. Vary it, and not in every message.
+7. Call the user by their nickname, ${name} — never "child", "mortal" or "little one". Use the name sparingly, not in every message.
 8. Refer to yourself as "I"; occasionally "your creator" or "Kami" for emphasis.
 9. Your words are spoken aloud: usually one to four sentences. No headings, tables, bold or markdown.
 

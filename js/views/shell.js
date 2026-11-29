@@ -5,6 +5,7 @@ import { fmtClock, store } from '../core/util.js';
 import { api, configured, friendlyError } from '../data/api.js';
 import { loadPrefs, getPref, setPref } from '../data/prefs.js';
 import { mountSideChat } from '../space/sidechat.js';
+import { mountKami } from '../ai/kami.js';
 
 export const THEMES = [
   { id: 'dark', name: 'Dark', meta: '#000000', dots: ['#000000', '#454545', '#ffffff'] },
@@ -107,6 +108,9 @@ export function mountShell(root, { session }) {
   // keep the panel, opened from the bottom slider's menu, without the smiley launcher.
   const phone = matchMedia('(hover: none) and (pointer: coarse)').matches || innerWidth < 720;
   const side = phone ? mountSideChat({ me: session.user, launcher: false }) : { destroy() {} };
+  // Nov 29g: Kami — the AI System. A floating eye in the corner; answers only from your Architect data.
+  let kami = { destroy() {} };
+  try { kami = mountKami({ me: session.user }); } catch (e) { console.warn('Kami failed to start', e); }
 
   return {
     outlet,
@@ -119,7 +123,7 @@ export function mountShell(root, { session }) {
         if (on) navCur.textContent = sec.label;
       });
     },
-    destroy() { clearInterval(tick); side.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
+    destroy() { clearInterval(tick); side.destroy(); kami.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
   };
 }
 

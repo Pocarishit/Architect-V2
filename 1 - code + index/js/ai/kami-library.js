@@ -1,0 +1,105 @@
+// ARCHITECT — Kami's library (Nov 30): the Kami_LLM pack — 5,333 lessons across Business Mastery, Hero Rants,
+// Profit Systems, AI Automation, AI Creative, Trading, Crypto, Health & Fitness, Strategic Marketing, E-commerce —
+// cut into ~34,000 passages, indexed word by word and compressed (kami-kb/, built by kami-kb/BUILD-kami-kb.py).
+// A question reads only the index entries for its words and the handful of passages that match best, so the whole
+// library is searchable without ever downloading it.
+const BASE = new URL('../../kami-kb/', import.meta.url).href;
+const STOP = new Set('the a an and or of to in on for with is are was were be been being my me i you your what whats which who when where how why do does did can could should would about from this that these those it its at by as have has had any all some there their them they our we us he she his her him so if but not no just like get got will one up out more then than also into very really because there here thats dont im youre theyre were going go know think want people thing things lot way make made yeah okay right well now even much'.split(' '));
+const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x00-\x7f]/g, '').replace(/'/g, '');
+function stem(w) {
+  for (const suf of ['ingly', 'edly', 'ing', 'ed', 'es', 's', 'ly']) if (w.endsWith(suf) && w.length - suf.length >= 3) return w.slice(0, -suf.length);
+  return w;
+}
+export const libTokens = (s) => (norm(s).match(/[a-z0-9]+/g) || []).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
+
+// Nov 30 (s): v4 — compressed and cut into ~1 MB files (GitHub's web uploader refused the big ones): meta.bin, index-N.bin
+// and lib-N.bin. Each lesson's passages are one deflate block; Kami reads just the bytes he needs with HTTP range requests.
+async function inflate(bytes, json = false) {
+  if (json && bytes[0] === 0x7b) return bytes; // already plain JSON (the host decompressed it)
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+let metaP = null;
+export const libraryMeta = () => (metaP ||= (async () => {
+  const r = await fetch(BASE + 'meta.bin');
+  if (r.ok) return JSON.parse(new TextDecoder().decode(await inflate(new Uint8Array(await r.arrayBuffer()), true)));
+  const old = await fetch(BASE + 'meta.json'); // v3 library, if that's what's deployed
+  if (!old.ok) throw new Error(`library ${r.status}`);
+  return old.json();
+})().catch((e) => { metaP = null; throw e; }));
+const ranges = new Map();
+async function readRange(file, start, len) {
+  const key = `${file}:${start}:${len}`;
+  if (ranges.has(key)) return ranges.get(key);
+  const p = (async () => {
+    const res = await fetch(BASE + file, { headers: { Range: `bytes=${start}-${start + len - 1}` } });
+    if (res.status !== 206) { try { res.body?.cancel(); } catch {} throw new Error('no range support'); } // never pull a whole file
+    return new Uint8Array(await res.arrayBuffer());
+  })();
+  ranges.set(key, p);
+  p.catch(() => ranges.delete(key));
+  if (ranges.size > 600) ranges.delete(ranges.keys().next().value);
+  return p;
+}
+function postings(bytes) {
+  const out = []; let i = 0, id = 0;
+  while (i < bytes.length) {
+    let n = 0, shift = 0, b;
+    do { b = bytes[i++]; n |= (b & 0x7f) << shift; shift += 7; } while (b & 0x80);
+    id += n; out.push(id, bytes[i++]);
+  }
+  return out;
+}
+const dec = new TextDecoder();
+
+/** The best passages for a question: [{ course, title, id, text, score }] (empty when nothing really matches). */
+export async function searchLibrary(question, { k = 6, min = 12 } = {}) {
+  const terms = [...new Set(libTokens(question))].slice(0, 24);
+  if (!terms.length) return [];
+  let meta;
+  try { meta = await libraryMeta(); } catch { return []; }
+  // v3: the index is split into small parts — a term is [part, start, length]
+  const at = (t) => { const e = meta.terms[t]; if (!e) return null; return e.length === 3 ? [meta.index[e[0]], e[1], e[2]] : ['index.bin', e[0], e[1]]; };
+  const lists = await Promise.all(terms.map((t) => { const a = at(t); return a ? readRange(a[0], a[1], a[2]).then(postings).catch(() => null) : null; }));
+  const score = new Map(), hits = new Map();
+  for (const list of lists) {
+    if (!list) continue;
+    for (let i = 0; i < list.length; i += 2) { const id = list[i]; score.set(id, (score.get(id) || 0) + list[i + 1] / 20); hits.set(id, (hits.get(id) || 0) + 1); }
+  }
+  const ranked = [...score.entries()].map(([id, s]) => [id, s * (1 + 0.35 * ((hits.get(id) || 1) - 1))]).sort((a, b) => b[1] - a[1]);
+  const out = []; const perDoc = new Map();
+  const docOf = meta.v >= 4 ? chunkDoc(meta) : (id) => (meta.chunks[id] || [])[0];
+  for (const [id, s] of ranked) {
+    if (s < min || out.length >= k) break;
+    const di = docOf(id);
+    if (di == null) continue;
+    const n = perDoc.get(di) || 0;
+    if (n >= 2) continue; // at most two passages from one lesson
+    perDoc.set(di, n + 1);
+    out.push({ id, di, s });
+  }
+  const texts = await Promise.all(out.map((x) => passage(meta, x.id, x.di).catch(() => '')));
+  return out.map((x, i) => { const [docId, title, course] = meta.docs[x.di] || []; return { course, title, id: docId, text: texts[i], score: Math.round(x.s) }; }).filter((x) => x.text);
+}
+
+// v4: docs[i] = [id, title, course, firstPassage, fileNo, start, len]; passages are numbered lesson by lesson
+let starts = null;
+function chunkDoc(meta) {
+  if (!starts || starts.meta !== meta) {
+    const list = []; meta.docs.forEach((d, i) => { if (d[3] >= 0) list.push([d[3], i]); });
+    starts = { meta, list };
+  }
+  const list = starts.list;
+  return (id) => { let lo = 0, hi = list.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (list[mid][0] <= id) lo = mid; else hi = mid - 1; } return list[lo]?.[1]; };
+}
+const lessons = new Map();
+async function passage(meta, id, di) {
+  if (meta.v < 4) { const [, fileNo, start, len] = meta.chunks[id]; return dec.decode(await readRange(meta.files[fileNo], start, len)); }
+  const d = meta.docs[di];
+  if (!lessons.has(di)) {
+    const p = readRange(meta.files[d[4]], d[5], d[6]).then(inflate).then((b) => dec.decode(b).split('\x00'));
+    lessons.set(di, p); p.catch(() => lessons.delete(di));
+    if (lessons.size > 200) lessons.delete(lessons.keys().next().value);
+  }
+  return (await lessons.get(di))[id - d[3]] || '';
+}

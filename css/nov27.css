@@ -981,3 +981,69 @@ body.sbv-map-open .sbv-map-card .vr-fv-stage.is-rail-off > .vr-fv-railtab { visi
 .vr-up-bar i { display: block; width: 40%; height: 100%; background: var(--fg-3); animation: vrUp 1.1s ease-in-out infinite; }
 @keyframes vrUp { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
 .sc-msg.vr-up.is-failed .vr-up-media { opacity: .5; }
+
+/* Nov 30 — the canvas rail follows the sidebar: beside the ⋮ while it shows, at the canvas edge when it hides.
+   Tools and Undo / Redo move together (they're one rail). Show Toolbar (canvas right-click) hides the rail. */
+.bp-rail.dock-anim { transition: left .2s cubic-bezier(.2, .8, .2, 1), bottom .2s cubic-bezier(.2, .8, .2, 1); }
+.bp-rail.is-user-hidden { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .bp-rail.dock-anim { transition: none; } }
+
+/* Nov 30 — the Library's Compact Mode: a card over the Variables view (the work underneath stays usable) */
+.zn-layer.is-spacelib.is-compact {
+  inset: auto; border-radius: 18px; overflow: hidden; border: 1px solid var(--line-2);
+  background: var(--bg); backdrop-filter: none; box-shadow: 0 40px 90px -40px rgba(0, 0, 0, .9), 0 0 0 1px rgba(0, 0, 0, .4);
+}
+
+/* Nov 30 — Variables header: one compact View menu (status dot kept) */
+.vr-viewmenu { gap: 6px; padding: 0 8px 0 10px; }
+.vr-viewmenu svg { width: 12px; height: 12px; opacity: .7; }
+/* Nov 30 — reorder the Variables space tabs by dragging their titles */
+.sbv-cats-row { position: relative; }
+.sbv-cats-row.is-sorting { cursor: grabbing; }
+.sbv-cat.is-dragging { opacity: .45; }
+.sbv-cat-line { position: absolute; top: 6px; bottom: 6px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--fg); pointer-events: none; box-shadow: 0 0 8px color-mix(in srgb, var(--fg) 50%, transparent); }
+/* Nov 30 — call cameras float over the whole workspace (Variables, Path, Blueprints), under the sliding sidebar */
+.lv-float.is-workspace { position: absolute; inset: 0; z-index: 58; }
+.lv-hov.is-workspace { z-index: 59; }
+/* Nov 30 — Voice Chat: the composer chip is a destination picker (in sync with ROUTE TO) */
+.vc-chip-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 42%; background: transparent; cursor: pointer; transition: border-color .12s, color .12s, background .12s; }
+.vc-chip-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-chip-btn svg { flex: none; opacity: .7; }
+.vc-chip-btn:hover, .vc-chip-btn[aria-expanded="true"] { color: var(--fg); border-color: var(--fg-4, var(--line-2)); background: var(--s3); }
+.vc-chip-btn:focus-visible, .vc-route:focus-visible, .vc-opt:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.vc-panel > .vc-pick { right: auto; top: auto; z-index: 5; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+.vc-panel > .vc-pick[hidden] { display: none; }
+.vc-pick-search { flex: none; height: 32px; margin: 2px 2px 4px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--s2); color: var(--fg); font: 400 12.5px/1 var(--f-sans, inherit); outline: 0; }
+.vc-pick-search:focus { border-color: var(--fg-3); }
+.vc-pick-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.vc-opt { height: auto; min-height: 32px; padding: 6px 8px; gap: 8px; }
+.vc-opt-txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vc-opt-txt > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-opt-txt small { font: 500 10.5px/1.2 var(--f-mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-pick-none { padding: 14px 8px; color: var(--fg-3); font-size: 12.5px; text-align: center; }
+
+/* Nov 30 — connection chip: Reconnecting / Offline / Slow, with Retry (no full reload) */
+.sync-chip { pointer-events: auto; padding: 0 6px 0 14px; }
+.sync-chip[data-state="slow"] { padding-right: 14px; }
+.sync-retry { height: 22px; padding: 0 10px; margin-left: 2px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--s3); color: var(--fg); font: 600 9.5px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
+.sync-retry:hover { background: var(--fg); color: var(--bg); }
+.sync-retry[hidden] { display: none; }
+.sync-retry:disabled { opacity: .5; cursor: default; }
+/* Nov 30 — Variables save status */
+.sbv-sync { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 4px 0 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--line); font: 600 9.5px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3); white-space: nowrap; }
+.sbv-sync[hidden] { display: none; }
+.sbv-sync:not(:has(button)) { padding-right: 10px; }
+.sbv-sync i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); }
+.sbv-sync[data-state="saving"] i, .sbv-sync[data-state="retrying"] i { background: var(--sb-gold, #f2b733); animation: sync-pulse 1s infinite alternate; }
+.sbv-sync[data-state="failed"] { color: var(--fg); border-color: color-mix(in srgb, var(--red, #e5484d) 55%, var(--line)); }
+.sbv-sync[data-state="failed"] i { background: var(--red, #e5484d); }
+.sbv-sync[data-state="saved"] i { background: #3ddc84; }
+.sbv-sync-retry { height: 20px; padding: 0 8px; border-radius: 999px; border: 0; background: var(--s3); color: var(--fg); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.sbv-sync-retry:hover { background: var(--fg); color: var(--bg); }
+/* Nov 30 — board save states (Saved = confirmed by the server) and a stalled load */
+button.bp-status { border: 0; background: transparent; font: inherit; color: inherit; cursor: default; padding: 0; }
+button.bp-status:not(:disabled) { cursor: pointer; }
+.bp-status[data-state="retrying"] i, .bp-status[data-state="waiting"] i, .bp-status[data-state="stale"] i { background: var(--sb-gold, #f2b733); animation: dotpulse 1s infinite; }
+.bp-status[data-state="queued"] i { background: var(--sb-gold, #f2b733); }
+.bp-status[data-state="error"] span { text-decoration: underline; text-underline-offset: 3px; }
+.bp-stall { margin: 0; font: 600 10px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fg-3); }

@@ -1377,6 +1377,12 @@ export function mountSpace(root) {
 
   return {
     focus: (kind) => { try { sessionStorage.removeItem('architect.focus'); } catch {} focusKind(kind); },
+    // Nov 30: open a Blueprint inside the Space (the Blueprints view), e.g. while a call is live.
+    openInline: (id) => {
+      bpWin?.close(); bpWin = null; page.classList.remove('bp-compact-open');
+      try { store.set('architect.bpc.open29e', id); } catch {}
+      openBlueprintsCanvas({ openBoard: (b) => openBoard(b), host: page });
+    },
     destroy() {
       destroyed = true;
       window.removeEventListener('architect:warm-shared', onWarm);

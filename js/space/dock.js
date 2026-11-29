@@ -12,6 +12,7 @@ let raf = 0, wired = false;
 function clear(rail) {
   if (!rail.dataset.docked) return;
   delete rail.dataset.docked;
+  rail.classList.remove('dock-anim');
   for (const k of ['top', 'bottom', 'left', 'transform', 'maxHeight']) rail.style[k] = '';
 }
 
@@ -28,11 +29,16 @@ function place(rail) {
   const pr = parent.getBoundingClientRect();
   if (!pr.width || !pr.height) return;
   const hostR = (sb.offsetParent || document.body).getBoundingClientRect();
-  // where the ⋮ sits when the sidebar is showing (its slide-in transform doesn't count)
+  // Nov 30: dock beside the ⋮ only while the sidebar is showing (pinned, or peeking in from the edge). When it
+  // hides, the rail slides back to the left edge of the canvas it frees up. We read the sidebar's target state
+  // (its classes), not its mid-slide transform, so the rail's own transition runs alongside the sidebar's.
+  const host = sb.closest('.space-host');
+  const sbShown = !!host && (!host.classList.contains('sb-auto') || host.classList.contains('sb-peek'));
   const dotsRight = hostR.left + sb.offsetLeft + sb.offsetWidth;
   const dotsBottom = more.getBoundingClientRect().bottom;
-  const left = Math.max(dotsRight + GAP, pr.left + EDGE) - pr.left;
+  const left = Math.max(sbShown ? dotsRight + GAP : 0, pr.left + EDGE) - pr.left;
   const bottom = Math.max(MIN_BOTTOM, pr.bottom - dotsBottom);
+  if (!rail.dataset.docked) requestAnimationFrame(() => rail.classList.add('dock-anim')); // no slide on first placement
   rail.dataset.docked = '1';
   rail.style.top = 'auto';
   rail.style.transform = 'none';

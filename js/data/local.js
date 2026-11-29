@@ -134,6 +134,16 @@ export function createLocalBackend() {
         save(table, list);
         return true;
       },
+      async updateIf(table, id, patch, match = {}) {
+        need();
+        const list = rows(table);
+        const r = list.find((x) => x.id === id);
+        if (!r || !Object.entries(match).every(([k, v]) => (v == null ? r[k] == null : Date.parse(r[k]) === Date.parse(v) || String(r[k]) === String(v)))) return false;
+        Object.assign(r, patch);
+        if (!('updated_at' in patch)) r.updated_at = now();
+        save(table, list);
+        return true;
+      },
       async remove(table, ids) {
         need();
         const set = new Set(Array.isArray(ids) ? ids : [ids]);

@@ -60,6 +60,13 @@ function route() {
   if (r.focus) { try { sessionStorage.setItem('architect.focus', r.focus); } catch {} if (view?.focus && viewName === 'space') { view.focus(r.focus); return; } }
   // Same view, different sub-page (e.g. a path opened on mobile): update in place, no reload.
   if (view?.update && viewName === r.view) { view.update(r); return; }
+  // Nov 30: during a call, a Blueprint opened full screen from the Space opens in the Blueprints view inside the
+  // Space instead — leaving the Space would hang up. The address goes back to the Space.
+  if (viewName === 'space' && r.view === 'board' && document.body.classList.contains('in-call') && view?.openInline) {
+    history.replaceState(null, '', '#/');
+    view.openInline(r.id);
+    return;
+  }
   teardownView();
   viewName = r.view;
   shell.outlet.replaceChildren();

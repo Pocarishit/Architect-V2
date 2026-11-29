@@ -22,6 +22,7 @@ const QUEUED = new Set(['path_tasks', 'path_columns', 'blueprints']);
 const NO_CACHE = new Set([]); // tables never cached (none today; Side Chat stays on-device either way)
 const DB = 'architect-offline';
 const FLUSH_MS = 20_000;
+const QUEUED_MARK = Symbol('queued');
 
 /* ---------------- IndexedDB, with a localStorage fallback ---------------- */
 let dbp = null;
@@ -121,46 +122,100 @@ export function mergeElements(base, mine, theirs) {
 export function withOffline(api) {
   const raw = api.db;
   const subs = new Set();
-  let state = { online: navigator.onLine !== false, pending: 0, syncing: false, lastError: null };
-  const emit = (p) => { state = { ...state, ...p }; for (const fn of subs) { try { fn(state); } catch {} } };
+  // Nov 30 — conn: 'online' | 'reconnecting' (a request failed and Supabase didn't answer the check yet: we keep
+  // trying, quietly) | 'offline' (the browser has no network, or Supabase stayed unreachable for a while).
+  // slow: the last request timed out but Supabase still answers. `online` stays for older callers.
+  let state = { online: navigator.onLine !== false, conn: navigator.onLine === false ? 'offline' : 'online', slow: false, pending: 0, syncing: false, lastError: null };
+  const emit = (p) => {
+    state = { ...state, ...p };
+    if ('conn' in p) state.online = state.conn !== 'offline';
+    for (const fn of subs) { try { fn(state); } catch {} }
+  };
   const forced = () => { try { return !!window.__architectOffline || localStorage.getItem('architect.offline.force') === '1'; } catch { return false; } };
   const down = () => forced() || navigator.onLine === false;
   let pendingOps = [];        // mirror of the outbox, for overlaying reads without waiting on IndexedDB
   let loaded = boxAll().then((ops) => { pendingOps = ops; emit({ pending: ops.length }); });
 
+  // Something answered: we're online (and the queue can go out).
+  let slowT = 0;
+  function ok() {
+    if (state.conn !== 'online') {
+      stopLoop(); failSince = 0; failN = 0;
+      emit({ conn: 'online' });
+      if (pendingOps.length) setTimeout(() => flush(), 0);
+    }
+    if (state.slow) { clearTimeout(slowT); slowT = setTimeout(() => emit({ slow: false }), 1500); }
+  }
   async function call(fn) {
-    if (down()) throw offlineErr();
-    return fn();
+    if (down()) { if (state.conn !== 'offline') emit({ conn: 'offline' }); throw offlineErr(); }
+    const out = await fn();
+    ok();
+    return out;
   }
 
   // Nov 29f — one failed request isn't "offline". Before the whole app says so, check whether Supabase answers
   // at all: if it does, that was a slow request or a single service failing — the read falls back to this
   // device's copy (or the error goes to that one feature) and everything else keeps working; queued edits are
-  // retried quietly in the background. Only when the check fails too (or the browser says there's no network)
-  // does Architect go offline, and the first request that works again brings it back and flushes the queue.
+  // retried quietly in the background.
+  // Nov 30 — and if it doesn't, Architect says Reconnecting (not Offline) and keeps checking on its own
+  // (2 s → 30 s). Only after it has stayed unreachable for a while — or the browser reports no network — does it
+  // say Offline. The first answer brings it back and sends anything waiting.
   let probing = null, lastProbe = 0, lastProbeOk = true, retryT = 0, retryN = 0;
-  function probe() {
+  let failSince = 0, failN = 0, loopT = 0, loopN = 0;
+  const OFFLINE_AFTER = 12_000;
+  function probe(force = false) {
     if (down()) return Promise.resolve(false);
-    if (Date.now() - lastProbe < 4000) return Promise.resolve(lastProbeOk);
+    if (!force && Date.now() - lastProbe < 3000) return Promise.resolve(lastProbeOk);
     probing ||= (async () => {
       const cfg = window.ARCHITECT_CONFIG || {};
       if (!cfg.supabaseUrl) return true;
       const ctl = new AbortController();
-      const stop = setTimeout(() => ctl.abort(), 5000);
+      const stop = setTimeout(() => ctl.abort(), 8000);
       try {
         const res = await fetch(`${String(cfg.supabaseUrl).replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: cfg.supabaseKey || '' }, signal: ctl.signal, cache: 'no-store' });
         return res.status < 500;
       } catch { return false; } finally { clearTimeout(stop); }
-    })().then((ok) => { lastProbe = Date.now(); lastProbeOk = ok; probing = null; return ok; });
+    })().then((good) => { lastProbe = Date.now(); lastProbeOk = good; probing = null; return good; });
     return probing;
+  }
+  function stopLoop() { clearTimeout(loopT); loopT = 0; loopN = 0; }
+  function loop() {
+    if (loopT) return;
+    const wait = [2000, 4000, 8000, 15_000, 30_000][Math.min(loopN++, 4)];
+    loopT = setTimeout(async () => {
+      loopT = 0;
+      if (down()) { emit({ conn: 'offline' }); loop(); return; }
+      const good = await probe(true);
+      if (good) { ok(); return; }
+      unreachable();
+      loop();
+    }, wait);
+  }
+  function unreachable() {
+    failN += 1;
+    failSince ||= Date.now();
+    const next = down() || (failN >= 2 && Date.now() - failSince >= OFFLINE_AFTER) ? 'offline' : 'reconnecting';
+    if (state.conn !== next && !(state.conn === 'offline' && next === 'reconnecting')) emit({ conn: next });
+    loop();
   }
   async function failed(e) {
     if (!isNetwork(e)) return;
+    if (e?.timeout) { clearTimeout(slowT); emit({ slow: true }); }
     const reachable = await probe();
-    if (!reachable) { if (state.online) emit({ online: false }); return; }
+    if (!reachable) { unreachable(); return; }
+    ok();
     // reachable: stay online; try the queue again shortly (5 s → 60 s)
     clearTimeout(retryT);
     retryT = setTimeout(() => { if (pendingOps.length) flush(); }, Math.min(60_000, 5000 * 2 ** retryN++));
+  }
+  /** Try now (the Retry button): check the connection, send what's waiting, and tell views to reload. */
+  async function retry() {
+    stopLoop();
+    if (state.conn !== 'online') emit({ conn: 'reconnecting' });
+    const good = await probe(true);
+    if (good) { ok(); window.dispatchEvent(new CustomEvent('architect:retry')); await flush(); return true; }
+    unreachable();
+    return false;
   }
 
   const key = (...a) => JSON.stringify(a);
@@ -171,7 +226,6 @@ export function withOffline(api) {
     try {
       const out = await call(run);
       if (!NO_CACHE.has(table)) cachePut(cacheKey, { at: Date.now(), out });
-      if (!state.online && !down()) { emit({ online: true }); flush(); }
       return pendingOps.some((o) => o.table === table) ? shape(out, pendingOps) : out;
     } catch (e) {
       if (!isNetwork(e)) throw e;
@@ -180,6 +234,41 @@ export function withOffline(api) {
       if (!hit) throw e;
       return shape(hit.out, pendingOps);
     }
+  }
+  // Nov 30 — last copy first: if the server hasn't answered within `staleAfter` ms and this device has a copy,
+  // resolve with that copy ({ row, stale: true, at }) and keep waiting; onFresh(row) gets the server's answer when
+  // it comes, onFail(err) if it never does. With no copy it simply waits for the server.
+  async function readFast(cacheKey, table, run, shape, { staleAfter = 3500, onFresh, onFail } = {}) {
+    await loaded;
+    const hit = await cacheGet(cacheKey);
+    const live = (async () => {
+      const out = await call(run);
+      if (!NO_CACHE.has(table)) cachePut(cacheKey, { at: Date.now(), out });
+      return pendingOps.some((o) => o.table === table) ? shape(out, pendingOps) : out;
+    })();
+    if (!hit) {
+      try { return { row: await live, stale: false }; } catch (e) {
+        if (isNetwork(e)) failed(e);
+        throw e;
+      }
+    }
+    let settled = false;
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => { if (settled) return; settled = true; resolve({ row: shape(hit.out, pendingOps), stale: true, at: hit.at }); }, staleAfter);
+      live.then((row) => {
+        if (!settled) { settled = true; clearTimeout(t); resolve({ row, stale: false }); return; }
+        onFresh?.(row);
+      }, (e) => {
+        if (isNetwork(e)) failed(e);
+        if (!settled) {
+          settled = true; clearTimeout(t);
+          if (isNetwork(e)) resolve({ row: shape(hit.out, pendingOps), stale: true, at: hit.at, failed: true }); else reject(e);
+          if (isNetwork(e)) onFail?.(e);
+          return;
+        }
+        onFail?.(e);
+      });
+    });
   }
 
   async function enqueue(op) {
@@ -206,13 +295,13 @@ export function withOffline(api) {
     if (pendingOps.length || down()) {
       if (!down()) flush();
       await enqueue(await op());
-      return null;
+      return QUEUED_MARK;
     }
-    try { return await run(); } catch (e) {
+    try { return await call(run); } catch (e) {
       if (!isNetwork(e)) throw e;
       await enqueue(await op());
       failed(e);
-      return null;
+      return QUEUED_MARK;
     }
   }
 
@@ -233,17 +322,30 @@ export function withOffline(api) {
         return overlay(table, [row], ops, { columns, single: true })[0] || null;
       });
     },
+    /** get(), but with the last copy shown quickly when the server is slow — see readFast. */
+    getFast(table, id, opts = {}) {
+      const columns = '*';
+      return readFast(key('get', table, String(id), columns), table, () => raw.get(table, id, columns), (row, ops) => {
+        if (!row) return row;
+        return overlay(table, [row], ops, { columns, single: true })[0] || null;
+      }, opts);
+    },
     insert(table, rows) {
       const list = Array.isArray(rows) ? rows : [rows];
       return write(table, 'insert', () => raw.insert(table, rows), () => ({ table, kind: 'insert', rows: list.map((r) => ({ user_id: uidNow(), created_at: new Date().toISOString(), ...r })) }))
-        .then((out) => out ?? (Array.isArray(rows) ? list : list[0]));
+        .then((out) => (out === QUEUED_MARK || out == null ? (Array.isArray(rows) ? list : list[0]) : out));
     },
+    // Resolves true once the server has it, or 'queued' when it's saved on this device and waiting to sync
+    // (Nov 30: callers show Saved only for true).
     update(table, id, patch, o) {
       return write(table, 'update', () => raw.update(table, id, patch, o), async () => {
         const op = { table, kind: 'update', id: String(id), patch: { ...patch, updated_at: new Date().toISOString() } };
         if (table === 'blueprints' && patch?.data?.elements) op.base = await baseOf(id);
         return op;
-      }).then(() => true);
+      }).then((out) => (out === QUEUED_MARK ? 'queued' : true));
+    },
+    updateIf(table, id, patch, match, o) {
+      return call(() => raw.updateIf(table, id, patch, match, o)).catch((e) => { if (isNetwork(e)) failed(e); throw e; });
     },
     remove(table, ids) {
       const list = (Array.isArray(ids) ? ids : [ids]).map(String);
@@ -258,7 +360,7 @@ export function withOffline(api) {
     if (flushing || down()) return flushing;
     flushing = (async () => {
       await loaded;
-      if (!pendingOps.length) { emit({ online: true, syncing: false }); return; }
+      if (!pendingOps.length) { emit({ syncing: false }); return; }
       emit({ syncing: true });
       // Only your own queued edits go out (another account's stay put on a shared device until they sign in).
       const mine = () => pendingOps.find((o) => !o.user || o.user === uidNow());
@@ -274,7 +376,8 @@ export function withOffline(api) {
         }
       }
       retryN = 0;
-      emit({ online: true, syncing: false, pending: pendingOps.length });
+      emit({ syncing: false, pending: pendingOps.length });
+      ok();
       window.dispatchEvent(new CustomEvent('architect:offline-synced'));
       window.dispatchEvent(new CustomEvent('architect:paths-changed', { detail: { owner: uidNow(), from: 'offline' } }));
     })().finally(() => { flushing = null; });
@@ -309,18 +412,22 @@ export function withOffline(api) {
     }
   }
 
-  window.addEventListener('online', () => { emit({ online: true }); flush(); });
-  window.addEventListener('offline', () => emit({ online: false }));
+  window.addEventListener('online', () => { emit({ conn: 'reconnecting' }); retry(); });
+  window.addEventListener('offline', () => { emit({ conn: 'offline' }); loop(); });
   setInterval(() => { if (pendingOps.length && !document.hidden) flush(); }, FLUSH_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && pendingOps.length) flush(); });
   loaded.then(() => { if (pendingOps.length) flush(); });
 
   api.db = db;
   api.offline = {
-    state: () => ({ ...state, online: state.online && !down() }),
+    state: () => (down() ? { ...state, online: false, conn: 'offline' } : { ...state }),
     on(fn) { subs.add(fn); return () => subs.delete(fn); },
     flush,
+    retry,
     pending: () => pendingOps.slice(),
+    /** Report a failed request made outside api.db (e.g. a feature's own fetch) so the app can check the link. */
+    failed: (e) => failed(e),
+    ok: () => ok(),
   };
   return api;
 }

@@ -1,0 +1,1680 @@
+diff --git a/css/nov27.css b/css/nov27.css
+index 099d508..cf1e13c 100644
+--- a/css/nov27.css
++++ b/css/nov27.css
+@@ -981,3 +981,69 @@ body.sbv-map-open .sbv-map-card .vr-fv-stage.is-rail-off > .vr-fv-railtab { visi
+ .vr-up-bar i { display: block; width: 40%; height: 100%; background: var(--fg-3); animation: vrUp 1.1s ease-in-out infinite; }
+ @keyframes vrUp { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
+ .sc-msg.vr-up.is-failed .vr-up-media { opacity: .5; }
++
++/* Nov 30 — the canvas rail follows the sidebar: beside the ⋮ while it shows, at the canvas edge when it hides.
++   Tools and Undo / Redo move together (they're one rail). Show Toolbar (canvas right-click) hides the rail. */
++.bp-rail.dock-anim { transition: left .2s cubic-bezier(.2, .8, .2, 1), bottom .2s cubic-bezier(.2, .8, .2, 1); }
++.bp-rail.is-user-hidden { display: none !important; }
++@media (prefers-reduced-motion: reduce) { .bp-rail.dock-anim { transition: none; } }
++
++/* Nov 30 — the Library's Compact Mode: a card over the Variables view (the work underneath stays usable) */
++.zn-layer.is-spacelib.is-compact {
++  inset: auto; border-radius: 18px; overflow: hidden; border: 1px solid var(--line-2);
++  background: var(--bg); backdrop-filter: none; box-shadow: 0 40px 90px -40px rgba(0, 0, 0, .9), 0 0 0 1px rgba(0, 0, 0, .4);
++}
++
++/* Nov 30 — Variables header: one compact View menu (status dot kept) */
++.vr-viewmenu { gap: 6px; padding: 0 8px 0 10px; }
++.vr-viewmenu svg { width: 12px; height: 12px; opacity: .7; }
++/* Nov 30 — reorder the Variables space tabs by dragging their titles */
++.sbv-cats-row { position: relative; }
++.sbv-cats-row.is-sorting { cursor: grabbing; }
++.sbv-cat.is-dragging { opacity: .45; }
++.sbv-cat-line { position: absolute; top: 6px; bottom: 6px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--fg); pointer-events: none; box-shadow: 0 0 8px color-mix(in srgb, var(--fg) 50%, transparent); }
++/* Nov 30 — call cameras float over the whole workspace (Variables, Path, Blueprints), under the sliding sidebar */
++.lv-float.is-workspace { position: absolute; inset: 0; z-index: 58; }
++.lv-hov.is-workspace { z-index: 59; }
++/* Nov 30 — Voice Chat: the composer chip is a destination picker (in sync with ROUTE TO) */
++.vc-chip-btn { display: inline-flex; align-items: center; gap: 4px; max-width: 42%; background: transparent; cursor: pointer; transition: border-color .12s, color .12s, background .12s; }
++.vc-chip-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.vc-chip-btn svg { flex: none; opacity: .7; }
++.vc-chip-btn:hover, .vc-chip-btn[aria-expanded="true"] { color: var(--fg); border-color: var(--fg-4, var(--line-2)); background: var(--s3); }
++.vc-chip-btn:focus-visible, .vc-route:focus-visible, .vc-opt:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
++.vc-panel > .vc-pick { right: auto; top: auto; z-index: 5; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
++.vc-panel > .vc-pick[hidden] { display: none; }
++.vc-pick-search { flex: none; height: 32px; margin: 2px 2px 4px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--s2); color: var(--fg); font: 400 12.5px/1 var(--f-sans, inherit); outline: 0; }
++.vc-pick-search:focus { border-color: var(--fg-3); }
++.vc-pick-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
++.vc-opt { height: auto; min-height: 32px; padding: 6px 8px; gap: 8px; }
++.vc-opt-txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
++.vc-opt-txt > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.vc-opt-txt small { font: 500 10.5px/1.2 var(--f-mono); color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.vc-pick-none { padding: 14px 8px; color: var(--fg-3); font-size: 12.5px; text-align: center; }
++
++/* Nov 30 — connection chip: Reconnecting / Offline / Slow, with Retry (no full reload) */
++.sync-chip { pointer-events: auto; padding: 0 6px 0 14px; }
++.sync-chip[data-state="slow"] { padding-right: 14px; }
++.sync-retry { height: 22px; padding: 0 10px; margin-left: 2px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--s3); color: var(--fg); font: 600 9.5px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; cursor: pointer; }
++.sync-retry:hover { background: var(--fg); color: var(--bg); }
++.sync-retry[hidden] { display: none; }
++.sync-retry:disabled { opacity: .5; cursor: default; }
++/* Nov 30 — Variables save status */
++.sbv-sync { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 4px 0 10px; margin-right: 6px; border-radius: 999px; border: 1px solid var(--line); font: 600 9.5px/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3); white-space: nowrap; }
++.sbv-sync[hidden] { display: none; }
++.sbv-sync:not(:has(button)) { padding-right: 10px; }
++.sbv-sync i { width: 6px; height: 6px; border-radius: 50%; background: var(--fg-3); }
++.sbv-sync[data-state="saving"] i, .sbv-sync[data-state="retrying"] i { background: var(--sb-gold, #f2b733); animation: sync-pulse 1s infinite alternate; }
++.sbv-sync[data-state="failed"] { color: var(--fg); border-color: color-mix(in srgb, var(--red, #e5484d) 55%, var(--line)); }
++.sbv-sync[data-state="failed"] i { background: var(--red, #e5484d); }
++.sbv-sync[data-state="saved"] i { background: #3ddc84; }
++.sbv-sync-retry { height: 20px; padding: 0 8px; border-radius: 999px; border: 0; background: var(--s3); color: var(--fg); font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
++.sbv-sync-retry:hover { background: var(--fg); color: var(--bg); }
++/* Nov 30 — board save states (Saved = confirmed by the server) and a stalled load */
++button.bp-status { border: 0; background: transparent; font: inherit; color: inherit; cursor: default; padding: 0; }
++button.bp-status:not(:disabled) { cursor: pointer; }
++.bp-status[data-state="retrying"] i, .bp-status[data-state="waiting"] i, .bp-status[data-state="stale"] i { background: var(--sb-gold, #f2b733); animation: dotpulse 1s infinite; }
++.bp-status[data-state="queued"] i { background: var(--sb-gold, #f2b733); }
++.bp-status[data-state="error"] span { text-decoration: underline; text-underline-offset: 3px; }
++.bp-stall { margin: 0; font: 600 10px/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fg-3); }
+diff --git a/js/board/board.js b/js/board/board.js
+index 2154017..f837075 100644
+--- a/js/board/board.js
++++ b/js/board/board.js
+@@ -20,6 +20,7 @@ import { myAvatar } from '../data/profile.js';
+ import { mountLive } from './live27.js';
+ import { dockRail } from '../space/dock.js';
+ import { getPref, setPref, loadPrefs } from '../data/prefs.js';
++import { mergeElements } from '../data/offline.js';
+ import { benchOnReady } from './bench.js';
+ import { pickTask } from './taskcard.js';
+ import { myTasks } from '../data/tasks.js';
+@@ -43,20 +44,38 @@ export function mountBoard(root, boardId, opts = {}) {
+   const cleanups = [];
+   const media = new Map(); // storage path → signed URL
+ 
+-  (async () => {
+-    let board;
++  // Nov 30 — loading never blocks behind a spinner for long:
++  //   · if the server is slow and this device has the board, the last copy opens after a moment (saves wait
++  //     until the server's copy arrives, then your edits are merged into it — nothing is overwritten);
++  //   · with no copy here, after a while it says so and offers Retry (no reload);
++  //   · edits that never reached the server (a reload or tab switch mid-save) are recovered on the next open.
++  let fresh = null;        // set by setup(): takes the server's copy when it lands after the last copy
++  let early = undefined;   // the server's copy, if it lands before setup() has run
++  let started = false, attempt = 0;
++  const draftKey = `architect.bp.draft.${boardId}`;
++  async function load() {
++    const n = ++attempt;
++    let board, stale = false, failedLive = false;
+     try {
+-      board = await api.db.get('blueprints', boardId);
++      if (api.db.getFast) {
++        const res = await api.db.getFast('blueprints', boardId, {
++          staleAfter: 3500,
++          onFresh: (row) => { if (fresh) fresh(row); else early = row; },
++          onFail: () => { if (fresh) fresh(null); else early = null; },
++        });
++        board = res.row; stale = !!res.stale; failedLive = !!res.failed;
++      } else board = await api.db.get('blueprints', boardId);
+     } catch (e) {
+-      if (!destroyed) showProblem(friendlyError(e));
++      if (!destroyed && !started && n === attempt) showProblem(friendlyError(e), true);
+       return;
+     }
+-    if (destroyed) return;
++    if (destroyed || started) return;
+     if (!board) { showProblem('This board doesn’t exist anymore.'); return; }
++    started = true;
+     try { await loadPrefs(); } catch {}
+     if (destroyed) return;
+     page.replaceChildren();
+-    setup(board);
++    setup(board, { stale: stale && !failedLive, offline: failedLive });
+     const paths = (board.data?.elements || []).map((e) => e.path).filter(Boolean);
+     if (paths.length) {
+       try {
+@@ -67,15 +86,31 @@ export function mountBoard(root, boardId, opts = {}) {
+         toast(`Media didn’t load — ${friendlyError(e)}`, { tone: 'error', ms: 5000 });
+       }
+     }
+-  })();
++  }
++  load();
++  // still nothing after a while (and no copy on this device): say so, with Retry
++  const stallT = setTimeout(() => {
++    const ld = page.querySelector(':scope > .bp-loading');
++    if (!ld || started || destroyed) return;
++    ld.append(h('p', { class: 'bp-stall' }, 'Taking longer than usual…'),
++      h('button', { type: 'button', class: 'btn sm', onclick: (e) => { e.currentTarget.disabled = true; api.offline?.retry?.(); load(); setTimeout(() => { e.target.disabled = false; }, 3000); } }, icon('repeat', 14), 'Retry'));
++  }, 8000);
++  cleanups.push(() => clearTimeout(stallT));
++  const onRetry = () => { if (!started && !destroyed) load(); };
++  window.addEventListener('architect:retry', onRetry);
++  cleanups.push(() => window.removeEventListener('architect:retry', onRetry));
+ 
+-  function showProblem(msg) {
++  function showProblem(msg, canRetry = false) {
+     page.replaceChildren(h('div', { class: 'bp-problem' },
+       h('p', { class: 'empty-text' }, msg),
+-      h('a', { class: 'btn', href: '#/' }, icon('back', 16), 'Back to the Space')));
++      canRetry ? h('button', { type: 'button', class: 'btn', onclick: () => {
++        page.replaceChildren(h('div', { class: 'bp-loading' }, h('span', { class: 'dots-loader' }, h('i'), h('i'), h('i'))));
++        api.offline?.retry?.(); load();
++      } }, icon('repeat', 16), 'Retry') : null,
++      win ? null : h('a', { class: 'btn', href: '#/' }, icon('back', 16), 'Back to the Space')));
+   }
+ 
+-  function setup(board) {
++  function setup(board, { stale = false, offline = false } = {}) {
+     if (!win) document.title = `${board.name} — Architect`;
+     win?.onName?.(board.name);
+     const canvas = h('div', { class: 'bp-canvas' });
+@@ -92,39 +127,99 @@ export function mountBoard(root, boardId, opts = {}) {
+     if (/[?&]debug\b/.test(location.search)) window.__editor = editor;
+ 
+     /* ---------- autosave ---------- */
+-    let dirty = false, saving = false, again = false, failTimer = null;
+-    const status = h('span', { class: 'bp-status', role: 'status' }, h('i'), h('span', {}, 'Saved'));
++    // Nov 30: Saved only once the server has confirmed the write. Saved on this device = queued offline (it syncs
++    // by itself). While the board shows its last copy, saves wait for the server's copy and then merge into it.
++    let dirty = false, saving = false, again = false, failTimer = null, fails = 0;
++    let waitFresh = stale;          // showing the last copy; the server's copy is on its way
++    let confirmed = board.data?.elements || []; // what the server has, as far as we know (the merge base)
++    const status = h('button', { type: 'button', class: 'bp-status', role: 'status', 'aria-live': 'polite', onclick: () => {
++      if (status.dataset.state === 'error') { fails = 0; dirty = true; save(); }
++      else if (status.dataset.state === 'queued' || status.dataset.state === 'stale') api.offline?.retry?.();
++    } }, h('i'), h('span', {}, 'Saved'));
++    const LABEL = { saved: 'Saved', saving: 'Saving…', dirty: 'Unsaved', error: 'Couldn’t save · Retry', retrying: 'Retrying…', queued: 'Saved on this device', stale: 'Last copy · reconnecting', waiting: 'Unsaved · reconnecting' };
++    const TIP = { error: 'Your changes are kept here. Click to try again.', queued: 'Saved on this device — it syncs when the connection is back. Click to try now.', stale: 'Showing the copy on this device while the server answers. Click to retry.', waiting: 'Kept on this device — saved as soon as the server answers.' };
+     const setStatus = (state) => {
+       status.dataset.state = state;
+-      status.lastChild.textContent = { saved: 'Saved', saving: 'Saving', dirty: 'Unsaved', error: 'Not saved — retrying' }[state];
++      status.lastChild.textContent = LABEL[state];
++      status.title = TIP[state] || '';
++      status.disabled = !['error', 'queued', 'stale'].includes(state);
+     };
+-    setStatus('saved');
++    setStatus(stale ? 'stale' : 'saved');
++    void offline;
++    // a draft of unconfirmed edits, so a reload never loses them (small boards; big ones rely on the offline queue)
++    const putDraft = () => { if (editor.els.length > 1500) return; try { const j = JSON.stringify({ base: confirmed, mine: editor.els, at: Date.now() }); if (j.length < 1_500_000) localStorage.setItem(draftKey, j); } catch {} };
++    const dropDraft = () => { try { localStorage.removeItem(draftKey); } catch {} };
+     async function save() {
+       if (saving) { again = true; return; }
+       if (!dirty) return;
++      if (waitFresh) { setStatus('waiting'); putDraft(); return; } // fresh() saves once the server's copy is merged
+       saving = true;
+       dirty = false;
+-      setStatus('saving');
++      const slow = setTimeout(() => setStatus(fails ? 'retrying' : 'saving'), 700);
+       const els = editor.els;
+       try {
+-        await api.db.update('blueprints', boardId, { data: { v: 1, elements: els }, preview: makePreview(els, editor.byId) });
+-        setStatus(dirty ? 'dirty' : 'saved');
++        const res = await api.db.update('blueprints', boardId, { data: { v: 1, elements: els }, preview: makePreview(els, editor.byId) });
++        fails = 0;
++        if (res === 'queued') setStatus(dirty ? 'dirty' : 'queued');
++        else { confirmed = els; setStatus(dirty ? 'dirty' : 'saved'); }
++        if (!dirty) dropDraft();
+       } catch (e) {
+-        dirty = true;
+-        setStatus('error');
++        dirty = true; fails += 1;
++        putDraft();
++        setStatus(fails >= 3 ? 'error' : 'retrying');
+         clearTimeout(failTimer);
+-        failTimer = setTimeout(save, 5000);
+-        if (!save._warned) { save._warned = true; toast(`Board not saved — ${friendlyError(e)}`, { tone: 'error', ms: 6000 }); }
++        failTimer = setTimeout(save, Math.min(30_000, 4000 * 2 ** Math.min(fails - 1, 3)));
++        if (fails === 3) toast(`Board not saved yet — ${friendlyError(e)} Your changes are kept on this device.`, { tone: 'error', ms: 6000 });
+       } finally {
++        clearTimeout(slow);
+         saving = false;
+         if (again) { again = false; save(); }
+       }
+     }
+     const scheduleSave = debounce(save, 800);
++    const draftSoon = debounce(putDraft, 300);
+     editor.on('change', (d) => {
+       if (d?.remote) { ensureMedia(); return; } // whoever made a change saves it
+-      dirty = true; setStatus('dirty'); scheduleSave();
++      dirty = true; setStatus(waitFresh ? 'waiting' : 'dirty'); draftSoon(); scheduleSave();
+     });
++    // The queue synced: anything shown as "Saved on this device" is now on the server.
++    const onSynced = () => { if (status.dataset.state === 'queued' && !dirty && !saving) { confirmed = editor.els; setStatus('saved'); } };
++    window.addEventListener('architect:offline-synced', onSynced);
++    cleanups.push(() => window.removeEventListener('architect:offline-synced', onSynced));
++    // The server's copy arrived after the last copy was shown: take it, keeping anything you changed meanwhile.
++    const lastCopy = board.data?.elements || [];
++    fresh = (row) => {
++      if (!waitFresh || destroyed) return;
++      waitFresh = false;
++      if (!row) { setStatus(dirty ? 'dirty' : 'saved'); if (dirty) save(); return; } // never came: saves queue as offline edits
++      const theirs = row.data?.elements || [];
++      confirmed = theirs;
++      const touched = JSON.stringify(editor.els) !== JSON.stringify(lastCopy);
++      const next = touched ? mergeElements(lastCopy, editor.els, theirs) : theirs;
++      if (JSON.stringify(next) !== JSON.stringify(editor.els)) editor.applyRemote({ up: next }, { replaceAll: true });
++      if (touched && JSON.stringify(next) !== JSON.stringify(theirs)) { dirty = true; save(); }
++      else { setStatus('saved'); dropDraft(); }
++    };
++    if (early !== undefined) setTimeout(() => fresh(early), 0);
++    // if the server never answers, stop waiting: edits then save (or queue) as usual
++    if (stale) { const giveUp = setTimeout(() => fresh(null), 30_000); cleanups.push(() => clearTimeout(giveUp)); }
++    // Edits from last time that the server never confirmed (a reload mid-save): merge them back in.
++    if (!stale) {
++      let draft = null;
++      try { draft = JSON.parse(localStorage.getItem(draftKey) || 'null'); } catch {}
++      if (draft?.mine && Date.now() - (draft.at || 0) < 14 * 864e5) {
++        const theirs = board.data?.elements || [];
++        const merged = mergeElements(draft.base || theirs, draft.mine, theirs);
++        if (JSON.stringify(merged) !== JSON.stringify(theirs)) {
++          requestAnimationFrame(() => {
++            if (destroyed) return;
++            editor.applyRemote({ up: merged }, { replaceAll: true });
++            dirty = true; save();
++            toast('Recovered changes that hadn’t saved yet.', { ms: 3200 });
++          });
++        } else dropDraft();
++      }
++    }
+ 
+     // Images added by someone else need their own signed links here.
+     const signing = new Set();
+@@ -140,14 +235,17 @@ export function mountBoard(root, boardId, opts = {}) {
+     }
+     const saveCam = debounce(() => store.set(`architect.cam.${boardId}`, editor.cam), 400);
+     editor.on('camera', saveCam);
+-    const beforeUnload = (e) => { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } };
++    const beforeUnload = (e) => { if (dirty || saving) { putDraft(); e.preventDefault(); e.returnValue = ''; } };
++    const onHide = () => { if (dirty || saving) putDraft(); };
++    window.addEventListener('pagehide', onHide);
++    cleanups.push(() => window.removeEventListener('pagehide', onHide));
+     window.addEventListener('beforeunload', beforeUnload);
+     cleanups.push(() => {
+       window.removeEventListener('beforeunload', beforeUnload);
+       clearTimeout(failTimer);
+       saveCam.flush();
+-      scheduleSave.cancel();
+-      if (dirty) save(); // finish in the background
++      scheduleSave.cancel(); draftSoon.cancel?.();
++      if (dirty) { putDraft(); save(); } // finish in the background (the draft covers it if it doesn't land)
+     });
+ 
+     /* ---------- top bar ---------- */
+@@ -453,6 +551,24 @@ export function mountBoard(root, boardId, opts = {}) {
+     void lineBtn; void sep;
+     const rail = h('div', { class: 'bp-rail' }, toolbar, history);
+     page.append(rail);
++    // Nov 30: right-click the canvas → Show Toolbar hides or brings back the whole rail (tools + Undo / Redo).
++    // Saved on your account; the sidebar showing or hiding never changes it.
++    let railOn = getPref('canvasToolbar', true) !== false;
++    const applyRail = (on) => {
++      railOn = on;
++      rail.classList.toggle('is-user-hidden', !on);
++      if (on) requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); // re-dock it
++    };
++    applyRail(railOn);
++    loadPrefs().then(() => applyRail(getPref('canvasToolbar', true) !== false)).catch(() => {});
++    const onRailPref = (e) => applyRail(!!e.detail?.on);
++    window.addEventListener('architect:canvas-toolbar', onRailPref);
++    cleanups.push(() => window.removeEventListener('architect:canvas-toolbar', onRailPref));
++    const toolbarItem = () => ({ label: 'Show Toolbar', icon: 'pointerFill', checked: railOn, onSelect: () => {
++      const on = !railOn;
++      window.dispatchEvent(new CustomEvent('architect:canvas-toolbar', { detail: { on } })); // every open canvas
++      setPref('canvasToolbar', on).catch(() => {});
++    } });
+     // Nov 29e: on the Architect Space and in the Blueprints view the rail docks beside the sidebar's ⋮ button.
+     if (space || win?.inline) cleanups.push(dockRail(rail));
+     if (window.ResizeObserver) {
+@@ -993,7 +1109,8 @@ export function mountBoard(root, boardId, opts = {}) {
+         { label: 'Select all', kbd: '⌘A', onSelect: () => editor.selectAll() },
+         { label: 'Zoom to fit', icon: 'fit', kbd: '⇧1', onSelect: () => editor.zoomToFit() },
+       ];
+-      menu(at, opts.extendMenu ? opts.extendMenu(items, { onElement, world, sel }) : items);
++      const list = opts.extendMenu ? opts.extendMenu(items, { onElement, world, sel }) : items;
++      menu(at, onElement ? list : [...list, '-', toolbarItem()]);
+     }
+ 
+     async function pasteAt(world) {
+diff --git a/js/board/live27.js b/js/board/live27.js
+index 255bac7..23dfd1f 100644
+--- a/js/board/live27.js
++++ b/js/board/live27.js
+@@ -31,6 +31,11 @@ const IC = {
+ };
+ const REACTIONS = ['👍', '❤️', '😂', '🎉', '👏', '🔥', '😮', '✅'];
+ const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
++// Nov 30: boards with a call I'm in. While any is live, <body> has .in-call, so the app keeps the Architect
++// Space mounted (a Blueprint asked for full screen opens in the Blueprints view instead of leaving the Space).
++const liveCalls = new Set();
++const markCall = (key, on) => { if (on) liveCalls.add(key); else liveCalls.delete(key); document.body.classList.toggle('in-call', liveCalls.size > 0); };
++export const inCall = () => liveCalls.size > 0;
+ 
+ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onInvite, addFiles }) {
+   const offs = [];
+@@ -354,12 +359,18 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
+   // it (mute state lives only there); it stays while the pointer moves onto it and follows the camera — floating
+   // or attached to the canvas — until the pointer has left both.
+   const ctlBar = h('div', { class: 'lv-hov', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
+-  page.append(float, ctlBar);
++  // Nov 30: the cameras and their hover controls live on the Architect workspace itself (above the sidebar's
++  // Variables / Path views and the Blueprints view), not inside this board's page — so switching tabs, or to
++  // the other Space, never hides or drops the call. Feeds attached to the canvas stay on their canvas.
++  const frame = page.closest('.space-host') || page;
++  float.classList.toggle('is-workspace', frame !== page); ctlBar.classList.toggle('is-workspace', frame !== page);
++  frame.append(float, ctlBar);
++  const frameRect = () => frame.getBoundingClientRect();
+   offs.push(() => { float.remove(); ctlBar.remove(); hovStop(); });
+   let hovFeed = null, hovT = 0, hovRaf = 0;
+   function hovPlace() {
+     if (!hovFeed?.isConnected || !call) { hovHide(true); return; }
+-    const pr = page.getBoundingClientRect(), fr = hovFeed.getBoundingClientRect();
++    const pr = frameRect(), fr = hovFeed.getBoundingClientRect();
+     const w = ctlBar.offsetWidth || 200, hgt = ctlBar.offsetHeight || 44;
+     let x = fr.left - pr.left + fr.width / 2 - w / 2, y = fr.bottom - pr.top + 6;
+     if (y + hgt > pr.height - 6) y = fr.top - pr.top - hgt - 6; // no room below: just above it
+@@ -413,11 +424,13 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
+     return out;
+   }
+   function defaultSpot(i) {
+-    const r = page.getBoundingClientRect();
++    const r = frameRect();
+     const d = 148;
+     return { x: Math.max(12, r.width - d - 24 - i * (d + 14)), y: Math.max(64, r.height - d - 96), d };
+   }
++  const callKey = {};
+   function paintCalls() {
++    markCall(callKey, !!call);
+     // floating circles
+     const want = new Set();
+     if (call) {
+@@ -428,7 +441,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
+         let n = float.querySelector(`.lv-feed[data-k="${CSS.escape(f.key)}"]`);
+         if (!n) { n = h('div', { class: 'lv-feed', 'data-k': f.key, tabindex: 0 }); float.append(n); wireFloat(n, f.key); }
+         const sp = pos[f.key] || defaultSpot(i);
+-        const r = page.getBoundingClientRect();
++        const r = frameRect();
+         const d = Math.max(84, Math.min(320, sp.d || 148));
+         n.style.width = n.style.height = `${d}px`;
+         n.style.left = `${Math.max(0, Math.min(r.width - d, sp.x))}px`;
+@@ -466,7 +479,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
+     n.addEventListener('pointerdown', (e) => {
+       if (e.button !== 0) return;
+       e.preventDefault(); e.stopPropagation();
+-      const r = page.getBoundingClientRect();
++      const r = frameRect();
+       const x0 = e.clientX, y0 = e.clientY, l0 = parseFloat(n.style.left) || 0, t0 = parseFloat(n.style.top) || 0;
+       n.setPointerCapture(e.pointerId); n.classList.add('is-dragging');
+       const mv = (ev) => {
+@@ -654,7 +667,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
+     known.delete(id);
+     paintCalls();
+   }
+-  offs.push(() => { if (call) leaveCall(); page.querySelector('.lv-joinpill')?.remove(); });
++  offs.push(() => { if (call) leaveCall(); markCall(callKey, false); page.querySelector('.lv-joinpill')?.remove(); });
+ 
+   /* ---------------- incoming ---------------- */
+   offs.push(editor.on('collab-x', async (p) => {
+diff --git a/js/data/local.js b/js/data/local.js
+index 7c43923..bbf14e4 100644
+--- a/js/data/local.js
++++ b/js/data/local.js
+@@ -134,6 +134,16 @@ export function createLocalBackend() {
+         save(table, list);
+         return true;
+       },
++      async updateIf(table, id, patch, match = {}) {
++        need();
++        const list = rows(table);
++        const r = list.find((x) => x.id === id);
++        if (!r || !Object.entries(match).every(([k, v]) => (v == null ? r[k] == null : Date.parse(r[k]) === Date.parse(v) || String(r[k]) === String(v)))) return false;
++        Object.assign(r, patch);
++        if (!('updated_at' in patch)) r.updated_at = now();
++        save(table, list);
++        return true;
++      },
+       async remove(table, ids) {
+         need();
+         const set = new Set(Array.isArray(ids) ? ids : [ids]);
+diff --git a/js/data/myvars.js b/js/data/myvars.js
+index d5be652..33e01ba 100644
+--- a/js/data/myvars.js
++++ b/js/data/myvars.js
+@@ -26,6 +26,21 @@ let timer = 0, poller = 0, dirty = false, saving = Promise.resolve();
+ let status = 'loading', retryT = 0, retryN = 0;
+ export const myVarsStatus = () => status;
+ const subs = new Set();
++// Nov 30 — saving that can't lose edits:
++//   · base: the copy your account last had that we know of (last read or last confirmed write). Before writing,
++//     Architect checks the account still has that copy (compare-and-swap on updated_at). If another device or tab
++//     wrote meanwhile, its changes are merged with yours (per section, chat and message) instead of overwritten.
++//   · Edits not yet confirmed are marked "unsynced" in this device's copy, so a reload or a tab switch never
++//     drops them: on the next load they're merged into your account's copy and sent.
++//   · sync: 'saved' | 'saving' | 'retrying' | 'failed' — the Variables header shows it. Saved means the server
++//     confirmed the write.
++let base = null, inFlight = false;
++let sync = { state: 'saved', fails: 0, at: 0 };
++const syncSubs = new Set();
++const setSync = (p) => { sync = { ...sync, ...p }; for (const fn of syncSubs) { try { fn(sync); } catch {} } };
++export const myVarsSync = () => sync;
++export function onMyVarsSync(fn) { syncSubs.add(fn); return () => syncSubs.delete(fn); }
++const keepLocal = () => { try { store.set(localKey(), dirty ? { ...data, unsynced: true } : data); } catch {} };
+ 
+ const me = () => api.auth.current()?.user || null;
+ const localKey = () => `architect.myvars.${uidKey || 'anon'}`;
+@@ -37,6 +52,7 @@ function reset() {
+   clearTimeout(timer); clearInterval(poller);
+   data = null; row = null; remote = true; loading = null; dirty = false; poller = 0;
+   status = 'loading'; clearTimeout(retryT); retryN = 0;
++  base = null; inFlight = false; sync = { state: 'saved', fails: 0, at: 0 };
+ }
+ 
+ // The newest row wins if an account ever ended up with more than one.
+@@ -46,8 +62,68 @@ const pickRow = (rows) => (rows || []).slice().sort((a, b) => String(b.updated_a
+ function adopt(r, local) {
+   const remoteD = r?.data ? normal(r.data) : null;
+   const localD = local ? normal(local) : null;
+-  if (localD && (!remoteD || localD.rev > remoteD.rev)) { data = localD; dirty = true; return; }
+-  if (remoteD) data = remoteD;
++  // Nov 30: edits this device never got confirmed are merged in (not compared by clock), so neither side's
++  // changes are lost.
++  if (localD && local.unsynced) { data = remoteD ? mergeVars(null, localD, remoteD) : localD; base = remoteD; dirty = true; return; }
++  if (localD && (!remoteD || localD.rev > remoteD.rev)) { data = remoteD ? mergeVars(null, localD, remoteD) : localD; base = remoteD; dirty = true; return; }
++  if (remoteD) { data = remoteD; base = remoteD; }
++}
++
++/* ---------------- merging two copies ---------------- */
++const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
++const idsOf = (list) => (list || []).map((x) => x?.id);
++/** Three-way merge of lists of { id } items. base null = unknown: nothing counts as deleted (tombstones decide). */
++function mergeList(b0, m0, t0, item, gone) {
++  const B = new Map((b0 || []).map((x) => [x.id, x])), M = new Map((m0 || []).map((x) => [x.id, x])), T = new Map((t0 || []).map((x) => [x.id, x]));
++  const known = !!b0;
++  const pick = (id) => {
++    const b = B.get(id), m = M.get(id), t = T.get(id);
++    if (gone.has(id)) return null;
++    if (m && t) return same(m, t) ? m : item(b, m, t);
++    if (m) return known && b && same(b, m) ? null : m; // they deleted it: gone, unless you changed it since
++    if (t) return known && b && same(b, t) ? null : t; // you deleted it: gone, unless they changed it since
++    return null;
++  };
++  // order: yours if you reordered, otherwise theirs; anything only on the other side is appended
++  const mineMoved = known && !same(idsOf(b0).filter((id) => M.has(id)), idsOf(m0).filter((id) => B.has(id)));
++  const first = mineMoved ? m0 || [] : t0 || [], second = mineMoved ? t0 || [] : m0 || [];
++  const out = [], seen = new Set();
++  for (const x of [...first, ...second]) {
++    if (!x?.id || seen.has(x.id)) continue;
++    seen.add(x.id);
++    const v = pick(x.id);
++    if (v) out.push(v);
++  }
++  return out;
++}
++function mergeFields(b, m, t, deep = {}) {
++  const out = { ...t };
++  for (const k of new Set([...Object.keys(m || {}), ...Object.keys(t || {})])) {
++    if (deep[k]) { out[k] = deep[k](b?.[k], m?.[k], t?.[k]); continue; }
++    if (!b) { if (m && k in m) out[k] = m[k]; continue; } // no common copy: yours where you have it, theirs otherwise
++    if (!same(b[k], m?.[k])) { if (m && k in m) out[k] = m[k]; else delete out[k]; } // you changed it → yours
++  }
++  return out;
++}
++/** Merge your copy (mine) with your account's newer copy (theirs), given the copy both started from (base). */
++export function mergeVars(b, m, t) {
++  const gone = new Set([...(m?.gone || []), ...(t?.gone || [])]);
++  // something you brought back (undo) isn't gone for you
++  for (const x of m?.sections || []) gone.delete(x.id);
++  for (const e of m?.entries || []) { gone.delete(e.id); for (const n of e.notes || []) gone.delete(n.id); }
++  // messages keep time order whichever side they came from
++  const notes = (nb, nm, nt) => mergeList(nb || (b ? [] : null), nm, nt, (x, y) => y, gone).map((n, i) => [n, i]).sort((p, q) => ((p[0].ts || 0) - (q[0].ts || 0)) || p[1] - q[1]).map((x) => x[0]);
++  const entry = (eb, em, et) => mergeFields(eb, em, et, { notes });
++  const out = {
++    sections: (m?.sections || t?.sections) ? mergeList(b?.sections, m?.sections, t?.sections, (x, y, z) => mergeFields(x, y, z), gone) : null,
++    entries: mergeList(b?.entries, m?.entries, t?.entries, entry, gone),
++    ideas: (m?.ideas || t?.ideas) ? mergeList(b?.ideas, m?.ideas, t?.ideas, (x, y) => y, new Set()) : null,
++    vfree: b && same(b.vfree, m?.vfree) ? !!t?.vfree : !!m?.vfree,
++    gone: [...new Set([...(m?.gone || []), ...(t?.gone || [])])].slice(-GONE_MAX),
++    rev: Date.now(),
++  };
++  if (out.sections && !out.sections.length) out.sections = null;
++  return out;
+ }
+ function scheduleRetry() {
+   clearTimeout(retryT);
+@@ -59,7 +135,8 @@ function scheduleRetry() {
+       row = pickRow(rows);
+       status = 'ok'; retryN = 0;
+       // Reached your account: its data wins, unless you changed something meanwhile — then yours is saved.
+-      if (!dirty) { adopt(row, store.get(localKey(), null)); store.set(localKey(), data); }
++      if (!dirty) { adopt(row, store.get(localKey(), null)); keepLocal(); }
++      else if (row?.data) { const theirs = normal(row.data); data = mergeVars(null, data, theirs); base = theirs; keepLocal(); } // edits made while unreachable join your account's copy
+       if (dirty) { clearTimeout(timer); timer = setTimeout(flush, 50); }
+       emit();
+     } catch { scheduleRetry(); emit(); }
+@@ -91,6 +168,10 @@ export function loadMyVars() {
+       poller = setInterval(pull, POLL_MS);
+       document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+       window.addEventListener('pagehide', flushNow);
++      // Nov 30: back online (or Retry pressed) → send what's waiting now, not on the next timer
++      window.addEventListener('architect:retry', () => { if (dirty || sync.state !== 'saved' || status === 'error') retryMyVars(); });
++      let wasConn = api.offline?.state?.().conn;
++      api.offline?.on?.((st) => { if (st.conn === 'online' && wasConn !== 'online' && (dirty || status === 'error')) retryMyVars(); wasConn = st.conn; });
+     }
+     loading = null;
+     return { data, fresh };
+@@ -168,8 +249,8 @@ export function setMyVars(patch) {
+   const touches = 'sections' in patch || 'entries' in patch;
+   const gone = touches && !('gone' in patch) ? nextGone(data, { ...data, ...patch }, data.gone || []) : (patch.gone || data.gone || []);
+   data = { ...data, ...patch, gone, rev: Date.now() };
+-  store.set(localKey(), data);
+   dirty = true;
++  keepLocal();
+   emit(Object.keys(patch));
+   clearTimeout(timer);
+   timer = setTimeout(flush, SAVE_MS);
+@@ -184,51 +265,110 @@ const saveSubs = new Set();
+ export function onMyVarsSaved(fn) { saveSubs.add(fn); return () => saveSubs.delete(fn); }
+ const saved = (ok, at = Date.now()) => { for (const fn of saveSubs) { try { fn(ok, at); } catch {} } };
+ export const myVarsDirty = () => dirty;
++
++let slowT = 0;
+ function flush() {
+   if (!remote || !dirty) return saving;
+-  if (status !== 'ok') { clearTimeout(timer); timer = setTimeout(flush, 3000); return saving; }
+-  const snapshot = data;
++  if (status !== 'ok') { clearTimeout(timer); timer = setTimeout(flush, 3000); if (sync.state === 'saved') setSync({ state: 'retrying' }); return saving; }
++  saving = saving.then(write);
++  return saving;
++}
++async function write() {
++  if (!remote || !dirty || status !== 'ok') return;
+   const at = Date.now(); // everything changed up to now is in this write
+-  dirty = false;
+-  saving = saving.then(async () => {
+-    try {
++  dirty = false; inFlight = true;
++  clearTimeout(slowT);
++  // "Saving…" only when it takes a moment — a quick save shows nothing
++  slowT = setTimeout(() => { if (inFlight) setSync({ state: sync.fails ? 'retrying' : 'saving' }); }, 900);
++  try {
++    for (let attempt = 0; ; attempt++) {
++      const snapshot = data;
+       if (!row) {
+         // Never a second row for the same account: look again right before creating one.
+         const again = await api.db.select(TABLE, { filters: { user_id: uidKey } }).catch(() => null);
+         if (again === null) throw new Error('offline');
+         row = pickRow(again);
++        if (row?.data) { data = mergeVars(null, data, normal(row.data)); base = normal(row.data); continue; }
+       }
+-      if (row) { const ts = new Date().toISOString(); await api.db.update(TABLE, row.id, { data: snapshot, updated_at: ts }); row = { ...row, updated_at: ts }; }
+-      else row = await api.db.insert(TABLE, { data: snapshot });
+-      saved(true, at); // later edits report when their own write lands
+-    } catch (e) {
+-      if (missing(e)) { remote = false; saved(true, at); } else { dirty = true; clearTimeout(timer); timer = setTimeout(flush, 4000); saved(false, at); }
++      const ts = new Date().toISOString();
++      if (row) {
++        const okW = row.updated_at && api.db.updateIf
++          ? await api.db.updateIf(TABLE, row.id, { data: snapshot, updated_at: ts }, { updated_at: row.updated_at })
++          : (await api.db.update(TABLE, row.id, { data: snapshot, updated_at: ts }), true);
++        if (!okW) {
++          // someone else (another device or tab) saved first: merge their copy with yours, then try again
++          if (attempt >= 4) throw new Error('conflict');
++          const r = pickRow(await api.db.select(TABLE, { filters: { user_id: uidKey } }));
++          if (!r) { row = null; continue; }
++          row = r;
++          const theirs = normal(r.data || {});
++          data = mergeVars(base, data, theirs);
++          base = theirs;
++          keepLocal(); emit();
++          continue;
++        }
++        row = { ...row, updated_at: ts };
++      } else row = await api.db.insert(TABLE, { data: snapshot });
++      base = snapshot;
++      break;
+     }
+-  });
+-  return saving;
++    inFlight = false; clearTimeout(slowT);
++    if (!dirty) keepLocal(); // confirmed: this device's copy is no longer "unsynced"
++    setSync({ state: dirty ? sync.state : 'saved', fails: 0, at: Date.now() });
++    saved(true, at); // later edits report when their own write lands
++  } catch (e) {
++    inFlight = false; clearTimeout(slowT);
++    if (missing(e)) { remote = false; saved(true, at); setSync({ state: 'saved', fails: 0 }); return; }
++    dirty = true; keepLocal();
++    const fails = sync.fails + 1;
++    // retry on its own (4 s → 30 s); after a few tries say so plainly, with Retry — the edit stays here
++    setSync({ state: fails >= 3 ? 'failed' : 'retrying', fails });
++    clearTimeout(timer); timer = setTimeout(flush, Math.min(30_000, 4000 * 2 ** Math.min(fails - 1, 3)));
++    saved(false, at);
++  }
++}
++/** The Retry button: try again now. */
++export function retryMyVars() {
++  if (!uidKey) return Promise.resolve();
++  if (status !== 'ok') { clearTimeout(retryT); retryN = 0; scheduleRetry(); setSync({ state: 'retrying' }); return Promise.resolve(); }
++  dirty = dirty || sync.state !== 'saved';
++  setSync({ state: 'saving' });
++  clearTimeout(timer);
++  return flush();
+ }
+ function flushNow() {
+   if (!remote || !dirty || !row || status !== 'ok') return;
+-  dirty = false;
+-  const at = Date.now();
+-  try { Promise.resolve(api.db.update(TABLE, row.id, { data, updated_at: new Date().toISOString() }, { keepalive: true })).then(() => saved(true, at), () => { dirty = true; saved(false, at); }); } catch {}
++  keepLocal(); // if this last-moment write doesn't land, the next load still has it as unsynced
++  try {
++    const call = row.updated_at && api.db.updateIf
++      ? api.db.updateIf(TABLE, row.id, { data, updated_at: new Date().toISOString() }, { updated_at: row.updated_at }, { keepalive: true })
++      : api.db.update(TABLE, row.id, { data, updated_at: new Date().toISOString() }, { keepalive: true });
++    Promise.resolve(call).catch(() => {});
++  } catch {}
+ }
+ 
++
+ // Pick up edits made on your other devices.
++const sameTime = (a, b) => !!a && !!b && (a === b || Date.parse(a) === Date.parse(b));
+ async function pull() {
+-  if (!remote || !data || dirty || document.hidden || !uidKey) return;
++  if (!remote || !data || dirty || inFlight || document.hidden || !uidKey || status !== 'ok') return;
+   try {
+     // Egress (Nov 22): ask "changed?" first; the whole row only comes down when it did.
++    // Nov 30: compared as times — the server writes "+00:00" where this device wrote "Z", which used to look
++    // like a change on every poll.
+     if (row?.updated_at && api.mode !== 'local') {
+       const st = await api.db.select(TABLE, { columns: 'updated_at', filters: { user_id: uidKey } });
+-      if (st[0]?.updated_at === row.updated_at) return;
++      if (sameTime(st[0]?.updated_at, row.updated_at)) return;
+     }
+     const rows = await api.db.select(TABLE, { filters: { user_id: uidKey } });
+     const r = pickRow(rows);
+-    if (!r?.data || dirty) return;
++    if (!r?.data || dirty || inFlight) return;
++    const changed = !sameTime(r.updated_at, row?.updated_at);
+     row = r;
+     const next = normal(r.data);
+-    if (next.rev > (data.rev || 0)) { data = next; store.set(localKey(), data); emit(); }
++    // Nothing unsaved here, and your account changed since we last saw it: its copy is the newer one (no clock
++    // comparison — another device's clock may be behind).
++    if (changed || next.rev > (data.rev || 0)) { data = next; base = next; keepLocal(); emit(); }
+   } catch {}
+ }
+ 
+diff --git a/js/data/offline.js b/js/data/offline.js
+index 230108f..7bfc9a4 100644
+--- a/js/data/offline.js
++++ b/js/data/offline.js
+@@ -22,6 +22,7 @@ const QUEUED = new Set(['path_tasks', 'path_columns', 'blueprints']);
+ const NO_CACHE = new Set([]); // tables never cached (none today; Side Chat stays on-device either way)
+ const DB = 'architect-offline';
+ const FLUSH_MS = 20_000;
++const QUEUED_MARK = Symbol('queued');
+ 
+ /* ---------------- IndexedDB, with a localStorage fallback ---------------- */
+ let dbp = null;
+@@ -121,47 +122,101 @@ export function mergeElements(base, mine, theirs) {
+ export function withOffline(api) {
+   const raw = api.db;
+   const subs = new Set();
+-  let state = { online: navigator.onLine !== false, pending: 0, syncing: false, lastError: null };
+-  const emit = (p) => { state = { ...state, ...p }; for (const fn of subs) { try { fn(state); } catch {} } };
++  // Nov 30 — conn: 'online' | 'reconnecting' (a request failed and Supabase didn't answer the check yet: we keep
++  // trying, quietly) | 'offline' (the browser has no network, or Supabase stayed unreachable for a while).
++  // slow: the last request timed out but Supabase still answers. `online` stays for older callers.
++  let state = { online: navigator.onLine !== false, conn: navigator.onLine === false ? 'offline' : 'online', slow: false, pending: 0, syncing: false, lastError: null };
++  const emit = (p) => {
++    state = { ...state, ...p };
++    if ('conn' in p) state.online = state.conn !== 'offline';
++    for (const fn of subs) { try { fn(state); } catch {} }
++  };
+   const forced = () => { try { return !!window.__architectOffline || localStorage.getItem('architect.offline.force') === '1'; } catch { return false; } };
+   const down = () => forced() || navigator.onLine === false;
+   let pendingOps = [];        // mirror of the outbox, for overlaying reads without waiting on IndexedDB
+   let loaded = boxAll().then((ops) => { pendingOps = ops; emit({ pending: ops.length }); });
+ 
++  // Something answered: we're online (and the queue can go out).
++  let slowT = 0;
++  function ok() {
++    if (state.conn !== 'online') {
++      stopLoop(); failSince = 0; failN = 0;
++      emit({ conn: 'online' });
++      if (pendingOps.length) setTimeout(() => flush(), 0);
++    }
++    if (state.slow) { clearTimeout(slowT); slowT = setTimeout(() => emit({ slow: false }), 1500); }
++  }
+   async function call(fn) {
+-    if (down()) throw offlineErr();
+-    return fn();
++    if (down()) { if (state.conn !== 'offline') emit({ conn: 'offline' }); throw offlineErr(); }
++    const out = await fn();
++    ok();
++    return out;
+   }
+ 
+   // Nov 29f — one failed request isn't "offline". Before the whole app says so, check whether Supabase answers
+   // at all: if it does, that was a slow request or a single service failing — the read falls back to this
+   // device's copy (or the error goes to that one feature) and everything else keeps working; queued edits are
+-  // retried quietly in the background. Only when the check fails too (or the browser says there's no network)
+-  // does Architect go offline, and the first request that works again brings it back and flushes the queue.
++  // retried quietly in the background.
++  // Nov 30 — and if it doesn't, Architect says Reconnecting (not Offline) and keeps checking on its own
++  // (2 s → 30 s). Only after it has stayed unreachable for a while — or the browser reports no network — does it
++  // say Offline. The first answer brings it back and sends anything waiting.
+   let probing = null, lastProbe = 0, lastProbeOk = true, retryT = 0, retryN = 0;
+-  function probe() {
++  let failSince = 0, failN = 0, loopT = 0, loopN = 0;
++  const OFFLINE_AFTER = 12_000;
++  function probe(force = false) {
+     if (down()) return Promise.resolve(false);
+-    if (Date.now() - lastProbe < 4000) return Promise.resolve(lastProbeOk);
++    if (!force && Date.now() - lastProbe < 3000) return Promise.resolve(lastProbeOk);
+     probing ||= (async () => {
+       const cfg = window.ARCHITECT_CONFIG || {};
+       if (!cfg.supabaseUrl) return true;
+       const ctl = new AbortController();
+-      const stop = setTimeout(() => ctl.abort(), 5000);
++      const stop = setTimeout(() => ctl.abort(), 8000);
+       try {
+         const res = await fetch(`${String(cfg.supabaseUrl).replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: cfg.supabaseKey || '' }, signal: ctl.signal, cache: 'no-store' });
+         return res.status < 500;
+       } catch { return false; } finally { clearTimeout(stop); }
+-    })().then((ok) => { lastProbe = Date.now(); lastProbeOk = ok; probing = null; return ok; });
++    })().then((good) => { lastProbe = Date.now(); lastProbeOk = good; probing = null; return good; });
+     return probing;
+   }
++  function stopLoop() { clearTimeout(loopT); loopT = 0; loopN = 0; }
++  function loop() {
++    if (loopT) return;
++    const wait = [2000, 4000, 8000, 15_000, 30_000][Math.min(loopN++, 4)];
++    loopT = setTimeout(async () => {
++      loopT = 0;
++      if (down()) { emit({ conn: 'offline' }); loop(); return; }
++      const good = await probe(true);
++      if (good) { ok(); return; }
++      unreachable();
++      loop();
++    }, wait);
++  }
++  function unreachable() {
++    failN += 1;
++    failSince ||= Date.now();
++    const next = down() || (failN >= 2 && Date.now() - failSince >= OFFLINE_AFTER) ? 'offline' : 'reconnecting';
++    if (state.conn !== next && !(state.conn === 'offline' && next === 'reconnecting')) emit({ conn: next });
++    loop();
++  }
+   async function failed(e) {
+     if (!isNetwork(e)) return;
++    if (e?.timeout) { clearTimeout(slowT); emit({ slow: true }); }
+     const reachable = await probe();
+-    if (!reachable) { if (state.online) emit({ online: false }); return; }
++    if (!reachable) { unreachable(); return; }
++    ok();
+     // reachable: stay online; try the queue again shortly (5 s → 60 s)
+     clearTimeout(retryT);
+     retryT = setTimeout(() => { if (pendingOps.length) flush(); }, Math.min(60_000, 5000 * 2 ** retryN++));
+   }
++  /** Try now (the Retry button): check the connection, send what's waiting, and tell views to reload. */
++  async function retry() {
++    stopLoop();
++    if (state.conn !== 'online') emit({ conn: 'reconnecting' });
++    const good = await probe(true);
++    if (good) { ok(); window.dispatchEvent(new CustomEvent('architect:retry')); await flush(); return true; }
++    unreachable();
++    return false;
++  }
+ 
+   const key = (...a) => JSON.stringify(a);
+   const uidNow = () => api.auth.current()?.user?.id || null;
+@@ -171,7 +226,6 @@ export function withOffline(api) {
+     try {
+       const out = await call(run);
+       if (!NO_CACHE.has(table)) cachePut(cacheKey, { at: Date.now(), out });
+-      if (!state.online && !down()) { emit({ online: true }); flush(); }
+       return pendingOps.some((o) => o.table === table) ? shape(out, pendingOps) : out;
+     } catch (e) {
+       if (!isNetwork(e)) throw e;
+@@ -181,6 +235,41 @@ export function withOffline(api) {
+       return shape(hit.out, pendingOps);
+     }
+   }
++  // Nov 30 — last copy first: if the server hasn't answered within `staleAfter` ms and this device has a copy,
++  // resolve with that copy ({ row, stale: true, at }) and keep waiting; onFresh(row) gets the server's answer when
++  // it comes, onFail(err) if it never does. With no copy it simply waits for the server.
++  async function readFast(cacheKey, table, run, shape, { staleAfter = 3500, onFresh, onFail } = {}) {
++    await loaded;
++    const hit = await cacheGet(cacheKey);
++    const live = (async () => {
++      const out = await call(run);
++      if (!NO_CACHE.has(table)) cachePut(cacheKey, { at: Date.now(), out });
++      return pendingOps.some((o) => o.table === table) ? shape(out, pendingOps) : out;
++    })();
++    if (!hit) {
++      try { return { row: await live, stale: false }; } catch (e) {
++        if (isNetwork(e)) failed(e);
++        throw e;
++      }
++    }
++    let settled = false;
++    return new Promise((resolve, reject) => {
++      const t = setTimeout(() => { if (settled) return; settled = true; resolve({ row: shape(hit.out, pendingOps), stale: true, at: hit.at }); }, staleAfter);
++      live.then((row) => {
++        if (!settled) { settled = true; clearTimeout(t); resolve({ row, stale: false }); return; }
++        onFresh?.(row);
++      }, (e) => {
++        if (isNetwork(e)) failed(e);
++        if (!settled) {
++          settled = true; clearTimeout(t);
++          if (isNetwork(e)) resolve({ row: shape(hit.out, pendingOps), stale: true, at: hit.at, failed: true }); else reject(e);
++          if (isNetwork(e)) onFail?.(e);
++          return;
++        }
++        onFail?.(e);
++      });
++    });
++  }
+ 
+   async function enqueue(op) {
+     op.at = Date.now();
+@@ -206,13 +295,13 @@ export function withOffline(api) {
+     if (pendingOps.length || down()) {
+       if (!down()) flush();
+       await enqueue(await op());
+-      return null;
++      return QUEUED_MARK;
+     }
+-    try { return await run(); } catch (e) {
++    try { return await call(run); } catch (e) {
+       if (!isNetwork(e)) throw e;
+       await enqueue(await op());
+       failed(e);
+-      return null;
++      return QUEUED_MARK;
+     }
+   }
+ 
+@@ -233,17 +322,30 @@ export function withOffline(api) {
+         return overlay(table, [row], ops, { columns, single: true })[0] || null;
+       });
+     },
++    /** get(), but with the last copy shown quickly when the server is slow — see readFast. */
++    getFast(table, id, opts = {}) {
++      const columns = '*';
++      return readFast(key('get', table, String(id), columns), table, () => raw.get(table, id, columns), (row, ops) => {
++        if (!row) return row;
++        return overlay(table, [row], ops, { columns, single: true })[0] || null;
++      }, opts);
++    },
+     insert(table, rows) {
+       const list = Array.isArray(rows) ? rows : [rows];
+       return write(table, 'insert', () => raw.insert(table, rows), () => ({ table, kind: 'insert', rows: list.map((r) => ({ user_id: uidNow(), created_at: new Date().toISOString(), ...r })) }))
+-        .then((out) => out ?? (Array.isArray(rows) ? list : list[0]));
++        .then((out) => (out === QUEUED_MARK || out == null ? (Array.isArray(rows) ? list : list[0]) : out));
+     },
++    // Resolves true once the server has it, or 'queued' when it's saved on this device and waiting to sync
++    // (Nov 30: callers show Saved only for true).
+     update(table, id, patch, o) {
+       return write(table, 'update', () => raw.update(table, id, patch, o), async () => {
+         const op = { table, kind: 'update', id: String(id), patch: { ...patch, updated_at: new Date().toISOString() } };
+         if (table === 'blueprints' && patch?.data?.elements) op.base = await baseOf(id);
+         return op;
+-      }).then(() => true);
++      }).then((out) => (out === QUEUED_MARK ? 'queued' : true));
++    },
++    updateIf(table, id, patch, match, o) {
++      return call(() => raw.updateIf(table, id, patch, match, o)).catch((e) => { if (isNetwork(e)) failed(e); throw e; });
+     },
+     remove(table, ids) {
+       const list = (Array.isArray(ids) ? ids : [ids]).map(String);
+@@ -258,7 +360,7 @@ export function withOffline(api) {
+     if (flushing || down()) return flushing;
+     flushing = (async () => {
+       await loaded;
+-      if (!pendingOps.length) { emit({ online: true, syncing: false }); return; }
++      if (!pendingOps.length) { emit({ syncing: false }); return; }
+       emit({ syncing: true });
+       // Only your own queued edits go out (another account's stay put on a shared device until they sign in).
+       const mine = () => pendingOps.find((o) => !o.user || o.user === uidNow());
+@@ -274,7 +376,8 @@ export function withOffline(api) {
+         }
+       }
+       retryN = 0;
+-      emit({ online: true, syncing: false, pending: pendingOps.length });
++      emit({ syncing: false, pending: pendingOps.length });
++      ok();
+       window.dispatchEvent(new CustomEvent('architect:offline-synced'));
+       window.dispatchEvent(new CustomEvent('architect:paths-changed', { detail: { owner: uidNow(), from: 'offline' } }));
+     })().finally(() => { flushing = null; });
+@@ -309,18 +412,22 @@ export function withOffline(api) {
+     }
+   }
+ 
+-  window.addEventListener('online', () => { emit({ online: true }); flush(); });
+-  window.addEventListener('offline', () => emit({ online: false }));
++  window.addEventListener('online', () => { emit({ conn: 'reconnecting' }); retry(); });
++  window.addEventListener('offline', () => { emit({ conn: 'offline' }); loop(); });
+   setInterval(() => { if (pendingOps.length && !document.hidden) flush(); }, FLUSH_MS);
+   document.addEventListener('visibilitychange', () => { if (!document.hidden && pendingOps.length) flush(); });
+   loaded.then(() => { if (pendingOps.length) flush(); });
+ 
+   api.db = db;
+   api.offline = {
+-    state: () => ({ ...state, online: state.online && !down() }),
++    state: () => (down() ? { ...state, online: false, conn: 'offline' } : { ...state }),
+     on(fn) { subs.add(fn); return () => subs.delete(fn); },
+     flush,
++    retry,
+     pending: () => pendingOps.slice(),
++    /** Report a failed request made outside api.db (e.g. a feature's own fetch) so the app can check the link. */
++    failed: (e) => failed(e),
++    ok: () => ok(),
+   };
+   return api;
+ }
+diff --git a/js/data/prefs.js b/js/data/prefs.js
+index 58300da..82bb750 100644
+--- a/js/data/prefs.js
++++ b/js/data/prefs.js
+@@ -20,8 +20,11 @@ export function loadPrefs() {
+       const me = api.auth.current()?.user?.id;
+       const rows = await api.db.select('architect_prefs', me ? { filters: { user_id: me } } : {});
+       row = rows[0] || null;
+-    } catch {
+-      remote = false;
++    } catch (e) {
++      // Nov 30: only a missing table means "this browser only". A slow or dropped request used to switch your
++      // settings to local-only for the whole session; now they load from this device and sync once it answers.
++      if (missingTable(e)) remote = false;
++      else { unsynced = true; setTimeout(retryLoad, 5000); }
+     }
+     data = { ...local, ...(row?.data || {}) };
+     loading = null;
+@@ -30,6 +33,29 @@ export function loadPrefs() {
+   return loading;
+ }
+ 
++const missingTable = (e) => /relation .* does not exist|Could not find the table|42P01|PGRST205/i.test(`${e?.code || ''} ${e?.message || e || ''}`);
++let unsynced = false, retryN = 0;
++// The account's row couldn't be read at startup: read it once it answers. Settings changed on this device in
++// the meantime win; everything else comes from your account.
++async function retryLoad() {
++  if (!unsynced || !data) return;
++  try {
++    const me = api.auth.current()?.user?.id;
++    const rows = await api.db.select('architect_prefs', me ? { filters: { user_id: me } } : {});
++    row = rows[0] || null;
++    unsynced = false; retryN = 0;
++    const mineNow = changedHere; changedHere = {};
++    data = { ...data, ...(row?.data || {}), ...mineNow };
++    store.set(localKey(), data);
++    if (Object.keys(mineNow).length) setPref(Object.keys(mineNow)[0], mineNow[Object.keys(mineNow)[0]]).catch(() => {});
++    window.dispatchEvent(new CustomEvent('architect:prefs-loaded'));
++  } catch (e) {
++    if (missingTable(e)) { remote = false; unsynced = false; return; }
++    setTimeout(retryLoad, Math.min(60_000, 5000 * 2 ** retryN++));
++  }
++}
++let changedHere = {};
++
+ export const getPref = (k, fallback = null) => (data && k in data ? data[k] : fallback);
+ 
+ export async function setPref(k, v) {
+@@ -37,20 +63,22 @@ export async function setPref(k, v) {
+   data = { ...data, [k]: v };
+   store.set(localKey(), data);
+   if (!remote) return;
++  if (unsynced) { changedHere = { ...changedHere, [k]: v }; return; } // sent with the rest once your account answers
+   const snapshot = data;
+   saving = saving.then(async () => {
+     try {
+       if (row) await api.db.update('architect_prefs', row.id, { data: snapshot });
+       else row = await api.db.insert('architect_prefs', { data: snapshot });
+-    } catch {
+-      remote = false; // table missing — keep working locally
++    } catch (e) {
++      if (missingTable(e)) remote = false; // table missing — keep working locally
++      // otherwise it's kept on this device and the next change (or the next load) sends it
+     }
+   });
+   return saving;
+ }
+ 
+ // Forget the cache on sign-out / account switch.
+-export function resetPrefs() { data = null; row = null; remote = true; }
++export function resetPrefs() { data = null; row = null; remote = true; unsynced = false; changedHere = {}; }
+ 
+ // Someone else's setpoint windows + goals (read-only Paths in the shared Space).
+ // Only pull `pathTimes` and `pathGoals` — the full prefs row can be megabytes (custom-code releases, widget HTML)
+diff --git a/js/data/supabase.js b/js/data/supabase.js
+index c7a8360..38a8a89 100644
+--- a/js/data/supabase.js
++++ b/js/data/supabase.js
+@@ -102,7 +102,10 @@ export function createSupabaseBackend(cfg) {
+     try {
+       res = await fetch(url, { method, headers: hdr, body: payload, keepalive, ...(ctl ? { signal: ctl.signal } : {}) });
+     } catch {
+-      throw new AppError(ctl?.signal.aborted ? 'Supabase is taking too long to answer.' : 'Can’t reach Supabase. Check your connection.', 'network');
++      // Nov 30: a timeout is marked as one — it's a slow answer, not proof the connection is gone.
++      const err = new AppError(ctl?.signal.aborted ? 'Supabase is taking too long to answer.' : 'Can’t reach Supabase. Check your connection.', 'network');
++      if (ctl?.signal.aborted) err.timeout = true;
++      throw err;
+     } finally { clearTimeout(stop); }
+     if (res.status === 401 && auth && retry) {
+       const ok = await refresh();
+@@ -178,6 +181,14 @@ export function createSupabaseBackend(cfg) {
+         await rest(`${table}?${q({ id: `eq.${id}` })}`, { method: 'PATCH', body: patch, headers: { Prefer: 'return=minimal' }, keepalive });
+         return true;
+       },
++      // Nov 30: compare-and-swap. Writes only if the row still matches `match` (e.g. the updated_at you last saw);
++      // returns false when someone else wrote first, so the caller can merge instead of overwriting.
++      async updateIf(table, id, patch, match = {}, { keepalive = false } = {}) {
++        const params = { id: `eq.${id}`, select: 'id' };
++        for (const [k, v] of Object.entries(match)) params[k] = v === null ? 'is.null' : `eq.${v}`;
++        const rows = await rest(`${table}?${q(params)}`, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' }, keepalive });
++        return Array.isArray(rows) ? rows.length > 0 : !!rows;
++      },
+       async removeWhere(table, filters) {
+         const params = {};
+         for (const [k, v] of Object.entries(filters)) params[k] = `eq.${v}`;
+diff --git a/js/main.js b/js/main.js
+index f757cf9..af29df5 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -60,6 +60,13 @@ function route() {
+   if (r.focus) { try { sessionStorage.setItem('architect.focus', r.focus); } catch {} if (view?.focus && viewName === 'space') { view.focus(r.focus); return; } }
+   // Same view, different sub-page (e.g. a path opened on mobile): update in place, no reload.
+   if (view?.update && viewName === r.view) { view.update(r); return; }
++  // Nov 30: during a call, a Blueprint opened full screen from the Space opens in the Blueprints view inside the
++  // Space instead — leaving the Space would hang up. The address goes back to the Space.
++  if (viewName === 'space' && r.view === 'board' && document.body.classList.contains('in-call') && view?.openInline) {
++    history.replaceState(null, '', '#/');
++    view.openInline(r.id);
++    return;
++  }
+   teardownView();
+   viewName = r.view;
+   shell.outlet.replaceChildren();
+diff --git a/js/space/dock.js b/js/space/dock.js
+index 30efa07..2487c21 100644
+--- a/js/space/dock.js
++++ b/js/space/dock.js
+@@ -12,6 +12,7 @@ let raf = 0, wired = false;
+ function clear(rail) {
+   if (!rail.dataset.docked) return;
+   delete rail.dataset.docked;
++  rail.classList.remove('dock-anim');
+   for (const k of ['top', 'bottom', 'left', 'transform', 'maxHeight']) rail.style[k] = '';
+ }
+ 
+@@ -28,11 +29,16 @@ function place(rail) {
+   const pr = parent.getBoundingClientRect();
+   if (!pr.width || !pr.height) return;
+   const hostR = (sb.offsetParent || document.body).getBoundingClientRect();
+-  // where the ⋮ sits when the sidebar is showing (its slide-in transform doesn't count)
++  // Nov 30: dock beside the ⋮ only while the sidebar is showing (pinned, or peeking in from the edge). When it
++  // hides, the rail slides back to the left edge of the canvas it frees up. We read the sidebar's target state
++  // (its classes), not its mid-slide transform, so the rail's own transition runs alongside the sidebar's.
++  const host = sb.closest('.space-host');
++  const sbShown = !!host && (!host.classList.contains('sb-auto') || host.classList.contains('sb-peek'));
+   const dotsRight = hostR.left + sb.offsetLeft + sb.offsetWidth;
+   const dotsBottom = more.getBoundingClientRect().bottom;
+-  const left = Math.max(dotsRight + GAP, pr.left + EDGE) - pr.left;
++  const left = Math.max(sbShown ? dotsRight + GAP : 0, pr.left + EDGE) - pr.left;
+   const bottom = Math.max(MIN_BOTTOM, pr.bottom - dotsBottom);
++  if (!rail.dataset.docked) requestAnimationFrame(() => rail.classList.add('dock-anim')); // no slide on first placement
+   rail.dataset.docked = '1';
+   rail.style.top = 'auto';
+   rail.style.transform = 'none';
+diff --git a/js/space/sidebar.js b/js/space/sidebar.js
+index c1d5a86..541abfa 100644
+--- a/js/space/sidebar.js
++++ b/js/space/sidebar.js
+@@ -24,7 +24,7 @@ import { mountVariables, pickColor, trackUndo } from './variables.js';
+ import { mountSideChat } from './sidechat.js';
+ import { WIDGETS } from './widgets.js';
+ import { urlOf, pickMedia, uploadMedia } from './media.js';
+-import { loadMyVars, myVars, setMyVars, onMyVars, myVarsSource, flushMyVars } from '../data/myvars.js';
++import { loadMyVars, myVars, setMyVars, onMyVars, myVarsSource, flushMyVars, myVarsSync, onMyVarsSync, retryMyVars } from '../data/myvars.js';
+ import { removeShared } from '../data/shared.js';
+ import { appKey } from './nov27.js';
+ import { deleteSharedCat } from '../data/varshare.js';
+@@ -211,6 +211,12 @@ export function mountSidebar(ctx) {
+   /* ---------------- switching ---------------- */
+   function show(id) {
+     if (id.startsWith('custom:') && !viewById(id.slice(7))) id = 'space';
++    // Nov 30: a rename or note you're in the middle of is committed before the view goes, and sent right away
++    if (active && active.id !== id) {
++      const a = document.activeElement;
++      if (a instanceof HTMLElement && stage.contains(a)) { try { a.blur(); } catch {} }
++      try { flushMyVars(); } catch {}
++    }
+     closeFloating();
+     if (active && active.id === id) { if (id !== 'space') setSurface('sidebar'); return; }
+     active?.destroy(); active = null;
+@@ -499,6 +505,26 @@ export function mountSidebar(ctx) {
+     const offUndo = trackUndo(v, { undo: () => S().undo(), redo: () => S().redo(), canUndo: () => S().canUndo?.(), canRedo: () => S().canRedo?.() });
+     const undoItem = () => ({ label: 'Undo', icon: 'undo', kbd: '⌘Z', disabled: !S().canUndo?.(), onSelect: () => S().undo() });
+ 
++    // Nov 30 — save status, beside Private / Shared: nothing while saves land quickly; Saving… when one takes a
++    // moment, Retrying… while it tries again, Couldn't save · Retry when it keeps failing (the edit stays here),
++    // and a short Saved once a slow or failed save is confirmed by the server.
++    const syncEl = h('span', { class: 'sbv-sync', role: 'status', 'aria-live': 'polite', hidden: true });
++    let syncFlashT = 0, syncWas = 'saved';
++    const paintSync = (st = myVarsSync()) => {
++      clearTimeout(syncFlashT);
++      const show = (cls, text, retry) => {
++        syncEl.hidden = false; syncEl.dataset.state = cls;
++        syncEl.replaceChildren(h('i'), h('span', {}, text), retry ? h('button', { type: 'button', class: 'sbv-sync-retry', onclick: () => retryMyVars() }, 'Retry') : '');
++      };
++      if (isForeign()) syncEl.hidden = true;
++      else if (st.state === 'saving') show('saving', 'Saving…');
++      else if (st.state === 'retrying') show('retrying', 'Retrying…');
++      else if (st.state === 'failed') show('failed', 'Couldn’t save', true);
++      else if (syncWas !== 'saved') { show('saved', 'Saved'); syncFlashT = setTimeout(() => { syncEl.hidden = true; }, 1600); }
++      else syncEl.hidden = true;
++      syncWas = st.state;
++    };
++    const offSyncUi = onMyVarsSync(paintSync);
+     // The chat pane is a standard Variables object, driven from here (on whichever source is current).
+     const chatTools = h('span', { class: 'sbv-chattools' });
+     const chatToggle = h('span', { class: 'sbv-chattoggle' }); // Nov 29e: the side chat's Show / Hide, right of Shared
+@@ -586,7 +612,10 @@ export function mountSidebar(ctx) {
+     function paintTop() {
+       const mineTabs = tops().map((s) => h('button', {
+         type: 'button', role: 'tab', class: ['sbv-cat', cat === s.id && 'is-on'], 'aria-selected': String(cat === s.id), title: s.organs ? `${s.name} · Organ chats (private)` : s.share?.item ? `${s.name} · shared` : s.name,
+-        onclick: () => pickCat(s.id), oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); catMenu({ x: e.clientX, y: e.clientY }, s); },
++        'data-cat': s.id,
++        onclick: (e) => { if (e.currentTarget._dragged) { e.currentTarget._dragged = false; return; } pickCat(s.id); },
++        oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); catMenu({ x: e.clientX, y: e.clientY }, s); },
++        onpointerdown: (e) => dragCat(e, s.id),
+       }, h('span', { class: 'sbv-cat-name' }, s.name || 'Space')));
+       const theirs = foreign().map((it) => h('button', {
+         type: 'button', role: 'tab', class: ['sbv-cat is-theirs', cat === `s:${it.id}` && 'is-on'], 'aria-selected': String(cat === `s:${it.id}`), title: `${it.data?.name || 'Space'} · shared by ${it.data?.owner || 'a member'}`,
+@@ -601,7 +630,50 @@ export function mountSidebar(ctx) {
+       }, icon(s.share?.item ? 'users' : 'lock', 15), h('span', {}, s.share?.item ? 'SHARED' : 'PRIVATE'))
+         : s?.organs ? h('span', { class: 'sbv-share is-ro', title: 'The Organ chats are private to you' }, icon('lock', 15), h('span', {}, 'PRIVATE'))
+           : isForeign() ? h('span', { class: 'sbv-share is-ro' }, icon('users', 15), h('span', {}, `SHARED BY ${(foreignItem()?.data?.owner || '').toUpperCase()}`)) : null;
+-      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
++      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), syncEl, chatTools, shareBtn || '', chatToggle);
++      if (isForeign()) syncEl.hidden = true; else if (myVarsSync().state !== 'saved') paintSync();
++    }
++    // Nov 30 — drag a space's title left or right to reorder the tabs. A line shows where it lands; a plain click
++    // still opens it. Only the order is saved (on your account) — nothing inside any space changes.
++    function dragCat(e, id) {
++      if (e.button !== 0) return;
++      const tab = e.currentTarget, row = tab.parentElement;
++      const sx = e.clientX, sy = e.clientY;
++      let on = false, line = null, slot = -1;
++      const tabs = () => [...row.querySelectorAll('.sbv-cat[data-cat]')];
++      const move = (ev) => {
++        if (!on) {
++          if (Math.abs(ev.clientX - sx) < 6 || Math.abs(ev.clientX - sx) < Math.abs(ev.clientY - sy)) return;
++          on = true; tab.setPointerCapture?.(ev.pointerId); tab.classList.add('is-dragging'); row.classList.add('is-sorting');
++          line = h('i', { class: 'sbv-cat-line', 'aria-hidden': 'true' }); row.append(line);
++        }
++        ev.preventDefault();
++        const list = tabs();
++        slot = list.length;
++        for (let i = 0; i < list.length; i++) { const r = list[i].getBoundingClientRect(); if (ev.clientX < r.left + r.width / 2) { slot = i; break; } }
++        const rr = row.getBoundingClientRect();
++        const ref = list[slot] ? list[slot].getBoundingClientRect().left - 7 : list[list.length - 1].getBoundingClientRect().right + 7;
++        line.style.left = `${Math.round(ref - rr.left + row.scrollLeft)}px`;
++        // edge-scroll the row when it overflows
++        if (ev.clientX < rr.left + 24) row.scrollLeft -= 8; else if (ev.clientX > rr.right - 24) row.scrollLeft += 8;
++      };
++      const end = () => {
++        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
++        if (!on) return;
++        tab._dragged = true; setTimeout(() => { tab._dragged = false; }, 0);
++        tab.classList.remove('is-dragging'); row.classList.remove('is-sorting'); line?.remove();
++        const order = tops().map((x) => x.id);
++        const from = order.indexOf(id);
++        if (from < 0 || slot < 0) return;
++        const to = slot > from ? slot - 1 : slot;
++        if (to === from) return;
++        order.splice(from, 1); order.splice(to, 0, id);
++        const all = mine().sections || [];
++        const byId = new Map(all.map((x) => [x.id, x]));
++        let k = 0;
++        setMyVars({ sections: all.map((x) => (x.parent ? x : byId.get(order[k++]))) });
++      };
++      window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+     }
+     // Spaces are added from a right-click on the row of tiles.
+     top.addEventListener('contextmenu', (e) => {
+@@ -805,6 +877,8 @@ export function mountSidebar(ctx) {
+         entries: () => { const ids = subtree(root); return entries().filter((e) => ids.has(e.section)); },
+         patchEntry: (id, fn) => setV({ entries: entries().map((e) => (e.id === id ? { ...e, ...fn(e) } : e)) }),
+         store: (k, v) => { const all = store.get(key, {}); if (v === undefined) return all[k]; store.set(key, { ...all, [k]: v }); return v; },
++        // Nov 30: opens in Compact Mode over this Variables view; the space and the open chat stay as they are.
++        compact: true, anchor: () => v,
+       });
+     }
+     function mapCard() {
+@@ -1089,7 +1163,7 @@ export function mountSidebar(ctx) {
+     return {
+       destroy() {
+         window.removeEventListener('keydown', onEsc); document.body.classList.remove('sbv-map-open');
+-        offVars(); offShared(); offUndo(); closeMap(); destroyMini();
++        offVars(); offShared(); offUndo(); offSyncUi(); clearTimeout(syncFlashT); closeMap(); destroyMini();
+         try { chatCtl?.destroy?.(); } catch {}
+         try { organs?.destroy(); } catch {}
+       },
+diff --git a/js/space/variables.js b/js/space/variables.js
+index 23d6e6d..7c93556 100644
+--- a/js/space/variables.js
++++ b/js/space/variables.js
+@@ -801,10 +801,11 @@ export function mountVariables(root, el0, w) {
+     } catch (e) { toast(e?.message || friendlyError(e), { tone: 'error' }); }
+   }
+ 
+-  function entryMenu(anchor, x) {
++  function entryMenu(anchor, x, { lead = [] } = {}) {
+     const others = allSecs().filter((s) => s.id !== x.section);
+     const nameEl = () => box.querySelector(`.vr-card[data-id="${x.id}"] .vr-name`);
+     menu(anchor, [
++      ...lead,
+       { label: 'Open notes', icon: 'chat', onSelect: () => openEntry(x.id) },
+       { label: 'Rename', icon: 'edit', kbd: 'F2', onSelect: () => { const n = nameEl(); if (n) renameInline(n, x); else promptDialog('Rename', { value: x.name, maxLength: 120 }).then((v) => { if (v?.trim()) patchEntry(x.id, () => ({ name: v.trim().slice(0, 120) })); }); } },
+       { label: x.photo ? 'Replace profile picture' : 'Add a profile picture', icon: 'image', onSelect: async () => { const [f] = await pickMedia({ multiple: false, accept: 'image/*' }); if (f) setPhoto(x.id, f); } },
+@@ -1138,10 +1139,23 @@ export function mountVariables(root, el0, w) {
+       title: fvOn ? 'Back to the normal column' : 'Free view: drag messages anywhere, link them, draw',
+       onclick: () => patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on: !fvOn } })),
+     }, h('i'), 'FREE VIEW');
++    // Nov 30 — in the sidebar header, the Free View pill and ··· become one compact View menu: the status dot
++    // stays on the button, the menu shows which view is on, and every option the ··· had is still there.
++    const setView = (on) => { if (on !== fvOn) patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on } })); };
++    const viewBtn = h('button', {
++      type: 'button', class: ['vr-fv-toggle vr-viewmenu', fvOn && 'is-on'], 'aria-haspopup': 'menu',
++      'aria-label': `View: ${fvOn ? 'Free View' : 'Normal'}`, title: `View — ${fvOn ? 'Free View' : 'Normal'}`,
++      onclick: (e) => entryMenu(e.currentTarget, x, { lead: [
++        { header: 'View' },
++        { label: 'Normal', icon: 'list', checked: !fvOn, onSelect: () => setView(false) },
++        { label: 'Free View', icon: 'layers', checked: fvOn, onSelect: () => setView(true) },
++        '-',
++      ] }),
++    }, h('i'), 'VIEW', icon('chevronDown', 12));
+     const tools = [
+       h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15)),
+-      toggle,
+-      h('button', { class: 'vr-card-more', type: 'button', 'aria-label': 'Options', onclick: (e) => entryMenu(e.currentTarget, x) }, icon('more', 14))];
++      ...(w?.chatTools ? [viewBtn] : [toggle,
++        h('button', { class: 'vr-card-more', type: 'button', 'aria-label': 'Options', onclick: (e) => entryMenu(e.currentTarget, x) }, icon('more', 14))])];
+     // In the sidebar (Nov 24) the chat has no title row of its own — the sidebar already shows which chat
+     // is open; Search, Free View and ··· ride in the top bar instead.
+     if (w?.chatTools) w.chatTools.replaceChildren(...tools);
+@@ -1436,6 +1450,7 @@ export function mountVariables(root, el0, w) {
+     root: box,
+     isOpen: () => !!open && entries().some((e) => e.id === open),
+     name: () => entries().find((e) => e.id === open)?.name || 'this chat',
++    entryId: () => (src === myVarsSource ? open : null), // Nov 30: Voice Chat sends through it when it's the chosen chat
+     send: (t) => { if (open) pushNote(open, note({ text: String(t).slice(0, 4000) })); },
+     sendFiles: (files) => { if (open && files?.length) pushNote(open, note({ files })); },
+   });
+diff --git a/js/space/voicechat.js b/js/space/voicechat.js
+index 4163e94..f4d7fed 100644
+--- a/js/space/voicechat.js
++++ b/js/space/voicechat.js
+@@ -6,11 +6,16 @@
+ // already said stays where it went, and the view on screen doesn't change.
+ //   · Architect Space / Path → the Space's Voice chat (read out loud for everyone there, as before).
+ //   · Variables → the Variables chat that's open on screen (if none is, it says so instead of sending).
++// Nov 30 — the composer chip is a destination picker: it shows where the next message goes (e.g. RADICAL
++// USEFULNESS) and can pick any Variables chat in any of your spaces, not just the one on screen. The chip and
++// ROUTE TO are one setting. A message goes where the chip says at the moment you press Send; sent messages
++// keep the destination they went to.
+ import { h } from '../core/dom.js';
+ import { icon } from '../core/icons.js';
+ import { toast } from '../core/ui.js';
+-import { store } from '../core/util.js';
++import { store, uid } from '../core/util.js';
+ import { speak } from './chat.js';
++import { myVars, setMyVars, loadMyVars } from '../data/myvars.js';
+ 
+ const DESTS = [
+   { id: 'space', label: 'Architect Space' },
+@@ -36,43 +41,140 @@ export function waveIcon(size = 18) {
+  */
+ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
+   const logKey = `architect.vc.log.${me?.id || 'me'}`;
++  // dest: 'space' | 'path' | 'variables' (the chat open on screen) | 'var:<entryId>' (a specific chat)
+   let dest = 'space';
++  let picked = false; // you chose a destination: reopening the panel keeps it
+   let open = false;
+   const log = () => (store.get(logKey, []) || []).slice(-200);
++
++  /* ---------- every Variables chat you can send to ---------- */
++  function varChats() {
++    const d = myVars();
++    const secs = d?.sections || [];
++    const byId = new Map(secs.map((x) => [x.id, x]));
++    const topOf = (sid) => { let x = byId.get(sid); const seen = new Set(); while (x?.parent && !seen.has(x.id)) { seen.add(x.id); x = byId.get(x.parent); } return x || null; };
++    const out = (d?.entries || []).filter((e) => e && !e.kind && byId.has(e.section)).map((e) => {
++      const top = topOf(e.section), sec = byId.get(e.section);
++      return { id: `var:${e.id}`, entry: e.id, label: e.name || 'Chat', space: top?.name || 'Variables', sub: sec && sec !== top ? sec.name : '', organs: !!top?.organs };
++    }).filter((x) => !x.organs);
++    const count = new Map();
++    out.forEach((x) => count.set(x.label.toLowerCase(), (count.get(x.label.toLowerCase()) || 0) + 1));
++    out.forEach((x) => { x.dup = count.get(x.label.toLowerCase()) > 1; });
++    return out;
++  }
++  const varById = (id) => varChats().find((x) => x.id === id) || null;
+   const destLabel = (id) => {
+     if (id === 'variables') { const v = varChat?.(); return v ? `Variables · ${v.name?.() || 'chat'}` : 'Variables'; }
++    if (String(id).startsWith('var:')) { const x = varById(id); return x ? (x.dup ? `${x.label} · ${x.space}` : x.label) : 'Variables chat'; }
+     return DESTS.find((d) => d.id === id)?.label || 'Architect Space';
+   };
++  // the chip says only the chat's name (the parent space only when two chats share a name)
++  const chipLabel = (id) => {
++    if (String(id).startsWith('var:')) return destLabel(id);
++    if (id === 'variables') { const v = varChat?.(); return v?.name?.() || 'Variables'; }
++    return destLabel(id);
++  };
+ 
+   const routeBtn = h('button', { type: 'button', class: 'vc-route', 'aria-haspopup': 'listbox', 'aria-label': 'Route to' });
+   const list = h('div', { class: 'vc-log', role: 'log', 'aria-live': 'polite' });
+   const input = h('input', { class: 'vc-input', type: 'text', maxlength: 2000, placeholder: 'Say something…', 'aria-label': 'Say something', autocomplete: 'off' });
+   const sendB = h('button', { type: 'button', class: 'vc-send', 'aria-label': 'Send', title: 'Send (Enter)' }, icon('send', 14));
+-  const box = h('div', { class: 'vc-box' }, h('span', { class: 'vc-box-ic' }, waveIcon(15)), h('span', { class: 'vc-chip' }, 'VOICE CHAT'), input, sendB);
+-  const pick = h('div', { class: 'vc-pick', role: 'listbox', hidden: true });
++  const chip = h('button', { type: 'button', class: 'vc-chip vc-chip-btn', 'aria-haspopup': 'listbox' });
++  const box = h('div', { class: 'vc-box' }, h('span', { class: 'vc-box-ic' }, waveIcon(15)), chip, input, sendB);
++  const pick = h('div', { class: 'vc-pick', role: 'listbox', 'aria-label': 'Send to', hidden: true });
+   const panel = h('aside', { class: 'vc-panel', role: 'dialog', 'aria-label': 'Voice Chat', hidden: true },
+     h('header', { class: 'vc-head' },
+       h('span', { class: 'vc-title' }, waveIcon(16), h('b', {}, 'Voice Chat'), h('span', { class: 'vc-tag' }, 'GLOBAL')),
+       h('button', { type: 'button', class: 'vc-x', 'aria-label': 'Close Voice Chat', title: 'Close', onclick: () => setOpen(false) }, icon('close', 15))),
+-    h('div', { class: 'vc-routerow' }, h('span', { class: 'vc-routelab' }, 'ROUTE TO'), h('div', { class: 'vc-routewrap' }, routeBtn, pick)),
++    h('div', { class: 'vc-routerow' }, h('span', { class: 'vc-routelab' }, 'ROUTE TO'), h('div', { class: 'vc-routewrap' }, routeBtn)),
+     list,
+-    h('div', { class: 'vc-foot' }, box));
++    h('div', { class: 'vc-foot' }, box),
++    pick);
+   host.append(panel);
+ 
+   function paintRoute() {
+     routeBtn.replaceChildren(icon('share', 13), h('span', {}, destLabel(dest)), icon('chevronDown', 13));
+     routeBtn.title = `New messages go to ${destLabel(dest)}`;
++    chip.replaceChildren(h('span', {}, chipLabel(dest).toUpperCase()), icon('chevronDown', 11));
++    chip.title = `Sending to ${destLabel(dest)} — click to change`;
++    chip.setAttribute('aria-label', `Send to: ${destLabel(dest)}. Change destination`);
+     input.setAttribute('aria-label', `Say something to ${destLabel(dest)}`);
+   }
++  function choose(id) {
++    dest = id; picked = true;
++    closePick();
++    paintRoute(); // the chip and ROUTE TO together; the draft stays, nothing navigates
++    input.focus({ preventScroll: true });
++  }
++  let pickAnchor = null, query = '';
++  function closePick() { pick.hidden = true; pickAnchor?.setAttribute('aria-expanded', 'false'); pickAnchor = null; }
+   function paintPick() {
+-    pick.replaceChildren(h('div', { class: 'vc-pick-head' }, 'CHOOSE A SPACE'),
+-      ...DESTS.map((d) => h('button', {
+-        type: 'button', role: 'option', class: ['vc-opt', d.id === dest && 'is-on'], 'aria-selected': String(d.id === dest),
+-        onclick: () => { dest = d.id; pick.hidden = true; paintRoute(); input.focus(); },
+-      }, h('span', {}, d.label), d.id === dest ? icon('check', 13) : null)));
++    const q = query.trim().toLowerCase();
++    const opt = (id, label, sub) => h('button', {
++      type: 'button', role: 'option', class: ['vc-opt', id === dest && 'is-on'], 'aria-selected': String(id === dest), 'data-id': id,
++      onclick: () => choose(id),
++    }, h('span', { class: 'vc-opt-txt' }, h('span', {}, label), sub ? h('small', {}, sub) : null), id === dest ? icon('check', 13) : null);
++    const spaces = DESTS.filter((d) => !q || d.label.toLowerCase().includes(q));
++    const chats = varChats().filter((x) => !q || x.label.toLowerCase().includes(q) || x.space.toLowerCase().includes(q));
++    const groups = new Map();
++    for (const x of chats) { if (!groups.has(x.space)) groups.set(x.space, []); groups.get(x.space).push(x); }
++    const search = h('input', { class: 'vc-pick-search', type: 'search', placeholder: 'Find a chat or space…', value: query, 'aria-label': 'Find a destination', autocomplete: 'off',
++      oninput: (e) => { query = e.target.value; const at = e.target.selectionStart; paintPick(); const s2 = pick.querySelector('.vc-pick-search'); s2?.focus(); try { s2?.setSelectionRange(at, at); } catch {} },
++      onkeydown: (e) => {
++        e.stopPropagation();
++        if (e.key === 'Escape') { e.preventDefault(); closePick(); input.focus(); }
++        if (e.key === 'Enter') { e.preventDefault(); pick.querySelector('.vc-opt')?.click(); }
++        if (e.key === 'ArrowDown') { e.preventDefault(); pick.querySelector('.vc-opt')?.focus(); }
++      } });
++    const body = h('div', { class: 'vc-pick-list' },
++      spaces.length ? h('div', { class: 'vc-pick-head' }, 'SPACES') : null,
++      ...spaces.map((d) => opt(d.id, d.id === 'variables' ? 'Open Variables chat' : d.label, d.id === 'space' ? 'Read out loud in the Space' : d.id === 'path' ? 'The Space’s Voice chat' : 'Whichever chat is on screen')),
++      ...[...groups.entries()].flatMap(([space, xs]) => [h('div', { class: 'vc-pick-head' }, space.toUpperCase()), ...xs.map((x) => opt(x.id, x.label, x.sub))]),
++      !spaces.length && !chats.length ? h('div', { class: 'vc-pick-none' }, 'Nothing matches.') : null);
++    pick.replaceChildren(search, body);
++  }
++  function openPick(anchor) {
++    if (!pick.hidden && pickAnchor === anchor) { closePick(); return; }
++    query = '';
++    loadMyVars().catch(() => {}).finally(() => { if (!pick.hidden) paintPick(); });
++    paintPick();
++    pick.hidden = false;
++    pickAnchor?.setAttribute('aria-expanded', 'false');
++    pickAnchor = anchor; anchor.setAttribute('aria-expanded', 'true');
++    // place it against the button that opened it: under ROUTE TO, or above the composer chip
++    const pr = panel.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
++    const w = Math.min(300, pr.width - 24);
++    pick.style.width = `${w}px`;
++    pick.style.left = `${Math.max(12, Math.min(pr.width - w - 12, ar.left - pr.left))}px`;
++    const below = anchor === routeBtn;
++    pick.classList.toggle('is-up', !below);
++    if (below) { pick.style.top = `${ar.bottom - pr.top + 6}px`; pick.style.bottom = ''; pick.style.maxHeight = `${Math.max(160, pr.bottom - ar.bottom - 24)}px`; }
++    else { pick.style.bottom = `${pr.bottom - ar.top + 8}px`; pick.style.top = ''; pick.style.maxHeight = `${Math.max(160, ar.top - pr.top - 24)}px`; }
++    requestAnimationFrame(() => pick.querySelector('.vc-pick-search')?.focus({ preventScroll: true }));
++  }
++  routeBtn.addEventListener('click', () => openPick(routeBtn));
++  chip.addEventListener('click', () => openPick(chip));
++  pick.addEventListener('keydown', (e) => {
++    e.stopPropagation();
++    const opts = [...pick.querySelectorAll('.vc-opt')];
++    const i = opts.indexOf(document.activeElement);
++    if (e.key === 'ArrowDown' && i >= 0) { e.preventDefault(); opts[Math.min(opts.length - 1, i + 1)]?.focus(); }
++    else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); if (i === 0) pick.querySelector('.vc-pick-search')?.focus(); else opts[i - 1]?.focus(); }
++    else if (e.key === 'Escape') { e.preventDefault(); closePick(); input.focus(); }
++  });
++  panel.addEventListener('pointerdown', (e) => { if (!pick.hidden && !pick.contains(e.target) && !routeBtn.contains(e.target) && !chip.contains(e.target)) closePick(); });
++
++  /* ---------- sending to a chat that isn't on screen ---------- */
++  function sendToEntry(entryId, text) {
++    // the chat is open somewhere: send through it (it shows Sending… / Not sent like a typed message)
++    const onScreen = varChat?.();
++    const d = myVars();
++    const e = d?.entries?.find((x) => x.id === entryId);
++    if (!e) throw new Error('That chat isn’t there any more — pick another destination.');
++    if (onScreen?.entryId?.() === entryId) { onScreen.send(text); return; }
++    const n = { id: uid(), by: me?.id || null, name: me?.username || '', ts: Date.now(), text: text.slice(0, 4000), files: [] };
++    setMyVars({ entries: d.entries.map((x) => (x.id === entryId ? { ...x, notes: [...(x.notes || []), n].slice(-600) } : x)) }); // same cap as Variables (MAX_NOTES)
+   }
+-  routeBtn.addEventListener('click', () => { paintPick(); pick.hidden = !pick.hidden; });
+-  panel.addEventListener('pointerdown', (e) => { if (!pick.hidden && !pick.contains(e.target) && !routeBtn.contains(e.target)) pick.hidden = true; });
+ 
+   function paintLog() {
+     const items = log();
+@@ -89,9 +191,13 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
+   function submit() {
+     const text = input.value.trim();
+     if (!text) return;
+-    const toLabel = destLabel(dest);
++    const to = dest; // where the chip points right now — later changes never move this message
++    const toLabel = destLabel(to);
+     try {
+-      if (dest === 'variables') {
++      if (String(to).startsWith('var:')) {
++        sendToEntry(to.slice(4), text);
++        speak({ id: `vc-${Date.now()}`, text }, { force: true });
++      } else if (to === 'variables') {
+         const v = varChat?.();
+         if (!v) { toast('No Variables chat is open — open one, or pick another space.', { tone: 'error', ms: 3200 }); return; }
+         v.send(text);
+@@ -103,13 +209,13 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
+       }
+     } catch (e) { toast(e?.message || 'That didn’t send.', { tone: 'error' }); return; }
+     input.value = '';
+-    store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest, toLabel }].slice(-200));
++    store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest: to, toLabel }].slice(-200));
+     paintLog();
+   }
+   input.addEventListener('keydown', (e) => {
+     e.stopPropagation();
+     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); }
+-    else if (e.key === 'Escape') { e.preventDefault(); if (!pick.hidden) pick.hidden = true; else setOpen(false); }
++    else if (e.key === 'Escape') { e.preventDefault(); if (!pick.hidden) closePick(); else setOpen(false); }
+   });
+   input.addEventListener('keyup', (e) => e.stopPropagation());
+   sendB.addEventListener('click', submit);
+@@ -119,9 +225,14 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
+   function setOpen(on) {
+     open = !!on;
+     if (open) {
+-      const v = viewNow?.();
+-      dest = v === 'variables' || v === 'path' ? v : 'space';
+-      paintRoute(); paintLog(); pick.hidden = true;
++      if (!picked || (String(dest).startsWith('var:') && !varById(dest))) {
++        // where you opened it from: the Variables chat on screen (as that chat), the Path, or the Space
++        const v = viewNow?.();
++        const on = v === 'variables' ? varChat?.()?.entryId?.() : null;
++        dest = on && varById(`var:${on}`) ? `var:${on}` : v === 'variables' || v === 'path' ? v : 'space';
++      }
++      paintRoute(); paintLog(); closePick();
++      loadMyVars().then(() => { if (open) paintRoute(); }).catch(() => {});
+     }
+     panel.hidden = !open;
+     panel.classList.toggle('is-in', open);
+diff --git a/js/space/zones.js b/js/space/zones.js
+index 755bb80..14ea3d8 100644
+--- a/js/space/zones.js
++++ b/js/space/zones.js
+@@ -535,16 +535,40 @@ export { uid };
+  * spec: { name, root, sections(), entries(), patchEntry(id, fn), store(key, val?) }
+  */
+ export function openSpaceLibrary(spec) {
+-  const { layer, close } = overlay('is-library is-spacelib', () => { offAuto(); });
++  const { layer, close } = overlay('is-library is-spacelib', () => { offAuto(); window.removeEventListener('resize', placeCompact); });
+   const world = h('div', { class: 'zn-lib-world zl-world' });
+   const vp = h('div', { class: 'zn-lib-vp has-grid' }, world);
+   const crumb = h('div', { class: 'zl-crumb' });
++  // Nov 30 — Compact Mode (the default from the Variables header): a card over the Variables view, so the space
++  // and the chat you were in stay right where they are underneath. Expand goes full screen; it's never the default.
++  let compact = spec.compact !== false && !!spec.anchor;
++  const sizeBtn = h('button', { type: 'button', class: 'bpc-btn', onclick: () => setCompact(!compact) });
+   const bar = h('div', { class: 'zn-corner' },
+     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Zoom out a level', title: 'Zoom out a level', onclick: () => up() }, icon('collapse', 16)),
+     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit everything', title: 'Fit', onclick: () => fitAll() }, icon('fit', 16)),
++    spec.anchor ? sizeBtn : null,
+     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, icon('close', 16)));
+   layer.setAttribute('aria-label', `${spec.name || 'Space'} · Library`);
+   layer.append(vp, crumb, bar);
++  function placeCompact() {
++    if (!compact) { for (const k of ['left', 'top', 'width', 'height']) layer.style[k] = ''; return; }
++    const a = spec.anchor?.();
++    const r = a?.isConnected ? a.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
++    const w = Math.min(900, r.width - 40), hh = Math.min(640, r.height - 40);
++    Object.assign(layer.style, { left: `${Math.round(r.left + (r.width - w) / 2)}px`, top: `${Math.round(r.top + (r.height - hh) / 2)}px`, width: `${Math.round(w)}px`, height: `${Math.round(hh)}px` });
++  }
++  function setCompact(on) {
++    compact = on;
++    layer.classList.toggle('is-compact', on);
++    layer.setAttribute('aria-modal', on ? 'false' : 'true');
++    sizeBtn.replaceChildren(icon(on ? 'expand' : 'exitFullscreen', 16));
++    sizeBtn.setAttribute('aria-label', on ? 'Expand to full screen' : 'Compact');
++    sizeBtn.title = on ? 'Expand' : 'Compact';
++    placeCompact();
++    if (focus.length) { const f = focus[focus.length - 1]; const r = rects.get(`${f.kind}:${f.id}`); if (r) requestAnimationFrame(() => zoomTo(r)); }
++    else requestAnimationFrame(fitAll);
++  }
++  window.addEventListener('resize', placeCompact);
+   const CW = 220, CH = 190, PAD = 28, FH = 54, GAP = 56, SH = 86, SGAP = 160;
+   let cam = { x: 40, y: 40, z: 1, ...(spec.store('cam') || {}) };
+   let focus = []; // breadcrumb: [{ kind, id, name, rect }]
+@@ -723,7 +747,8 @@ export function openSpaceLibrary(spec) {
+   const auto = setInterval(() => { if (layer.querySelector('.is-held')) return; const s2 = sigOf(); if (s2 !== sig) { sig = s2; paint(); } }, 1500);
+   const offAuto = () => clearInterval(auto);
+   sig = sigOf();
++  if (spec.anchor) { layer.classList.toggle('is-compact', compact); layer.setAttribute('aria-modal', compact ? 'false' : 'true'); sizeBtn.replaceChildren(icon(compact ? 'expand' : 'exitFullscreen', 16)); sizeBtn.setAttribute('aria-label', compact ? 'Expand to full screen' : 'Compact'); sizeBtn.title = compact ? 'Expand' : 'Compact'; placeCompact(); }
+   paint(); apply();
+-  if (!spec.store('cam')) requestAnimationFrame(fitAll);
++  if (!spec.store('cam') || compact) requestAnimationFrame(fitAll); // a compact card always starts fitted
+   return { close, refresh: paint };
+ }
+diff --git a/js/views/shell.js b/js/views/shell.js
+index b79908e..33ba44f 100644
+--- a/js/views/shell.js
++++ b/js/views/shell.js
+@@ -89,18 +89,36 @@ export function mountShell(root, { session }) {
+   const tick = setInterval(() => { clock.textContent = fmtClock(); }, 10_000);
+ 
+   // Offline (Nov 23): say so plainly while there's no connection or edits are still waiting to sync.
+-  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), h('span'));
++  // Nov 30: three different states, so a slow request never looks like a lost connection —
++  //   Reconnecting… (a request failed; Architect is checking and retrying on its own, your copy stays on screen)
++  //   Offline (no network, or Supabase stayed unreachable) — with Retry, never a full reload
++  //   Slow connection (a request timed out but Supabase answers) — shown briefly, nothing is blocked.
++  const syncText = h('span');
++  const syncRetry = h('button', { type: 'button', class: 'sync-retry', onclick: async () => {
++    syncRetry.disabled = true; syncText.textContent = 'Reconnecting…';
++    try { await api.offline?.retry(); } finally { syncRetry.disabled = false; }
++  } }, 'Retry');
++  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), syncText, syncRetry);
+   document.body.append(syncChip);
++  let showT = 0;
+   const paintSync = (st) => {
+     const n = st.pending || 0;
+-    const off = !st.online;
+-    // Nov 29f: no routine "Syncing…" — the chip appears only when you're really offline.
+-    syncChip.hidden = !off;
+-    syncChip.classList.toggle('is-offline', off);
+-    syncChip.classList.toggle('is-syncing', !off && (st.syncing || n > 0));
+-    syncChip.querySelector('span').textContent = off
+-      ? (n ? `Offline · ${n} change${n === 1 ? '' : 's'} saved on this device` : 'Offline · showing your last copy')
+-      : `Syncing ${n || ''} change${n === 1 ? '' : 's'}…`.replace('  ', ' ');
++    const conn = st.conn || (st.online ? 'online' : 'offline');
++    const waiting = n ? ` · ${n} change${n === 1 ? '' : 's'} saved on this device` : '';
++    const view = conn === 'offline' ? 'offline' : conn === 'reconnecting' ? 'reconnecting' : st.slow ? 'slow' : null;
++    clearTimeout(showT);
++    const apply = () => {
++      syncChip.hidden = !view;
++      syncChip.dataset.state = view || 'online';
++      syncChip.classList.toggle('is-offline', view === 'offline');
++      syncChip.classList.toggle('is-syncing', view === 'reconnecting' || view === 'slow');
++      syncRetry.hidden = view !== 'offline' && view !== 'reconnecting';
++      syncText.textContent = view === 'offline' ? (n ? `Offline${waiting}` : 'Offline · showing your last copy')
++        : view === 'reconnecting' ? `Reconnecting…${waiting}`
++          : view === 'slow' ? 'Slow connection · still working' : '';
++    };
++    // a blip under a second never shows; going back online hides it at once
++    if (view === 'reconnecting' || view === 'slow') { if (syncChip.hidden) showT = setTimeout(apply, 900); else apply(); } else apply();
+   };
+   const offSync = api.offline?.on(paintSync);
+   if (api.offline) paintSync(api.offline.state());
+@@ -123,7 +141,7 @@ export function mountShell(root, { session }) {
+         if (on) navCur.textContent = sec.label;
+       });
+     },
+-    destroy() { clearInterval(tick); side.destroy(); kami.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
++    destroy() { clearInterval(tick); clearTimeout(showT); side.destroy(); kami.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
+   };
+ }
+ 
+diff --git a/js/views/space.js b/js/views/space.js
+index 4d1d7e7..5345ed6 100644
+--- a/js/views/space.js
++++ b/js/views/space.js
+@@ -1377,6 +1377,12 @@ export function mountSpace(root) {
+ 
+   return {
+     focus: (kind) => { try { sessionStorage.removeItem('architect.focus'); } catch {} focusKind(kind); },
++    // Nov 30: open a Blueprint inside the Space (the Blueprints view), e.g. while a call is live.
++    openInline: (id) => {
++      bpWin?.close(); bpWin = null; page.classList.remove('bp-compact-open');
++      try { store.set('architect.bpc.open29e', id); } catch {}
++      openBlueprintsCanvas({ openBoard: (b) => openBoard(b), host: page });
++    },
+     destroy() {
+       destroyed = true;
+       window.removeEventListener('architect:warm-shared', onWarm);
+diff --git a/sw.js b/sw.js
+index c5feb92..db33b07 100644
+--- a/sw.js
++++ b/sw.js
+@@ -2,7 +2,7 @@
+ // Network first (you always get the newest deploy when online), the cached copy when offline or when the
+ // network hangs for more than 6 seconds. Supabase, R2 and other APIs are never touched here — your data's
+ // offline copy lives in js/data/offline.js.
+-const VERSION = 'architect-shell-2026-11-29j';
++const VERSION = 'architect-shell-2026-11-30';
+ const SHELL = [
+   "./",
+   "assets/favicon.svg",

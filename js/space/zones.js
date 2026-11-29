@@ -535,16 +535,40 @@ export { uid };
  * spec: { name, root, sections(), entries(), patchEntry(id, fn), store(key, val?) }
  */
 export function openSpaceLibrary(spec) {
-  const { layer, close } = overlay('is-library is-spacelib', () => { offAuto(); });
+  const { layer, close } = overlay('is-library is-spacelib', () => { offAuto(); window.removeEventListener('resize', placeCompact); });
   const world = h('div', { class: 'zn-lib-world zl-world' });
   const vp = h('div', { class: 'zn-lib-vp has-grid' }, world);
   const crumb = h('div', { class: 'zl-crumb' });
+  // Nov 30 — Compact Mode (the default from the Variables header): a card over the Variables view, so the space
+  // and the chat you were in stay right where they are underneath. Expand goes full screen; it's never the default.
+  let compact = spec.compact !== false && !!spec.anchor;
+  const sizeBtn = h('button', { type: 'button', class: 'bpc-btn', onclick: () => setCompact(!compact) });
   const bar = h('div', { class: 'zn-corner' },
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Zoom out a level', title: 'Zoom out a level', onclick: () => up() }, icon('collapse', 16)),
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit everything', title: 'Fit', onclick: () => fitAll() }, icon('fit', 16)),
+    spec.anchor ? sizeBtn : null,
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, icon('close', 16)));
   layer.setAttribute('aria-label', `${spec.name || 'Space'} · Library`);
   layer.append(vp, crumb, bar);
+  function placeCompact() {
+    if (!compact) { for (const k of ['left', 'top', 'width', 'height']) layer.style[k] = ''; return; }
+    const a = spec.anchor?.();
+    const r = a?.isConnected ? a.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const w = Math.min(900, r.width - 40), hh = Math.min(640, r.height - 40);
+    Object.assign(layer.style, { left: `${Math.round(r.left + (r.width - w) / 2)}px`, top: `${Math.round(r.top + (r.height - hh) / 2)}px`, width: `${Math.round(w)}px`, height: `${Math.round(hh)}px` });
+  }
+  function setCompact(on) {
+    compact = on;
+    layer.classList.toggle('is-compact', on);
+    layer.setAttribute('aria-modal', on ? 'false' : 'true');
+    sizeBtn.replaceChildren(icon(on ? 'expand' : 'exitFullscreen', 16));
+    sizeBtn.setAttribute('aria-label', on ? 'Expand to full screen' : 'Compact');
+    sizeBtn.title = on ? 'Expand' : 'Compact';
+    placeCompact();
+    if (focus.length) { const f = focus[focus.length - 1]; const r = rects.get(`${f.kind}:${f.id}`); if (r) requestAnimationFrame(() => zoomTo(r)); }
+    else requestAnimationFrame(fitAll);
+  }
+  window.addEventListener('resize', placeCompact);
   const CW = 220, CH = 190, PAD = 28, FH = 54, GAP = 56, SH = 86, SGAP = 160;
   let cam = { x: 40, y: 40, z: 1, ...(spec.store('cam') || {}) };
   let focus = []; // breadcrumb: [{ kind, id, name, rect }]
@@ -723,7 +747,8 @@ export function openSpaceLibrary(spec) {
   const auto = setInterval(() => { if (layer.querySelector('.is-held')) return; const s2 = sigOf(); if (s2 !== sig) { sig = s2; paint(); } }, 1500);
   const offAuto = () => clearInterval(auto);
   sig = sigOf();
+  if (spec.anchor) { layer.classList.toggle('is-compact', compact); layer.setAttribute('aria-modal', compact ? 'false' : 'true'); sizeBtn.replaceChildren(icon(compact ? 'expand' : 'exitFullscreen', 16)); sizeBtn.setAttribute('aria-label', compact ? 'Expand to full screen' : 'Compact'); sizeBtn.title = compact ? 'Expand' : 'Compact'; placeCompact(); }
   paint(); apply();
-  if (!spec.store('cam')) requestAnimationFrame(fitAll);
+  if (!spec.store('cam') || compact) requestAnimationFrame(fitAll); // a compact card always starts fitted
   return { close, refresh: paint };
 }

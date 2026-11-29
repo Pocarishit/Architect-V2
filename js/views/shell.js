@@ -89,18 +89,36 @@ export function mountShell(root, { session }) {
   const tick = setInterval(() => { clock.textContent = fmtClock(); }, 10_000);
 
   // Offline (Nov 23): say so plainly while there's no connection or edits are still waiting to sync.
-  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), h('span'));
+  // Nov 30: three different states, so a slow request never looks like a lost connection —
+  //   Reconnecting… (a request failed; Architect is checking and retrying on its own, your copy stays on screen)
+  //   Offline (no network, or Supabase stayed unreachable) — with Retry, never a full reload
+  //   Slow connection (a request timed out but Supabase answers) — shown briefly, nothing is blocked.
+  const syncText = h('span');
+  const syncRetry = h('button', { type: 'button', class: 'sync-retry', onclick: async () => {
+    syncRetry.disabled = true; syncText.textContent = 'Reconnecting…';
+    try { await api.offline?.retry(); } finally { syncRetry.disabled = false; }
+  } }, 'Retry');
+  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), syncText, syncRetry);
   document.body.append(syncChip);
+  let showT = 0;
   const paintSync = (st) => {
     const n = st.pending || 0;
-    const off = !st.online;
-    // Nov 29f: no routine "Syncing…" — the chip appears only when you're really offline.
-    syncChip.hidden = !off;
-    syncChip.classList.toggle('is-offline', off);
-    syncChip.classList.toggle('is-syncing', !off && (st.syncing || n > 0));
-    syncChip.querySelector('span').textContent = off
-      ? (n ? `Offline · ${n} change${n === 1 ? '' : 's'} saved on this device` : 'Offline · showing your last copy')
-      : `Syncing ${n || ''} change${n === 1 ? '' : 's'}…`.replace('  ', ' ');
+    const conn = st.conn || (st.online ? 'online' : 'offline');
+    const waiting = n ? ` · ${n} change${n === 1 ? '' : 's'} saved on this device` : '';
+    const view = conn === 'offline' ? 'offline' : conn === 'reconnecting' ? 'reconnecting' : st.slow ? 'slow' : null;
+    clearTimeout(showT);
+    const apply = () => {
+      syncChip.hidden = !view;
+      syncChip.dataset.state = view || 'online';
+      syncChip.classList.toggle('is-offline', view === 'offline');
+      syncChip.classList.toggle('is-syncing', view === 'reconnecting' || view === 'slow');
+      syncRetry.hidden = view !== 'offline' && view !== 'reconnecting';
+      syncText.textContent = view === 'offline' ? (n ? `Offline${waiting}` : 'Offline · showing your last copy')
+        : view === 'reconnecting' ? `Reconnecting…${waiting}`
+          : view === 'slow' ? 'Slow connection · still working' : '';
+    };
+    // a blip under a second never shows; going back online hides it at once
+    if (view === 'reconnecting' || view === 'slow') { if (syncChip.hidden) showT = setTimeout(apply, 900); else apply(); } else apply();
   };
   const offSync = api.offline?.on(paintSync);
   if (api.offline) paintSync(api.offline.state());
@@ -123,7 +141,7 @@ export function mountShell(root, { session }) {
         if (on) navCur.textContent = sec.label;
       });
     },
-    destroy() { clearInterval(tick); side.destroy(); kami.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
+    destroy() { clearInterval(tick); clearTimeout(showT); side.destroy(); kami.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
   };
 }
 

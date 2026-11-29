@@ -3,6 +3,7 @@
 // cut into ~34,000 passages, indexed word by word and compressed (kami-kb/, built by kami-kb/BUILD-kami-kb.py).
 // A question reads only the index entries for its words and the handful of passages that match best, so the whole
 // library is searchable without ever downloading it.
+import { searchPacks } from './kami-packs.js';
 const BASE = new URL('../../kami-kb/', import.meta.url).href;
 const STOP = new Set('the a an and or of to in on for with is are was were be been being my me i you your what whats which who when where how why do does did can could should would about from this that these those it its at by as have has had any all some there their them they our we us he she his her him so if but not no just like get got will one up out more then than also into very really because there here thats dont im youre theyre were going go know think want people thing things lot way make made yeah okay right well now even much'.split(' '));
 const norm = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\x00-\x7f]/g, '').replace(/'/g, '');
@@ -20,12 +21,14 @@ async function inflate(bytes, json = false) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 let metaP = null;
+let metaOk = false;
+export const builtInReady = () => metaOk;
 export const libraryMeta = () => (metaP ||= (async () => {
   const r = await fetch(BASE + 'meta.bin');
-  if (r.ok) return JSON.parse(new TextDecoder().decode(await inflate(new Uint8Array(await r.arrayBuffer()), true)));
+  if (r.ok) { const m = JSON.parse(new TextDecoder().decode(await inflate(new Uint8Array(await r.arrayBuffer()), true))); metaOk = true; return m; }
   const old = await fetch(BASE + 'meta.json'); // v3 library, if that's what's deployed
   if (!old.ok) throw new Error(`library ${r.status}`);
-  return old.json();
+  const m = await old.json(); metaOk = true; return m;
 })().catch((e) => { metaP = null; throw e; }));
 const ranges = new Map();
 // Nov 30 (u): the batches went up as their folders ("2 - library part 1/kami-kb/…"); read them from there until they're moved
@@ -69,6 +72,15 @@ const dec = new TextDecoder();
 export async function searchLibrary(question, { k = 6, min = 12 } = {}) {
   const terms = [...new Set(libTokens(question))].slice(0, 24);
   if (!terms.length) return [];
+  // Nov 30 (v): the built-in library + every knowledge pack added in Kami settings, best passages first
+  const [own, packs] = await Promise.all([searchBuiltIn(terms, { k, min }).catch(() => []), searchPacks(terms, { k, min }).catch(() => [])]);
+  const seen = new Set();
+  return [...own, ...packs].sort((a, b) => b.score - a.score)
+    .filter((x) => { const key = `${x.title}|${x.text.slice(0, 80)}`; if (seen.has(key)) return false; seen.add(key); return true; }) // same lesson in two places
+    .slice(0, k);
+}
+
+async function searchBuiltIn(terms, { k, min }) {
   let meta;
   try { meta = await libraryMeta(); } catch { return []; }
   // v3: the index is split into small parts — a term is [part, start, length]

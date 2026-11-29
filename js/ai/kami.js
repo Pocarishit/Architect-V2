@@ -14,6 +14,7 @@ import {
 import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine, microphones, micTest, previewVoice, VOICE_CHOICES } from './kami-voice.js';
 import * as kv from './kami-voice.js';
 import { libraryMeta } from './kami-library.js';
+import { listPacks, addPack, removePack, setPackOn } from './kami-packs.js';
 
 // css/kami.css, loaded once next to the app's own styles
 (() => {
@@ -52,7 +53,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30u';
+export const KAMI_BUILD = '2026-11-30v';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -312,6 +313,53 @@ export function mountKami({ me } = {}) {
     });
   });
 
+  // ── Nov 30 (v): knowledge packs — feed Kami from here, no GitHub ──
+  function knowledgeSection(libLine) {
+    const list = el('div', { class: 'km-packs' });
+    const fmt = (b) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+    const paintList = async () => {
+      const packs = await listPacks().catch(() => []);
+      list.replaceChildren(...packs.map((p) => {
+        const del = el('button', { type: 'button', class: 'km-ibtn', 'aria-label': `Remove ${p.name}`, title: 'Remove' }, ic('close', 12));
+        let armed = false;
+        del.addEventListener('click', async () => {
+          if (!armed) { armed = true; del.classList.add('is-armed'); del.title = 'Click again to remove'; setTimeout(() => { armed = false; del.classList.remove('is-armed'); }, 3000); return; }
+          await removePack(p.id); paintList();
+        });
+        const sw = el('button', { type: 'button', class: 'km-switch', role: 'switch', 'aria-checked': String(p.on !== false), title: 'Use this knowledge' }, el('i'));
+        sw.addEventListener('click', async () => { const v = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(v)); await setPackOn(p.id, v); });
+        return el('div', { class: 'km-pack' },
+          el('div', { class: 'km-packtext' }, el('b', { text: p.name }),
+            el('span', { text: `${p.docs.toLocaleString()} lessons · ${p.passages.toLocaleString()} passages · ${fmt(p.bytes)} · ${p.path ? 'on all your devices' : 'this device only'}` })),
+          sw, del);
+      }));
+    };
+    const name = el('input', { class: 'km-in', placeholder: 'Name (e.g. Kami LLM)', autocomplete: 'off' });
+    const pick = el('input', { type: 'file', multiple: true, accept: '.zip,.md,.markdown,.txt,.json,.jsonl', hidden: true });
+    const bar = el('div', { class: 'km-prog', hidden: true }, el('i'));
+    const msg = el('p', { class: 'km-note km-packmsg' });
+    const add = el('button', { type: 'button', class: 'km-btn', text: 'Add knowledge', onclick: () => pick.click() });
+    pick.addEventListener('change', async () => {
+      const files = [...pick.files]; pick.value = '';
+      if (!files.length) return;
+      add.disabled = true; bar.hidden = false; msg.dataset.ok = '';
+      const step = (t, f) => { msg.textContent = t; if (f != null) bar.firstChild.style.width = `${Math.round(f * 100)}%`; };
+      try {
+        const e = await addPack(files, name.value, step);
+        msg.dataset.ok = '1';
+        msg.textContent = `Added “${e.name}”: ${e.docs.toLocaleString()} lessons. Kami uses it from his next answer.${e.path ? '' : ' (Couldn’t upload it, so it’s on this device only.)'}`;
+        name.value = ''; paintList();
+      } catch (err) { msg.dataset.ok = '0'; msg.textContent = err?.message || 'Couldn’t read those files.'; }
+      finally { add.disabled = false; bar.hidden = true; }
+    });
+    paintList();
+    return el('section', { class: 'km-sec' },
+      el('h3', { text: 'KNOWLEDGE' }),
+      el('p', { class: 'km-note', text: 'Feed Kami right here — no GitHub. Drop a .zip of lessons (like Kami_LLM.zip), .md / .txt files, or a .jsonl. It’s indexed in this browser, kept on this device and uploaded to your storage so your other devices get it too.' }),
+      libLine, list,
+      el('div', { class: 'km-packadd' }, name, add, pick), bar, msg);
+  }
+
   // ── settings ──
   let settingsOpen = false;
   function showSettings(on) {
@@ -415,6 +463,7 @@ export function mountKami({ me } = {}) {
       el('section', { class: 'km-sec' },
         el('h3', { text: 'YOU' }),
         field('What Kami calls you', s.nickname || '', (v) => save({ nickname: v.trim().slice(0, 40) }), { placeholder: me?.username || 'Your nickname' })),
+      knowledgeSection(libLine),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'API KEYS' }),
         el('p', { class: 'km-note', text: 'Saved to your account, so every device gets them. Used in order. When one runs out, Kami switches to the next. The service is detected from the key (Gemini AIza… or AQ.…, NVIDIA, Claude, OpenAI, Groq, OpenRouter); if it shows UNKNOWN, pick it from the menu. Gemini and NVIDIA pick their newest model by themselves.' }),
@@ -524,10 +573,9 @@ export function mountKami({ me } = {}) {
         toggleRow('Sync settings to my account', 'On: add keys once, every device has them.', s.sync !== false, (v) => save({ sync: v })),
         el('div', { class: 'km-actions' },
           el('button', { type: 'button', class: 'km-btn is-danger', text: 'Clear conversation', onclick: () => { log = []; writeLog(log); paint(); showSettings(false); } }))),
-      el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }),
-      libLine);
-    libraryMeta().then((m) => { libLine.textContent = `Library: ${m.docs.length.toLocaleString()} lessons loaded ✓`; libLine.classList.add('is-ok'); })
-      .catch(() => { libLine.textContent = 'Library: not found on the site — upload the kami-kb folder.'; libLine.classList.add('is-bad'); });
+      el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }));
+    libraryMeta().then((m) => { libLine.textContent = `Built-in library: ${m.docs.length.toLocaleString()} lessons ✓`; libLine.classList.add('is-ok'); })
+      .catch(() => { libLine.textContent = 'Built-in library: not on the site (fine — add knowledge below instead).'; });
   }
 
   // ── open / close ──

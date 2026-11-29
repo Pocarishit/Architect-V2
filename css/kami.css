@@ -226,3 +226,18 @@
 .km-lib { margin-top: 6px; font-size: 11px; letter-spacing: .02em; color: var(--fg); opacity: .5; }
 .km-libstat.is-ok { opacity: .8; }
 .km-libstat.is-bad { color: #e5484d; opacity: 1; }
+
+/* Nov 30 (v): knowledge packs */
+.km-packs { display: grid; gap: 6px; margin: 8px 0; }
+.km-pack { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--s2); }
+.km-packtext { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.km-packtext b { font-size: 13px; font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.km-packtext span { font-size: 11px; color: var(--fg-3); }
+.km-ibtn.is-armed { color: #e5484d; background: color-mix(in srgb, #e5484d 14%, transparent); }
+.km-packadd { display: flex; gap: 8px; align-items: center; }
+.km-packadd .km-in { flex: 1; min-width: 0; }
+.km-prog { height: 3px; margin-top: 10px; border-radius: 2px; background: var(--s3); overflow: hidden; }
+.km-prog i { display: block; height: 100%; width: 0; background: var(--fg); transition: width .2s; }
+.km-packmsg { margin-top: 8px; }
+.km-packmsg[data-ok="1"] { color: var(--fg); }
+.km-packmsg[data-ok="0"] { color: #e5484d; }

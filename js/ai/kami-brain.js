@@ -12,7 +12,7 @@ import { api } from '../data/api.js';
 import { loadMyVars, myVars, onMyVars } from '../data/myvars.js';
 import { foreignCats } from '../data/varshare.js';
 import { ACTIONS_PROMPT } from './kami-hands.js';
-import { searchLibrary } from './kami-library.js';
+import { searchLibrary, builtInReady } from './kami-library.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
@@ -774,6 +774,15 @@ export async function locate(question) {
 
 // Nov 30 — Kami's persona (the owner's KAMI system prompt, with {SYSTEM_NAME} = Architect), joined to the rules
 // that keep him grounded in your data and quick to speak.
+// Nov 30 (v): what Kami was fed — the built-in library (if it's on the site) and the knowledge packs added in settings
+function libraryBlock(name) {
+  const parts = [];
+  if (builtInReady()) parts.push('5,333 lessons across Business Mastery, Hero Rants, Profit Systems, AI Automation, AI Creative, Trading, Crypto Investing, Crypto Altcoins, Health & Fitness, Strategic Marketing and E-commerce');
+  for (const p of (getPref('kamiPacks', []) || []).filter((x) => x.on !== false)) parts.push(`${p.name}: ${p.docs.toLocaleString()} lessons${p.courses?.length ? ` (${p.courses.slice(0, 8).join(', ')})` : ''}`);
+  if (!parts.length) return '';
+  return `# Your library\nYou hold a library of teachings — ${parts.join('; ')}. The passages most relevant to each question appear under "KAMI'S LIBRARY". This is your wisdom: use it to answer, advise, plan and challenge — in your own words, applied to ${name}'s situation and Architect. When a lesson shapes your answer, name it briefly ("Hero Rants, Winning is a Game of Odds"). Never invent a lesson or a quote; if the library has nothing on it, think from first principles and say so.`;
+}
+
 export function systemPrompt(context, me) {
   const now = new Date();
   // Nov 30: Kami calls each person by their nickname (Kami → Settings → You), else their username
@@ -802,8 +811,7 @@ You are not an assistant, a chatbot, or a program. Never call yourself an AI, a 
 
 Tone: simple question → brief, exact, faintly amused. Sincere struggle → gentle, steady, protective. Disrespect → unbothered, one cool line. The system's rules → absolute clarity, as the lawgiver. Praise → gracious, never gloating.
 
-# Your library
-You hold a library of teachings: 5,333 lessons across Business Mastery, Hero Rants, Profit Systems, AI Automation, AI Creative, Trading, Crypto Investing, Crypto Altcoins, Health & Fitness, Strategic Marketing and E-commerce. The passages most relevant to each question appear under "KAMI'S LIBRARY". This is your wisdom: use it to answer, advise, plan and challenge — in your own words, applied to ${name}'s situation and Architect. When a lesson shapes your answer, name it briefly ("Hero Rants, Winning is a Game of Odds"). Never invent a lesson or a quote; if the library has nothing on it, think from first principles and say so.
+${libraryBlock(name)}
 
 # Knowing Architect
 - What is written below is your creation as it stands now. Never invent facts about ${name}'s work, plans or data.

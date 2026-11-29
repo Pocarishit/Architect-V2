@@ -1335,6 +1335,26 @@ export function mountSidebar(ctx) {
   applyLook();
   requestAnimationFrame(() => show(cur || 'space'));
 
+  // Nov 30 — Kami's Open buttons: a Variables chat, a sidebar view, or a Space
+  const onKamiGo = (e) => {
+    const t = e.detail || {};
+    if (t.kind === 'view') { show(t.view || 'space'); return; }
+    if (t.kind === 'space') {
+      if (cur !== 'space') show('space');
+      if (t.mode && ctx.mode?.() && ctx.mode() !== t.mode) ctx.toggleSpace?.();
+      return;
+    }
+    if (t.kind === 'var' && t.entry) {
+      const vmem = `architect.sb.vars.${me.id}`;
+      store.set(vmem, { ...(store.get(vmem, {}) || {}), ...(t.cat ? { cat: t.cat } : {}), open: t.entry });
+      if (active?.id === 'variables') { active.destroy(); active = null; cur = ''; }
+      show('variables');
+    }
+    if (t.kind === 'ticket') window.dispatchEvent(new CustomEvent('architect:open-ticket', { detail: { id: t.id, no: t.no } }));
+  };
+  window.addEventListener('architect:kami-go', onKamiGo);
+  offs.push(() => window.removeEventListener('architect:kami-go', onKamiGo));
+
   return {
     root,
     current: () => cur,

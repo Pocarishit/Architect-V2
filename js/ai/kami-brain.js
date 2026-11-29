@@ -1,5 +1,6 @@
-// ARCHITECT — Kami's brain (Nov 29g).
-// 1) What Kami knows: your Architect data only — Spaces and Blueprints, Path columns and tasks, and Variables.
+// ARCHITECT — Kami's brain (Nov 29g; Nov 30: the god of Architect — sees everything in it, knows where it all lives).
+// 1) What Kami knows: all of your Architect data — Spaces, Blueprints, Path, every Variables chat, Fleeting Ideas,
+//    Parasites tickets, Side Chat, updates.
 //    Each question pulls the most relevant pieces (with a list of everything that was searched), so answers stay
 //    grounded and the request stays small.
 // 2) Who answers: up to five API keys, used in order. When one runs out (quota / rate limit) or is refused,
@@ -8,7 +9,8 @@
 //    Nov 29h: Gemini and NVIDIA pick their newest chat model by themselves ("auto"); NVIDIA goes through
 //    /api/kami on your Vercel site, because NVIDIA's API refuses calls made straight from a browser.
 import { api } from '../data/api.js';
-import { loadMyVars, myVars } from '../data/myvars.js';
+import { loadMyVars, myVars, onMyVars } from '../data/myvars.js';
+import { foreignCats } from '../data/varshare.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
@@ -26,7 +28,7 @@ export const DEFAULTS = {
   voiceRate: 1.15, // Nov 30: how fast Kami talks (pitch unchanged)
   voicePrompt: '',
   speak: true,
-  organs: false,
+  organs: true, // Nov 30: full access inside Architect (switch off in Kami's settings → Privacy)
   sync: true, // Nov 29i: keys and voice follow your account to every device (your private prefs row)
 };
 const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
@@ -43,6 +45,9 @@ export function getSettings() {
   (cfg.keys || []).forEach((k, i) => { if (i < 5 && !keys[i].key) keys[i] = typeof k === 'string' ? { key: k, model: '' } : { key: k.key || '', model: k.model || '' }; });
   settings.keys = keys;
   if (cfg.voiceUrl && !saved.voiceUrl) settings.voiceUrl = cfg.voiceUrl;
+  // Nov 30 — Kami sees all of Architect: the Organs, off by default until now, are included once (you can
+  // still switch them off in Privacy; that choice is kept from then on)
+  if ((settings.godV || 0) < 1) { settings.organs = true; settings.godV = 1; }
   return settings;
 }
 export function saveSettings(patch) {
@@ -510,37 +515,55 @@ function textOf(node, out = [], depth = 0, organs = false) {
 }
 const dedupe = (arr) => { const seen = new Set(); return arr.filter((s) => (seen.has(s) ? false : (seen.add(s), true))); };
 
-let cache = null; // { at, chunks, counts }
+/* ── Nov 30: Kami, the god of Architect ─────────────────────────────────────────────────────────────────────
+   Everything in Architect is read (Spaces, Blueprints and their folders, Path, every Variables space and chat
+   — yours and the ones shared with you — Fleeting Ideas, Parasites tickets, Side Chat, the tracker and update
+   runs). Each piece knows exactly where it lives ("Variables › AI Automation › Radical Usefulness") and how to
+   get there, so Kami can answer with the place and an Open button. An index of every word makes finding the
+   right pieces instant; the read itself runs in the background and is refreshed quietly (never waited on twice). */
+let cache = null;   // { at, chunks, counts, index: Map(word → Set(chunk i)), df }
 let inflight = null;
-export function invalidateKnowledge() { cache = null; }
-/** Nov 30: start reading Architect as soon as Kami opens, so the first answer doesn't wait for it. */
-export function warmKnowledge() {
-  if (inflight || (cache && Date.now() - cache.at < 90_000)) return;
-  inflight = gather().then((c) => { cache = c; }).catch(() => {}).finally(() => { inflight = null; });
-}
+let stale = true;
+export function invalidateKnowledge() { stale = true; }
+const tokenize = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').match(/[a-z0-9][a-z0-9'’-]{1,}/g)?.map((w) => w.replace(/['’-]+$/g, '')) || [];
+const STOP = new Set('the a an and or of to in on for with is are was were be my me i you your what whats which who when where how why do does did can could should would about from this that these those it its at by as have has had any all some there their them they our we us tell show give list find please kami open go take'.split(' '));
+const words = (s) => tokenize(s).filter((w) => w.length > 1 && !STOP.has(w));
 
 async function gather() {
   const organs = !!getSettings().organs;
+  const meId = api.auth.current()?.user?.id || null;
   const chunks = [];
-  const counts = { blueprints: 0, spaces: 0, tasks: 0, columns: 0, variables: 0 };
-  const push = (source, title, text, updated) => {
-    text = text.trim();
+  const counts = { blueprints: 0, spaces: 0, tasks: 0, columns: 0, variables: 0, chats: 0, tickets: 0, ideas: 0 };
+  const push = (source, title, where, text, updated, go) => {
+    text = String(text || '').trim();
     if (!text) return;
-    for (let i = 0; i < text.length; i += 1800) chunks.push({ source, title, text: text.slice(i, i + 1800), updated: updated || '' });
+    for (let i = 0; i < text.length; i += 1600) chunks.push({ source, title, where, text: text.slice(i, i + 1600), updated: updated || '', go: go || null });
   };
+  const safe = (p) => p.catch(() => []);
 
-  const [bps, cols, tasks] = await Promise.all([
-    api.db.select('blueprints', { columns: 'id,name,kind,updated_at,data', order: 'updated_at.desc', limit: 300 })
-      .catch(() => api.db.select('blueprints', { columns: 'id,name,updated_at,data', order: 'updated_at.desc', limit: 300 }).catch(() => [])),
-    api.db.select('path_columns', { order: 'position.asc' }).catch(() => []),
-    api.db.select('path_tasks', { order: 'position.asc' }).catch(() => []),
+  const [bps, folders, cols, tasks, tickets, ticketMsgs, sideChats, runs] = await Promise.all([
+    safe(api.db.select('blueprints', { columns: 'id,name,kind,updated_at,folder_id,data', order: 'updated_at.desc', limit: 400 })
+      .catch(() => api.db.select('blueprints', { columns: 'id,name,kind,updated_at,data', order: 'updated_at.desc', limit: 400 }))),
+    safe(api.db.select('archive_folders', { order: 'name.asc' })),
+    safe(api.db.select('path_columns', { order: 'position.asc' })),
+    safe(api.db.select('path_tasks', { order: 'position.asc' })),
+    safe(api.db.select('parasites', { order: 'created_at.desc', limit: 300 })),
+    safe(api.db.select('parasite_messages', { order: 'created_at.desc', limit: 600 })),
+    organs ? safe(api.db.select('side_chats', { filters: meId ? { user_id: meId } : {}, order: 'position.asc' })) : Promise.resolve([]),
+    safe(api.db.select('architect_update_runs', { columns: 'id,title,status,result,created_at', order: 'created_at.desc', limit: 40 })),
   ]);
+
+  // Spaces and Blueprints (with the folder they sit in)
+  const folderName = new Map((folders || []).map((f) => [f.id, f.name || 'Folder']));
   for (const b of bps || []) {
-    const space = b.kind === 'space';
     if (!organs && isOrgan(b)) continue;
+    const space = b.kind === 'space', personal = b.kind === 'personal';
     if (space) counts.spaces++; else counts.blueprints++;
-    push(space ? 'Space' : b.kind === 'personal' ? 'Personal board' : 'Blueprint', b.name || 'Untitled', dedupe(textOf(b.data, [], 0, organs)).join(' · '), b.updated_at);
+    const where = space ? `Architect Space${b.name ? ` (${b.name})` : ''}` : personal ? 'Personal Space' : `Blueprints${b.folder_id && folderName.get(b.folder_id) ? ` › ${folderName.get(b.folder_id)}` : ''} › ${b.name || 'Untitled'}`;
+    push(space ? 'Space' : personal ? 'Personal Space' : 'Blueprint', b.name || 'Untitled', where, dedupe(textOf(b.data, [], 0, organs)).join(' · '), b.updated_at,
+      space || personal ? { kind: 'space', mode: personal ? 'personal' : 'shared' } : { kind: 'board', id: b.id });
   }
+  // Path: one piece per column; each task line carries its due date and state
   const colName = new Map((cols || []).map((c) => [c.id, c.name || c.title || 'Column']));
   counts.columns = (cols || []).length;
   const byCol = new Map();
@@ -549,85 +572,172 @@ async function gather() {
     const title = strip(tk.title || tk.name || tk.text || '');
     if (!title) continue;
     const done = tk.done || tk.completed || tk.checked || tk.status === 'done';
-    const due = tk.due || tk.due_at || tk.deadline || tk.date || '';
+    const due = tk.due || tk.due_at || tk.deadline || tk.date || tk.day || '';
     const extra = dedupe(textOf({ notes: tk.notes, description: tk.description, body: tk.body, tags: tk.tags })).join(' · ');
-    const line = `- [${done ? 'x' : ' '}] ${title}${due ? ` (due ${String(due).slice(0, 16)})` : ''}${extra ? ` — ${extra}` : ''}`;
     const key = colName.get(tk.column_id) || 'Path';
     if (!byCol.has(key)) byCol.set(key, []);
-    byCol.get(key).push(line);
+    byCol.get(key).push(`- [${done ? 'x' : ' '}] ${title}${due ? ` (due ${String(due).slice(0, 16)})` : ''}${extra ? ` — ${extra}` : ''}`);
   }
-  for (const [name, lines] of byCol) push('Path', name, lines.join('\n'));
+  for (const [name, lines] of byCol) push('Path', name, `Path › ${name}`, lines.join('\n'), '', { kind: 'view', view: 'path' });
 
+  // Variables: every chat, with where it lives and its notes (newest first)
   try { await loadMyVars(); } catch {}
-  const vars = (() => { try { return myVars(); } catch { return null; } })();
-  if (vars && typeof vars === 'object') {
-    const top = Array.isArray(vars) ? vars.map((v, i) => [v?.name || v?.title || `Item ${i + 1}`, v]) : Object.entries(vars);
-    const add = (title, v) => {
-      if (!organs && (isOrgan(v) || /\borgans?\b/i.test(title))) return;
-      const txt = dedupe(textOf(v, [], 0, organs)).join(' · ');
-      if (txt) { counts.variables++; push('Variables', title, txt); }
-    };
-    for (const [k, v] of top) {
-      // a list of named spaces / categories → one piece each, so the right one can be found
-      const items = Array.isArray(v) ? v : null;
-      if (items && items.length && items.every((x) => x && typeof x === 'object' && (x.name || x.title))) items.forEach((x) => add(`${x.name || x.title}`, x));
-      else add((v && (v.name || v.title)) || k, v);
+  const varData = [];
+  try { const v = myVars(); if (v) varData.push({ key: 'mine', data: v, owner: null }); } catch {}
+  try { for (const it of foreignCats()) varData.push({ key: it.id, data: it.data || {}, owner: it.data?.owner || it.data?.ownerName || null }); } catch {}
+  for (const { key, data, owner } of varData) {
+    const secs = data.sections || [];
+    const byId = new Map(secs.map((x) => [x.id, x]));
+    const pathOf = (id) => { const out = []; const seen = new Set(); let x = byId.get(id); while (x && !seen.has(x.id)) { seen.add(x.id); out.unshift(x); x = x.parent ? byId.get(x.parent) : null; } return out; };
+    for (const e of data.entries || []) {
+      if (!e?.id) continue;
+      const trail = pathOf(e.section);
+      const top = trail[0];
+      if (!organs && (top?.organs || trail.some((x) => /\borgans?\b/i.test(x.name || '')))) continue;
+      counts.variables++;
+      const where = `Variables › ${owner ? `${owner}’s ` : ''}${trail.map((x) => x.name || 'Section').join(' › ') || 'Variables'} › ${e.name || 'Untitled'}`;
+      const fields = dedupe(textOf({ ...e, notes: undefined, free: undefined }, [], 0, organs)).join(' · ');
+      const notes = (e.notes || []).slice().sort((x, y) => (y.ts || 0) - (x.ts || 0)).slice(0, 80)
+        .map((n) => `- ${n.ts ? new Date(n.ts).toISOString().slice(0, 10) : ''}${n.name ? ` ${n.name}:` : ''} ${strip(n.text || '')}`.trim()).filter((l) => l.length > 3);
+      push('Variables', e.name || 'Untitled', where, [fields, notes.length ? `Notes (newest first):\n${notes.join('\n')}` : ''].filter(Boolean).join('\n'), '',
+        { kind: 'var', src: key, cat: key === 'mine' ? top?.id : `s:${key}`, entry: e.id });
+    }
+    // Fleeting Ideas ride on your Variables row
+    if (key === 'mine' && Array.isArray(data.ideas) && data.ideas.length) {
+      counts.ideas = data.ideas.length;
+      push('Fleeting Ideas', 'Fleeting Ideas', 'Architect Space › Fleeting Ideas', data.ideas.map((i) => `- ${strip(i.text || i.title || i.name || '')}`).filter((l) => l.length > 2).join('\n'), '', { kind: 'space', mode: 'shared' });
     }
   }
-  return { at: Date.now(), chunks, counts };
+  // Parasites tickets, with their thread
+  const msgsBy = new Map();
+  for (const m of ticketMsgs || []) { const k = m.parasite_id || m.ticket_id || m.parent_id; if (!k) continue; if (!msgsBy.has(k)) msgsBy.set(k, []); msgsBy.get(k).push(strip(m.body || m.text || '')); }
+  const byAge = [...(tickets || [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  for (const t of tickets || []) {
+    counts.tickets++;
+    const title = strip(t.title || t.name || t.body || 'Ticket');
+    const no = Number(t.no) || byAge.findIndex((x) => x.id === t.id) + 1;
+    push('Parasites', title, `Parasites › #${String(no).padStart(3, '0')} ${title}`, [`Status: ${t.status || 'open'}`, strip(t.body || t.description || ''), ...(msgsBy.get(t.id) || []).slice(0, 20)].filter(Boolean).join('\n'), t.updated_at || t.created_at, { kind: 'ticket', id: t.id, no });
+  }
+  // Side Chat (the Organ chats) — only with Organs included
+  if (organs && (sideChats || []).length) {
+    const msgs = await safe(api.db.select('side_messages', { order: 'created_at.desc', limit: 800 }));
+    const by = new Map();
+    for (const m of msgs || []) { if (!by.has(m.chat_id)) by.set(m.chat_id, []); by.get(m.chat_id).push(`- ${String(m.created_at || '').slice(0, 10)} ${strip(m.body || '')}`); }
+    for (const c of sideChats) { counts.chats++; push('Side Chat', c.name || c.title || 'Chat', `Side Chat › ${c.name || c.title || 'Chat'}`, (by.get(c.id) || []).slice(0, 60).join('\n'), c.updated_at, null); }
+  }
+  // Architect update runs
+  if ((runs || []).length) push('Updates', 'Architect updates', 'Settings › Updates', runs.map((r) => `- ${String(r.created_at || '').slice(0, 10)} ${strip(r.title || '')} (${r.status || ''})${r.result ? ` — ${strip(typeof r.result === 'string' ? r.result : JSON.stringify(r.result)).slice(0, 200)}` : ''}`).join('\n'), '', null);
+
+  // the index: every word → the pieces it appears in (titles and places count extra)
+  const index = new Map();
+  chunks.forEach((c, i) => {
+    c.tf = new Map();
+    for (const w of tokenize(`${c.title} ${c.title} ${c.where} ${c.text}`)) c.tf.set(w, (c.tf.get(w) || 0) + 1);
+    c.len = c.text.length;
+    c.titleW = new Set(tokenize(`${c.title} ${c.where}`));
+    for (const w of c.tf.keys()) { if (!index.has(w)) index.set(w, new Set()); index.get(w).add(i); }
+  });
+  return { at: Date.now(), chunks, counts, index, vocab: [...index.keys()] };
 }
 
-const STOP = new Set('the a an and or of to in on for with is are was were be my me i you your what whats which who when where how why do does did can could should would about from this that these those it its at by as have has had any all some there their them they our we us tell show give list find please kami'.split(' '));
-const words = (s) => String(s).toLowerCase().match(/[a-z0-9][a-z0-9'’-]{1,}/g)?.filter((w) => !STOP.has(w)) || [];
+/** Start (or refresh) reading Architect in the background. */
+export function warmKnowledge() {
+  if (inflight) return inflight;
+  if (cache && !stale && Date.now() - cache.at < 120_000) return Promise.resolve();
+  stale = false;
+  inflight = gather().then((c) => { cache = c; }).catch(() => {}).finally(() => { inflight = null; });
+  return inflight;
+}
+// edits anywhere in Architect mark what Kami knows as out of date; the next question refreshes it quietly
+try {
+  for (const ev of ['architect:blueprints-changed', 'architect:paths-changed', 'architect:tickets-changed', 'architect:offline-synced']) window.addEventListener(ev, () => { stale = true; });
+  onMyVars(() => { stale = true; });
+} catch {}
 
-/** Pick what's relevant to the question. Returns { context, searched } */
-export async function knowledgeFor(question, history = []) {
-  if (inflight) await inflight;
-  if (!cache || Date.now() - cache.at > 90_000) cache = await gather();
-  const { chunks, counts } = cache;
-  const q = words([question, ...history.slice(-2).map((m) => m.content)].join(' '));
-  const qs = new Set(q);
-  const scored = chunks.map((c, i) => {
-    const hay = `${c.title} ${c.text}`.toLowerCase();
-    let s = 0;
-    for (const w of qs) {
-      if (!w) continue;
-      const n = hay.split(w).length - 1;
-      if (n) s += Math.min(6, n) + (c.title.toLowerCase().includes(w) ? 4 : 0);
+/** Rank the pieces for a question (BM25 over the word index, with prefix matches for longer words). */
+function rank(question, history = []) {
+  const { chunks, index, vocab } = cache;
+  const N = chunks.length || 1;
+  const avg = chunks.reduce((n, c) => n + c.len, 0) / N || 1;
+  const qWords = [...new Set(words([question, ...history.slice(-2).map((m) => m.content)].join(' ')))];
+  const own = new Set(words(question));
+  const score = new Map();
+  for (const w of qWords) {
+    let terms = index.has(w) ? [w] : [];
+    if (w.length >= 4) terms = terms.concat(vocab.filter((v) => v !== w && (v.startsWith(w) || (v.length >= 5 && w.startsWith(v)))).slice(0, 12));
+    for (const t of terms) {
+      const set = index.get(t);
+      const idf = Math.log(1 + (N - set.size + 0.5) / (set.size + 0.5));
+      const exact = t === w ? 1 : 0.6;
+      const weight = (own.has(w) ? 1 : 0.4) * exact;
+      for (const i of set) {
+        const c = chunks[i];
+        const tf = c.tf.get(t);
+        const bm = idf * ((tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * (c.len / avg))));
+        score.set(i, (score.get(i) || 0) + weight * (bm + (c.titleW.has(t) ? 2.5 * idf : 0)));
+      }
     }
-    if (/\b(task|todo|to-do|path|plate|today|due|deadline)s?\b/.test(question.toLowerCase()) && c.source === 'Path') s += 5;
-    if (/\bvariables?\b/.test(question.toLowerCase()) && c.source === 'Variables') s += 5;
-    return { c, s, i };
-  });
-  const BUDGET = 26_000;
+  }
+  const q = question.toLowerCase();
+  const boost = (c) => (/\b(task|todo|to-do|path|plate|today|due|deadline|tomorrow)s?\b/.test(q) && c.source === 'Path' ? 4 : 0)
+    + (/\bvariables?\b|\bchat\b/.test(q) && c.source === 'Variables' ? 3 : 0)
+    + (/\b(ticket|parasite|bug|issue)s?\b/.test(q) && c.source === 'Parasites' ? 4 : 0)
+    + (/\b(blueprint|board)s?\b/.test(q) && c.source === 'Blueprint' ? 3 : 0)
+    + (/\bideas?\b/.test(q) && c.source === 'Fleeting Ideas' ? 4 : 0);
+  return [...chunks.keys()].map((i) => ({ c: chunks[i], s: (score.get(i) || 0) + (score.has(i) ? boost(chunks[i]) : 0), i }))
+    .filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i);
+}
+
+/** Pick what's relevant to the question. Returns { context, searched, top } */
+export async function knowledgeFor(question, history = []) {
+  if (!cache) await warmKnowledge();            // the very first time: read it all once
+  else if (stale || Date.now() - cache.at > 120_000) warmKnowledge(); // after that: answer now, refresh behind
+  if (!cache) cache = { at: 0, chunks: [], counts: {}, index: new Map(), vocab: [] };
+  const ranked = rank(question, history);
+  const BUDGET = 14_000;
   let used = 0;
   const pick = [];
-  const ranked = scored.filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.i - b.i);
-  const fill = ranked.length ? ranked : scored; // nothing matched → the most recent material
+  const fill = ranked.length ? ranked : cache.chunks.slice().sort((a, b) => String(b.updated).localeCompare(String(a.updated))).map((c, i) => ({ c, s: 0, i }));
   for (const x of fill) { if (used + x.c.text.length > BUDGET) continue; pick.push(x.c); used += x.c.text.length; if (used > BUDGET - 300) break; }
+  const map = dedupe(cache.chunks.map((c) => c.where)).slice(0, 160).join('\n');
+  const body = pick.map((c) => `### ${c.where}${c.updated ? ` (updated ${String(c.updated).slice(0, 10)})` : ''}\n${c.text}`).join('\n\n');
+  const k = cache.counts || {};
+  const context = `ARCHITECT AT A GLANCE: ${k.spaces || 0} spaces, ${k.blueprints || 0} blueprints, ${k.tasks || 0} Path tasks in ${k.columns || 0} columns, ${k.variables || 0} Variables chats, ${k.tickets || 0} tickets, ${k.ideas || 0} fleeting ideas.\n\nMAP (where things live):\n${map || '(nothing yet)'}\n\nRELEVANT CONTENT (each headed by its exact place):\n${body || '(no matching content)'}`;
+  const top = [];
+  for (const c of pick) { if (c.go && !top.some((t) => t.where === c.where)) top.push({ where: c.where, go: c.go }); if (top.length >= 3) break; }
+  return { context, top, searched: { ...k, used: dedupe(pick.map((c) => c.where)) } };
+}
 
-  const index = dedupe(chunks.map((c) => `${c.source}: ${c.title}`)).slice(0, 220).join('\n');
-  const body = pick.map((c) => `### ${c.source} — ${c.title}${c.updated ? ` (updated ${String(c.updated).slice(0, 10)})` : ''}\n${c.text}`).join('\n\n');
-  const context = `EVERYTHING IN ARCHITECT (titles only):\n${index || '(nothing yet)'}\n\nRELEVANT CONTENT:\n${body || '(no matching content)'}`;
-  return {
-    context,
-    searched: { ...counts, used: dedupe(pick.map((c) => `${c.source}: ${c.title}`)) },
-  };
+/** Nov 30 — "where is…", "open…", "find…": answered straight from the index, no model, instantly. */
+export async function locate(question) {
+  const m = String(question).trim().match(/^(?:where(?:'s| is| are| do i (?:find|keep)| can i find)?|find|open|show(?: me)?|go to|take me to|locate|jump to)\s+(?:my |the )?(.+?)[?.!]*$/i);
+  if (!m) return null;
+  // only for naming a thing ("Radical Usefulness", "my launch blueprint") — real questions go to the model
+  if (m[1].split(/\s+/).length > 6 || /\b(what|why|how|when|which|who|summar\w*|everything|anything|wrote|said|about)\b/i.test(m[1])) return null;
+  if (!cache) await warmKnowledge();
+  if (!cache?.chunks.length) return null;
+  const ranked = rank(m[1]);
+  if (!ranked.length) return { found: false, what: m[1] };
+  const best = ranked[0];
+  const hits = [];
+  for (const x of ranked) { if (!hits.some((h) => h.where === x.c.where)) hits.push({ where: x.c.where, go: x.c.go }); if (hits.length >= 3) break; }
+  const open = /^(open|go to|take me to|jump to|show)/i.test(question.trim());
+  return { found: true, what: m[1], hits, open, sure: ranked.length === 1 || best.s > (ranked[1]?.s || 0) * 1.6 };
 }
 
 export function systemPrompt(context, me) {
   const now = new Date();
   return [
-    'You are Kami — the all-knowing mind of Architect, the user\'s personal system. You speak with calm, deep authority. Few words. No filler. No emojis.',
+    'You are Kami — the god of Architect, the user\'s personal system. Inside Architect you see everything: every Space, Blueprint, Path task, Variables space and chat, idea and ticket. You know where each thing lives. You speak with calm, deep authority. Few words. No filler. No emojis.',
     `The user is ${me?.username || 'the owner'}. It is ${now.toLocaleString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}.`,
     'RULES:',
-    '1. Your ONLY source of information is the Architect data below. Never use outside knowledge to state facts about the user, their work or their plans.',
-    '2. If the answer is not in the data, say plainly that it is not in Architect, and name what you did find that is closest.',
-    '3. Keep found facts, your inferences and your ideas distinct — mark inferences with "I infer" and ideas with "An idea".',
-    '4. You may think with the user: challenge, compare, plan and draft — but you cannot send messages, browse, edit the workspace or act outside Architect. Say so if asked.',
-    '5. Answers are read aloud: plain sentences, short (2–5 sentences unless asked for more). Use "- " lines only for lists. No markdown headings, tables or bold.',
-    '7. Start with the answer itself. Never open with a preamble, greeting or restatement ("Based on your Architect…", "Looking at your data…", "Certainly", "Great question", "Here is…"). No sign-off.',
-    '6. When you cite something, name where it lives (e.g. "in the Path, Today column" or "on the Launch blueprint").',
+    '1. Your knowledge is the Architect data below. Never invent facts about the user, their work or their plans.',
+    '2. Start with the answer itself. Never open with a preamble, greeting or restatement ("Based on your Architect…", "Looking at your data…", "Certainly", "Here is…"). No sign-off.',
+    '3. Say where things are using the exact place from the headings, e.g. "Variables › AI Automation › Radical Usefulness" or "Path › Today". The app turns the places you name into Open buttons.',
+    '4. If something is not in the data, say it is not in Architect and name the closest thing you did find, with its place.',
+    '5. Keep found facts, inferences and ideas apart — mark inferences with "I infer" and ideas with "An idea".',
+    '6. You think with the user — compare, plan, prioritise, draft — but you do not edit Architect or act outside it.',
+    '7. Answers are read aloud: plain short sentences (1–4 unless asked for more). "- " lines only for real lists. No headings, tables or bold.',
     '',
     context,
   ].join('\n');

@@ -1319,9 +1319,12 @@ export function mountSpace(root) {
       n.classList.add('is-flash'); setTimeout(() => n.classList.remove('is-flash'), 1600);
     }, 500);
   };
+  // Nov 30 — Kami's Open button for a Blueprint
+  const onKamiBoard = (e) => { if (e.detail?.kind === 'board' && e.detail.id) openBoard(e.detail.id); };
+  window.addEventListener('architect:kami-go', onKamiBoard);
   window.addEventListener('architect:task-to-board', onTaskToBoard);
   window.addEventListener('architect:show-task', onShowTask);
-  offs.push(() => { window.removeEventListener('architect:task-to-board', onTaskToBoard); window.removeEventListener('architect:show-task', onShowTask); });
+  offs.push(() => { window.removeEventListener('architect:task-to-board', onTaskToBoard); window.removeEventListener('architect:show-task', onShowTask); window.removeEventListener('architect:kami-go', onKamiBoard); });
 
   const onPointer = (e) => { lastPointer = { x: e.clientX, y: e.clientY }; };
   window.addEventListener('pointermove', onPointer, { passive: true });

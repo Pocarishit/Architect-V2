@@ -179,3 +179,8 @@
 @media (prefers-reduced-motion: reduce) { .km-panel { animation: none; } }
 /* light themes: a fainter glow, so dark glyphs stay crisp */
 [data-theme="light"] .km-glow { opacity: .22; }
+/* Nov 30: the places an answer names — tap to go there */
+.km-go { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 2px; }
+.km-gochip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; height: 26px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--fg-2); font: 500 11.5px/1 var(--f-sans, inherit); cursor: pointer; }
+.km-gochip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.km-gochip:hover { color: var(--fg); border-color: var(--fg-3); background: var(--s2); }

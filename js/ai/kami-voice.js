@@ -199,34 +199,43 @@ function enginesFor() {
 let studioSeen = false; // VoiceStudio answered at least once on this device
 
 /** Speak a reply. Resolves when done (or interrupted). Emits {type:'engine', engine:'gemini'|'studio'|'browser', reason?}. */
-export async function speak(text) {
+/**
+ * speak(text, { rest }) — say `text`; `rest` (optional) is a promise for what comes after it, so Kami can start
+ * talking on the first sentence while the rest of the answer is still being written (Nov 30).
+ */
+export async function speak(text, { rest = null } = {}) {
   stopSpeaking();
   const id = ++queueId;
   const parts = sentences(text);
-  if (!parts.length) return;
+  if (!parts.length && !rest) return;
   unlockAudio();
   speaking = true;
   emit({ type: 'start' });
   let reason = '';
   const engines = enginesFor();
   if (getSettings().voiceSource === 'studio' && Date.now() < downUntil) reason = 'VoiceStudio isn’t reachable';
+  // what to say, as pieces that may still be on their way
+  const restP = rest ? Promise.resolve(rest).catch(() => '') : Promise.resolve('');
 
   for (const engine of engines) {
     if (engine === 'browser') break;
     if (engine === 'studio' && Date.now() < downUntil) continue;
     // Gemini: few, larger pieces (each piece is one request against your quota); VoiceStudio: sentence by sentence
-    const pieces = engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : parts;
+    const pieces = rest
+      ? (engine === 'gemini' ? [parts.join(' '), restP] : [...parts, restP])
+      : (engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : parts);
     const clip = engine === 'gemini' ? geminiClip : studioClip;
     const ctl = new AbortController();
     const watch = setInterval(() => { if (id !== queueId) ctl.abort(); }, 120);
+    const fetchPiece = (pc) => Promise.resolve(pc).then((t) => (String(t || '').trim() ? clip(String(t).trim(), ctl.signal) : null));
     let played = 0;
     try {
-      let next = clip(pieces[0], ctl.signal);
+      let next = fetchPiece(pieces[0]);
       for (let i = 0; i < pieces.length; i++) {
         const url = await next;
-        if (i + 1 < pieces.length) { next = clip(pieces[i + 1], ctl.signal); next.catch(() => {}); }
+        if (i + 1 < pieces.length) { next = fetchPiece(pieces[i + 1]); next.catch(() => {}); }
         if (i === 0) emit({ type: 'engine', engine });
-        await playUrl(url, id);
+        if (url) await playUrl(url, id);
         played = i + 1;
         if (id !== queueId) break;
       }
@@ -239,13 +248,34 @@ export async function speak(text) {
       if (id !== queueId) return;
       if (engine === 'studio') downUntil = Date.now() + 30_000;
       reason = e?.message || `${engine} voice failed`;
-      if (played) { parts.splice(0, parts.length, ...pieces.slice(played).join(' ').match(/[^.!?…]+[.!?…]*/g) || []); }
+      const left = (await Promise.all(pieces.slice(played))).join(' ');
+      parts.splice(0, parts.length, ...(left.match(/[^.!?…]+[.!?…]*/g) || []));
+      if (rest) { rest = null; } // what's left is all in `parts` now
     }
   }
   emit({ type: 'engine', engine: 'browser', reason: reason || 'Browser voice' });
-  if ('speechSynthesis' in window && parts.length) await speakBrowser(parts, id);
+  if ('speechSynthesis' in window) {
+    if (parts.length) await speakBrowser(parts, id);
+    if (rest && id === queueId) { const more = sentences(await restP); if (more.length) await speakBrowser(more, id); }
+  }
   if (id === queueId) { speaking = false; emit({ type: 'end' }); }
 }
+
+/** Nov 30 — speak an answer while it streams: the first full sentence starts at once, the rest follows. */
+export function speakLive() {
+  let first = null, give = null;
+  const rest = new Promise((r) => { give = r; });
+  return {
+    update(t) {
+      if (first != null) return;
+      const m = String(t || '').match(/^[\s\S]*?[.!?…](?=\s|$)/);
+      if (m && m[0].trim().length >= 12) { first = m[0]; speak(first, { rest }); }
+    },
+    done(full) { if (first == null) { first = ''; give(''); return speak(full); } give(String(full || '').slice(first.length)); return null; },
+    cancel() { give?.(''); },
+  };
+}
+
 
 /** Quick check: is VoiceStudio answering? */
 export async function studioReachable() {

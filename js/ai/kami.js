@@ -8,9 +8,9 @@ import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
-  complete, knowledgeFor, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
+  complete, knowledgeFor, locate, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
-import { speak, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable } from './kami-voice.js';
+import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable } from './kami-voice.js';
 
 // css/kami.css, loaded once next to the app's own styles
 (() => {
@@ -136,11 +136,23 @@ export function mountKami({ me } = {}) {
       el('ul', {}, (s.used || []).map((u) => el('li', { text: u }))));
     return d;
   }
+  // Nov 30 — Kami knows where everything lives: the places in an answer are buttons that take you there
+  function goTo(target) {
+    if (!target) return;
+    window.dispatchEvent(new CustomEvent('architect:kami-go', { detail: target }));
+    if (matchMedia('(max-width: 720px), (hover: none) and (pointer: coarse)').matches) toggle(false);
+  }
+  function goChips(list) {
+    if (!list?.length) return null;
+    return el('div', { class: 'km-go' }, list.slice(0, 3).map((t) => el('button', {
+      type: 'button', class: 'km-gochip', title: `Open ${t.where}`, onclick: () => goTo(t.go),
+    }, ic('external', 12), el('span', { text: t.where.split(' › ').slice(-2).join(' › ') }))));
+  }
   function row(m) {
     if (m.role === 'user') return el('div', { class: 'km-msg is-me' }, el('div', { class: 'km-bubble', text: m.content }));
     if (m.role === 'error') return el('div', { class: 'km-msg is-err' }, el('div', { class: 'km-err', text: m.content }),
       m.retry ? el('button', { type: 'button', class: 'km-link', text: 'Retry', onclick: () => send(m.retry, { retry: true }) }) : null);
-    return el('div', { class: 'km-msg is-kami' }, richText(m.content), searchedLine(m.searched));
+    return el('div', { class: 'km-msg is-kami' }, richText(m.content), goChips(m.go), searchedLine(m.searched));
   }
   function paint() {
     list.replaceChildren(...(log.length ? log.map(row) : [el('div', { class: 'km-empty' },
@@ -164,7 +176,20 @@ export function mountKami({ me } = {}) {
     let live = null, liveText = '', raf = 0;
     try {
       const history = log.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-12, -1).map((m) => ({ role: m.role, content: m.content }));
-      const { context, searched } = await knowledgeFor(text, history);
+      // "where is…" / "open…" / "find…": answered from the index at once — no model, no waiting
+      const loc = await locate(text).catch(() => null);
+      if (loc?.found) {
+        const best = loc.hits[0];
+        let reply;
+        if (loc.open && loc.sure) { reply = `Opening ${best.where}.`; goTo(best.go); }
+        else reply = loc.hits.length > 1 && !loc.sure ? `${best.where}. Also: ${loc.hits.slice(1).map((x) => x.where).join('; ')}.` : `${best.where}.`;
+        add({ role: 'assistant', content: reply, go: loc.hits.filter((x) => x.go) });
+        setState('idle');
+        if (getSettings().speak || spoken) speak(reply.replace(/ › /g, ', '));
+        return;
+      }
+      const { context, searched, top } = await knowledgeFor(text, history);
+      const voice = getSettings().speak || spoken ? speakLive() : null;
       // Nov 30: the answer streams in as it's written
       const paintLive = () => {
         raf = 0;
@@ -177,14 +202,18 @@ export function mountKami({ me } = {}) {
         if (state === 'thinking') setState('idle', '');
       };
       const { text: answer } = await complete(systemPrompt(context, me), [...history, { role: 'user', content: text }], {
-        onText: (t) => { liveText = t; if (!raf) raf = requestAnimationFrame(paintLive); },
+        onText: (t) => { liveText = t; voice?.update(t.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
       });
       cancelAnimationFrame(raf); live?.remove();
-      add({ role: 'assistant', content: answer, searched });
+      // Open buttons: the places the answer names first, then the best matches
+      const named = (top || []).filter((t) => answer.includes(t.where) || answer.includes(t.where.split(' › ').pop()));
+      const go = named.length ? named.slice(0, 3) : (top || []).slice(0, 2);
+      add({ role: 'assistant', content: answer, searched, go });
       setState('idle');
-      if (getSettings().speak || spoken) speak(answer);
+      voice?.done(answer.replace(/ › /g, ', '));
     } catch (e) {
       cancelAnimationFrame(raf); live?.remove();
+      try { stopSpeaking(); } catch {}
       add({ role: 'error', content: e?.message || 'Something went wrong.', retry: text });
       setState('idle');
       if (e?.kind === 'nokey') showSettings(true);
@@ -360,6 +389,8 @@ export function mountKami({ me } = {}) {
   window.addEventListener('keydown', onKey);
 
   syncSettingsIn().then((r) => { paintSpeak(); if (r === 'pulled' && settingsOpen) buildSettings(); });
+  // read Architect quietly once the app has settled, so even the first question is answered fast
+  (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => warmKnowledge(), { timeout: 6000 });
   paint();
 
   return {

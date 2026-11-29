@@ -30,3 +30,10 @@ Copy `api/`, `css/`, `js/`, `index.html` and `sw.js` over the repo (same paths),
 - No spoken intro: the voice gets only Kami's words (the style instruction that was sometimes read aloud is gone).
 - Faster: plays at 1.15× by default with the voice's pitch kept (it used to be slowed to 0.9×). Settings → Voice → Speed (0.8–1.6).
 - Answers start with the answer — no "Based on your Architect…" openers.
+
+## Nov 30d — Kami, the god of Architect
+- Sees everything inside Architect: Spaces, Blueprints (+ their folders), Path, every Variables chat (yours and shared with you), Fleeting Ideas, Parasites tickets, Side Chat, update runs. Organs are now included (switch off in Kami → Settings → Privacy).
+- Knows where everything lives: answers name the exact place ("Variables › AI Automation › Radical Usefulness") and show Open buttons that take you there.
+- Instant shortcuts: "where is …", "find …", "open …", "take me to …" are answered straight from Kami's index — no AI call, no wait. "Open …" goes there directly.
+- Faster: an index of every word finds the right pieces instantly; Architect is read in the background when the app loads and refreshed quietly after edits (never waited on twice); smaller requests to the model; Kami starts speaking on the first sentence while the rest is still being written.
+- Kami reads and reasons — he doesn't edit Architect yet.

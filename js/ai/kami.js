@@ -11,7 +11,7 @@ import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
-import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine } from './kami-voice.js';
+import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine, microphones, micTest } from './kami-voice.js';
 import * as kv from './kami-voice.js';
 
 // css/kami.css, loaded once next to the app's own styles
@@ -51,7 +51,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30k';
+export const KAMI_BUILD = '2026-11-30l';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -454,6 +454,29 @@ export function mountKami({ me } = {}) {
           return el('div', { class: 'km-sttrow' }, el('div', { class: 'km-sttkey' }, inp, eye, test), res);
         })(),
         el('div', { class: 'km-result', 'data-ok': hearingEngine() === 'groq' ? '1' : '0', text: hearingEngine() === 'groq' ? 'Hearing with Groq Whisper.' : 'Hearing with the browser’s built-in recogniser (weak). Paste your Groq key above for clear hearing.' }),
+        (() => {
+          // Nov 30: pick the microphone (a new mic isn't always the one the browser uses) and test it
+          const sel = el('select', { class: 'km-in km-select', 'aria-label': 'Microphone' }, el('option', { value: '', text: 'Default microphone' }));
+          const fill = async () => {
+            const mics = await microphones();
+            const cur = getSettings().micId || '';
+            sel.replaceChildren(el('option', { value: '', text: 'Default microphone' }), ...mics.filter((m) => m.id && m.id !== 'default').map((m) => el('option', { value: m.id, text: m.label, selected: m.id === cur })));
+          };
+          fill();
+          sel.addEventListener('change', () => save({ micId: sel.value }));
+          const meter = el('div', { class: 'km-meter' }, el('i'));
+          const res = el('div', { class: 'km-result', 'aria-live': 'polite' });
+          const test = el('button', { type: 'button', class: 'km-btn', text: 'Test microphone', onclick: async () => {
+            test.disabled = true; res.dataset.ok = ''; res.textContent = 'Say “test, mic, one two three”…';
+            const r = await micTest({ onLevel: (v) => { meter.firstChild.style.width = `${Math.round(v * 100)}%`; }, seconds: 4 });
+            meter.firstChild.style.width = '0%';
+            await fill(); // labels appear once the mic has been allowed
+            res.dataset.ok = r.text ? '1' : '0';
+            res.textContent = r.error ? r.error : r.text ? `Heard: “${r.text}”${r.peak < 0.15 ? ' — your mic is quiet; move closer or raise its input level' : ''}` : `Heard nothing${r.peak < 0.05 ? ' — no sound reached me from this microphone. Pick another above.' : '.'}`;
+            test.disabled = false;
+          } });
+          return el('div', { class: 'km-field' }, el('span', { class: 'km-lab', text: 'Microphone' }), sel, el('div', { class: 'km-mictest' }, test, meter), res);
+        })(),
         select('Model (final pass)', s.sttModel || 'whisper-large-v3', [['whisper-large-v3', 'Whisper Large v3 — most accurate'], ['whisper-large-v3-turbo', 'Whisper Large v3 Turbo — fastest']], (v) => save({ sttModel: v })),
         select('Language', s.sttLang ?? 'en', [['en', 'English'], ['', 'Detect automatically'], ['tl', 'Filipino'], ['ja', 'Japanese'], ['es', 'Spanish']], (v) => save({ sttLang: v }))),
       el('section', { class: 'km-sec' },

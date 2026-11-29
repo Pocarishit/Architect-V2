@@ -34,6 +34,7 @@ export const DEFAULTS = {
   sttModel: 'whisper-large-v3',
   sttLang: 'en',
   groqVoice: 'troy',
+  micId: '', // Nov 30: which microphone Kami listens with ('' = the browser's default)
   voicePrompt: '',
   speak: true,
   organs: true, // Nov 30: full access inside Architect (switch off in Kami's settings → Privacy)

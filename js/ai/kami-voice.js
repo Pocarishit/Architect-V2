@@ -449,7 +449,7 @@ let rec = null;
    re-hears everything so far and corrects them in place (names, half-heard words). Whisper is primed with the
    names in your Architect (chats, spaces, blueprints) and with Kami's last answer, so it expects your words.
    It stops by itself after a short pause; the final text is one clean Whisper pass, without the ums and uhs. */
-export const canListen = () => !!Rec || (!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
+export const canListen = () => !!Rec || !!navigator.mediaDevices?.getUserMedia;
 const FILLERS = /(^|[\s,])(?:um+|uh+|erm+|ah+|hmm+|uh-huh)(?=[\s,.!?]|$)[,]?/gi;
 const tidy = (t) => String(t || '').replace(FILLERS, '$1').replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();
 // Nov 30 (hearing fix): no word lists in Whisper's prompt — a list of names makes it hear names ("Tess, Mike" for
@@ -512,90 +512,176 @@ function fixNames(text, names = []) {
   return words.join('');
 }
 
-function listenGroq({ onPartial, onFinal, onEnd, onError, names = [] }) {
-  let stopped = false, recorder = null, stream = null, browserRec = null, vadT = 0, refineT = 0, ac = null;
-  const chunks = [];
-  let live = '', refined = '', refinedAt = 0, heard = false, lastVoice = performance.now(), startedAt = performance.now();
-  let inflight = false;
-  const show = () => onPartial?.(tidy(refined && refined.length >= live.length * 0.6 ? `${refined}${live.length > refined.length + 12 ? ` ${live.slice(refined.length).trim()}` : ''}` : live || refined));
+/* ── Nov 30 (hearing, rebuilt) ───────────────────────────────────────────────────────────────────────────────
+   What was wrong, found by following a word from the mic to Whisper:
+   1. The start of what you said was lost: the mic takes a moment to open after the tap, and recording only began
+      once it had — "test" arrived as "est"/"tess". Now the mic stays warm for a while after you've used it, a short
+      stretch from just before the tap is kept, and Kami only shows he's listening once sound is really flowing.
+   2. Chrome's noise suppression and auto-gain clip soft consonants (the "t" in test, the "k" in mic). They're off;
+      Kami levels the volume himself instead (echo cancellation stays on, so he doesn't hear his own voice).
+   3. Compressed audio (Opus) at the start of a recording smears the first syllable, and very short clips make Whisper
+      guess. Kami now sends clean 16 kHz WAV — the format Whisper works in — trimmed, levelled and padded with a
+      little silence, which is what Whisper hears best.
+   4. The browser's own recogniser was running alongside, showing its weaker guesses; it's gone — Whisper's live
+      text shows instead.
+   5. A new microphone isn't always the one Chrome uses. Settings → Speech to text → Microphone picks it, with a
+      level meter and a mic test. */
+const WORKLET = `class Tap extends AudioWorkletProcessor { process(i) { const c = i[0] && i[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor('kami-tap', Tap);`;
+let warm = null; // { stream, ac, node, deviceId, ring: Float32Array[], sinks:Set, idleT }
+async function openMic() {
+  const deviceId = getSettings().micId || '';
+  if (warm && warm.deviceId === deviceId && warm.stream.getAudioTracks().some((t) => t.readyState === 'live')) { clearTimeout(warm.idleT); return warm; }
+  closeMic();
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+    channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false,
+  } });
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  if (ac.state === 'suspended') await ac.resume().catch(() => {});
+  const src = ac.createMediaStreamSource(stream);
+  const m = { stream, ac, deviceId, ring: [], ringLen: 0, sinks: new Set(), idleT: 0, rate: ac.sampleRate };
+  const feed = (f) => {
+    m.ring.push(f); m.ringLen += f.length;
+    while (m.ringLen - m.ring[0].length > m.rate * 0.6) m.ringLen -= m.ring.shift().length; // keep ~0.6 s from before the tap
+    for (const fn of m.sinks) fn(f);
+  };
+  try {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
+    await ac.audioWorklet.addModule(url);
+    const node = new AudioWorkletNode(ac, 'kami-tap');
+    node.port.onmessage = (e) => feed(e.data);
+    src.connect(node); m.node = node;
+  } catch {
+    const node = ac.createScriptProcessor(2048, 1, 1);
+    node.onaudioprocess = (e) => feed(e.inputBuffer.getChannelData(0).slice(0));
+    src.connect(node); node.connect(ac.destination); m.node = node;
+  }
+  warm = m;
+  return m;
+}
+function closeMic() {
+  if (!warm) return;
+  clearTimeout(warm.idleT);
+  try { warm.node?.disconnect(); } catch {}
+  warm.stream.getTracks().forEach((t) => t.stop());
+  try { warm.ac.close(); } catch {}
+  warm = null;
+}
+const releaseLater = () => { if (warm) { clearTimeout(warm.idleT); warm.idleT = setTimeout(closeMic, 45_000); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden) closeMic(); });
+
+const join = (parts) => { let n = 0; for (const p of parts) n += p.length; const o = new Float32Array(n); let i = 0; for (const p of parts) { o.set(p, i); i += p.length; } return o; };
+/** 48 kHz float → clean 16 kHz WAV: trimmed, levelled, padded. */
+async function toWav16(f32, rate, { trim = true } = {}) {
+  let x = f32;
+  if (rate !== 16000 && typeof OfflineAudioContext !== 'undefined' && x.length) {
+    const len = Math.max(1, Math.ceil((x.length * 16000) / rate));
+    const off = new OfflineAudioContext(1, len, 16000);
+    const b = off.createBuffer(1, x.length, rate); b.copyToChannel(x, 0);
+    const n = off.createBufferSource(); n.buffer = b;
+    const hp = off.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70; // rumble and desk thumps out
+    n.connect(hp).connect(off.destination); n.start();
+    x = (await off.startRendering()).getChannelData(0);
+  }
+  const sr = rate !== 16000 ? 16000 : rate;
+  if (trim) { // cut long silence at both ends, keep 0.25 s around the speech
+    const win = 320, thr = 0.012;
+    let a = 0, b = x.length;
+    for (let i = 0; i + win < x.length; i += win) { let e = 0; for (let j = i; j < i + win; j++) e += x[j] * x[j]; if (Math.sqrt(e / win) > thr) { a = i; break; } }
+    for (let i = x.length - win; i > 0; i -= win) { let e = 0; for (let j = i; j < i + win; j++) e += x[j] * x[j]; if (Math.sqrt(e / win) > thr) { b = i + win; break; } }
+    a = Math.max(0, a - sr * 0.25); b = Math.min(x.length, b + sr * 0.25);
+    if (b > a) x = x.subarray(a, b);
+  }
+  let peak = 0; for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+  const gain = peak > 0.001 ? Math.min(12, 0.89 / peak) : 1; // level quiet mics up to −1 dB
+  const pad = Math.round(sr * 0.35);
+  const out = new Float32Array(x.length + pad * 2);
+  for (let i = 0; i < x.length; i++) out[pad + i] = x[i] * gain;
+  return wavOf(out, sr);
+}
+
+function listenGroq({ onPartial, onFinal, onEnd, onError, onReady, names = [] }) {
+  let stopped = false, mic = null, vadT = 0, refineT = 0, inflight = false;
+  const parts = [];
+  let refined = '', refinedAt = 0, heard = false, flowing = false, lastVoice = 0, startedAt = performance.now();
+  let floor = 0.004, speechMs = 0, lastLevelAt = performance.now();
+  const sink = (f) => {
+    parts.push(f);
+    if (!flowing) { flowing = true; onReady?.(); }
+    let e = 0; for (let i = 0; i < f.length; i++) e += f[i] * f[i];
+    const rms = Math.sqrt(e / f.length);
+    const now = performance.now();
+    if (!heard) floor = Math.min(0.05, floor * 0.95 + rms * 0.05); else floor = Math.min(floor, rms * 1.2 + 0.0005) * 0.999 + floor * 0.001;
+    micLevel = Math.min(1, rms * 8);
+    if (rms > Math.max(0.006, floor * 2.5)) { speechMs += now - lastLevelAt; if (speechMs > 90) { heard = true; lastVoice = now; } }
+    else speechMs = Math.max(0, speechMs - (now - lastLevelAt));
+    lastLevelAt = now;
+  };
+  const audio = () => join(parts);
   const finish = async () => {
     if (stopped) return; stopped = true;
     clearInterval(vadT); clearInterval(refineT);
-    try { browserRec?.abort(); } catch {}
-    const done = new Promise((r) => { if (recorder && recorder.state !== 'inactive') { recorder.onstop = r; recorder.stop(); } else r(); });
-    await done;
-    stream?.getTracks().forEach((t) => t.stop());
-    try { ac?.close(); } catch {}
-    const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
+    mic?.sinks.delete(sink); releaseLater();
+    micLevel = 0;
     let text = '';
-    // any real audio gets the full Whisper pass (a quiet mic used to fall back to the browser's guess)
-    if (blob.size > 3000) {
-      try { text = fixNames(await whisper(blob, { final: true }), names); }
-      catch (e) { text = tidy(refined || live); if (!text) onError?.(e.message); }
-    } else text = tidy(live);
-    if (text && !/^(thanks? for watching|you\.?|\.+)$/i.test(text)) onFinal?.(text);
+    const x = audio();
+    if (heard && x.length > (mic?.rate || 48000) * 0.25) {
+      try { text = fixNames(await whisper(await toWav16(x, mic.rate), { final: true }), names); }
+      catch (e) { text = tidy(refined); if (!text) onError?.(e.message); }
+    }
+    // Whisper's well-known guesses on silence
+    if (text && !/^(thanks? (you )?for watching[.!]?|thank you\.?|you\.?|bye\.?|\.+|subtitles? by.*)$/i.test(text.trim())) onFinal?.(text);
+    else if (!heard) onError?.('I heard nothing — check the microphone in my settings (Speech to text → Microphone).');
     onEnd?.();
   };
   (async () => {
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
-    } catch { onError?.('Microphone access is blocked for this site.'); onEnd?.(); stopped = true; return; }
-    if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
-    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
-    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 96000 } : undefined); // clear audio in, clear words out
-    recorder.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
-    recorder.start(250);
-    // voice activity: stop ~0.9 s after you stop talking (or after 60 s)
-    ac = new (window.AudioContext || window.webkitAudioContext)();
-    const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser();
-    an.fftSize = 1024; src.connect(an);
-    const data = new Uint8Array(an.fftSize);
-    let floor = 0.01;
+    try { mic = await openMic(); }
+    catch (e) { onError?.(e?.name === 'NotAllowedError' ? 'Microphone access is blocked for this site.' : e?.name === 'OverconstrainedError' || e?.name === 'NotFoundError' ? 'That microphone isn’t connected — pick another in my settings.' : `The microphone didn’t open: ${e?.message || e}`); onEnd?.(); stopped = true; return; }
+    if (stopped) { releaseLater(); return; }
+    for (const f of mic.ring) parts.push(f); // the moment just before the tap
+    mic.sinks.add(sink);
     vadT = setInterval(() => {
-      an.getByteTimeDomainData(data);
-      let sum = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
-      const rms = Math.sqrt(sum / data.length);
-      if (!heard) floor = floor * 0.9 + rms * 0.1;
-      const loud = rms > Math.max(0.008, floor * 2.2); // quiet mics count too
-      micLevel = Math.min(1, rms * 6);
       const now = performance.now();
-      if (loud) { lastVoice = now; heard = true; }
-      // Nov 30: send at the right moment — a short pause ends a finished thought; after "and", "so", "the"…
-      // or a trailing comma it waits a little longer, because you're still going
-      const said = (live || refined.replace(/[.!?]+$/, '')).trim(); // Whisper adds full stops of its own — don't trust them as "done"
+      const said = refined.replace(/[.!?]+$/, '').trim();
       const midThought = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
-      const pause = !said ? 1500 : midThought ? 2100 : 1250;
-      if ((heard && now - lastVoice > pause && now - startedAt > 700) || now - startedAt > 60_000 || (!heard && now - startedAt > 8000)) finish();
-    }, 60);
-    // instant words from the browser, while Whisper catches up
-    // (not on phones: two recognisers on one microphone there doubles words and fights over the mic)
-    if (Rec && !matchMedia('(hover: none) and (pointer: coarse)').matches) {
-      try {
-        browserRec = new Rec();
-        browserRec.lang = navigator.language || 'en-US'; browserRec.interimResults = true; browserRec.continuous = true;
-        let fin = '';
-        browserRec.onresult = (e) => { live = [...e.results].map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim(); show(); };
-        browserRec.onerror = () => {};
-        browserRec.start();
-      } catch { browserRec = null; }
-    }
-    // Whisper re-hears what you've said so far and corrects it in place
+      const pause = !said ? 1400 : midThought ? 2100 : 1200;
+      if ((heard && now - lastVoice > pause && now - startedAt > 800) || now - startedAt > 60_000 || (!heard && now - startedAt > 7000)) finish();
+    }, 80);
+    // Whisper re-hears what you've said so far about once a second and shows it as you talk
     refineT = setInterval(async () => {
-      if (stopped || inflight || !heard || chunks.length < 4) return;
+      if (stopped || inflight || !heard) return;
       const sec = (performance.now() - startedAt) / 1000;
-      if (sec - refinedAt < (browserRec ? 1.8 : 1.2)) return;
+      if (sec - refinedAt < 1.0) return;
       inflight = true; refinedAt = sec;
-      try { const t = await whisper(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })); if (!stopped && t) { refined = fixNames(t, names); show(); } }
+      try { const t = await whisper(await toWav16(audio(), mic.rate, { trim: false })); if (!stopped && t) { refined = fixNames(t, names); onPartial?.(tidy(refined)); } }
       catch {} finally { inflight = false; }
-    }, 400);
+    }, 250);
   })();
   return () => finish();
+}
+
+/** Settings: the microphones on this device, and a quick test (level + what Whisper heard). */
+export async function microphones() {
+  try { const all = await navigator.mediaDevices.enumerateDevices(); return all.filter((d) => d.kind === 'audioinput').map((d) => ({ id: d.deviceId, label: d.label || 'Microphone' })); }
+  catch { return []; }
+}
+export function micTest({ onLevel, seconds = 3 } = {}) {
+  return new Promise((resolve) => {
+    let peak = 0, t0 = performance.now();
+    const stop = listenGroq({
+      onPartial: () => {}, onReady: () => {},
+      onFinal: (t) => resolve({ text: t, peak }),
+      onError: (m) => resolve({ error: m, peak }),
+      onEnd: () => setTimeout(() => resolve({ text: '', peak }), 50),
+    });
+    const iv = setInterval(() => { peak = Math.max(peak, micLevel); onLevel?.(micLevel); if (performance.now() - t0 > seconds * 1000) { clearInterval(iv); stop(); } }, 60);
+  });
 }
 let micLevel = 0;
 export const listenLevel = () => micLevel;
 
 export function listen(opts) {
-  if (groqKey() && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') return listenGroq(opts);
+  if (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext)) return listenGroq(opts);
   const { onPartial, onFinal, onEnd, onError } = opts;
   if (!Rec) { onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); return () => {}; }
   try { rec?.abort(); } catch {}
@@ -619,4 +705,4 @@ export function listen(opts) {
 }
 
 /** Nov 30: how Kami hears right now — 'groq' (Whisper) or 'browser' (the weaker built-in recogniser). */
-export const hearingEngine = () => (groqKey() && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' ? 'groq' : Rec ? 'browser' : 'none');
+export const hearingEngine = () => (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext) ? 'groq' : Rec ? 'browser' : 'none');

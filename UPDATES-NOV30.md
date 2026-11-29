@@ -84,3 +84,12 @@ Ask in plain words ("plan my launch", "tick off the voiceover", "add a checklist
 ## Nov 30k — no silent voice swaps
 - Kami never switches to the browser's own voice silently any more: the first time it happens he says so in the chat, with the exact reason (e.g. Gemini voice out of quota, Groq terms not accepted, no Groq key) and what to do. The browser's voice can't be deepened or changed — that's why it sounded the same no matter what.
 - Settings shows "Kami build 2026-11-30k" at the bottom, so you can see you're on the newest version.
+
+## Nov 30l — Kami's hearing, rebuilt from the mic up
+What was wrong (followed a word from the mic to Whisper):
+1. The start of your words was cut off — recording only began once the mic had opened, after the tap. Now the mic stays warm for 45 s after use and the moment just before the tap is kept.
+2. Chrome's noise suppression and auto-gain clipped soft consonants (the "t" in test, the "k" in mic). Off now; Kami levels the volume himself. Echo cancellation stays on.
+3. Compressed Opus audio smeared the first syllable and very short clips made Whisper guess. Kami now sends clean 16 kHz WAV (Whisper's own format), trimmed, levelled to −1 dB and padded with silence.
+4. The browser's weaker recogniser ran alongside and showed its guesses — removed; Whisper's live text shows instead (about once a second).
+5. A new mic isn't always the one Chrome uses → Settings → Speech to text → Microphone: pick it, watch the level meter, press "Test microphone" and see exactly what Kami heard.
+Also: "I heard nothing" now tells you to check the microphone instead of failing silently.

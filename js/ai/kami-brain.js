@@ -34,6 +34,7 @@ export const DEFAULTS = {
   sttModel: 'whisper-large-v3',
   sttLang: 'en',
   groqVoice: 'troy',
+  hearing: 'chrome', // Nov 30: 'chrome' (Google's recogniser, like Tomo) or 'groq' (Whisper)
   micId: '', // Nov 30: which microphone Kami listens with ('' = the browser's default)
   voicePrompt: '',
   speak: true,

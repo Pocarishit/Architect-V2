@@ -98,3 +98,9 @@ Also: "I heard nothing" now tells you to check the microphone instead of failing
 - Settings → Voice now lists every voice Kami can use (Gemini: Algenib, Gacrux, Charon, Orus, Alnilam, Rasalgethi · Groq: Daniel, Austin, Troy). ▶ plays it with Kami's effect, "raw" plays it without, "Use" makes it his voice.
 - If a voice service refuses (no key, out of quota, Groq terms not accepted) the row says so right there.
 - Default Gemini voice is now Algenib (gravelly) instead of Charon.
+
+## Nov 30n — Kami hears like Tomo
+- Checked Tomo's code: it uses Chrome's own speech recogniser (Google's speech service) in English (US), one phrase at a time. Kami now does exactly the same by default.
+- Why Kami was worse: he sent your voice to Whisper (good for long recordings, weaker on short commands like "test, mic"), and his browser fallback used your device's language instead of English (US).
+- Settings → Hearing → "Kami hears with": Chrome speech (recommended) or Groq Whisper (for long talks or browsers without Chrome's recogniser).
+- Chrome speech uses your system's default microphone — set your new mic as the default input in Windows sound settings.

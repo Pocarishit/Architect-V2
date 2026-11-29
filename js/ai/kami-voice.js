@@ -670,7 +670,7 @@ export async function microphones() {
 export function micTest({ onLevel, seconds = 3 } = {}) {
   return new Promise((resolve) => {
     let peak = 0, t0 = performance.now();
-    const stop = listenGroq({
+    const stop = listen({ // the same ears Kami uses (Chrome speech or Whisper)
       onPartial: () => {}, onReady: () => {},
       onFinal: (t) => resolve({ text: t, peak }),
       onError: (m) => resolve({ error: m, peak }),
@@ -682,32 +682,45 @@ export function micTest({ onLevel, seconds = 3 } = {}) {
 let micLevel = 0;
 export const listenLevel = () => micLevel;
 
+/* Nov 30 — which ears: your Tomo app hears well because it uses Chrome's own recogniser (Google's speech service,
+   the same one behind Google voice typing) with English (US), one phrase at a time. Kami now does exactly that by
+   default. Before, he sent your voice to Whisper — strong on long recordings, weaker on short commands like
+   "test, mic" — and his browser fallback used your device's language setting instead of English (US).
+   Whisper (Groq) stays available for browsers without Chrome's recogniser (Firefox, some Safari), or by choice. */
+const LANG_TAG = { en: 'en-US', tl: 'fil-PH', ja: 'ja-JP', es: 'es-ES', '': 'en-US' };
+export const hearingEngine = () => {
+  const pick = getSettings().hearing || 'chrome';
+  if (pick === 'chrome' && Rec) return 'chrome';
+  if (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext)) return 'groq';
+  return Rec ? 'chrome' : 'none';
+};
 export function listen(opts) {
-  if (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext)) return listenGroq(opts);
+  if (hearingEngine() === 'groq') return listenGroq(opts);
   const { onPartial, onFinal, onEnd, onError } = opts;
   if (!Rec) { onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); return () => {}; }
   try { rec?.abort(); } catch {}
   rec = new Rec();
-  rec.lang = navigator.language || 'en-US';
+  rec.lang = LANG_TAG[getSettings().sttLang ?? 'en'] || 'en-US';
   rec.interimResults = true;
-  rec.continuous = false;
+  rec.continuous = false; // one phrase; Google decides when you've finished — the natural moment to send
   rec.maxAlternatives = 1;
-  let finalText = '';
-  // Nov 30: rebuilt from every result each time — adding up "final" pieces repeats words on Android
+  let finalText = '', lastPartial = '';
+  // rebuilt from every result each time — adding up "final" pieces repeats words on Android
   rec.onresult = (e) => {
     const all = [...e.results];
     finalText = all.filter((r) => r.isFinal).map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
-    onPartial?.(all.map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim());
+    lastPartial = all.map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
+    onPartial?.(lastPartial);
   };
-  rec.onerror = (e) => { if (e.error !== 'aborted' && e.error !== 'no-speech') onError?.(e.error === 'not-allowed' ? 'Microphone access is blocked for this site.' : `Voice input: ${e.error}`); };
+  rec.onerror = (e) => {
+    if (e.error === 'aborted' || e.error === 'no-speech') return;
+    onError?.(e.error === 'not-allowed' ? 'Microphone access is blocked for this site — allow it in the address bar.' : e.error === 'network' ? 'Chrome’s speech service couldn’t be reached. Check your connection — or switch my ears to Groq Whisper in settings.' : e.error === 'audio-capture' ? 'No microphone found. Check that it’s plugged in and chosen in your system sound settings.' : `Voice input: ${e.error}`);
+  };
   let ended = false;
-  rec.onend = () => { if (ended) return; ended = true; const t = finalText.trim(); if (t) onFinal?.(t); onEnd?.(); rec = null; };
-  try { rec.start(); } catch (e) { onError?.('Voice input couldn’t start.'); }
+  rec.onend = () => { if (ended) return; ended = true; const t = (finalText || lastPartial).trim(); if (t) onFinal?.(tidy(t)); onEnd?.(); rec = null; };
+  try { rec.start(); } catch { onError?.('Voice input couldn’t start.'); }
   return () => { try { rec?.stop(); } catch {} };
 }
-
-/** Nov 30: how Kami hears right now — 'groq' (Whisper) or 'browser' (the weaker built-in recogniser). */
-export const hearingEngine = () => (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext) ? 'groq' : Rec ? 'browser' : 'none');
 
 /* ── Nov 30: the voice lab (Settings → Voice) ──────────────────────────────────────────────────────────────────
    Every voice Kami can use, playable on the spot — with or without his effect — so you can hear for yourself which

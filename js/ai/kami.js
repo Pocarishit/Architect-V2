@@ -51,7 +51,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30m';
+export const KAMI_BUILD = '2026-11-30n';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -298,7 +298,6 @@ export function mountKami({ me } = {}) {
     if (state === 'listening') { stopEars?.(); return; }
     if (busy) return;
     setState('listening');
-    if (hearingEngine() !== 'groq' && !warnedEars) { warnedEars = true; add({ role: 'error', content: 'I’m hearing you through the browser’s weak recogniser. Paste your Groq key in my settings (Speech to text) and I’ll hear every word.' }); }
     stopEars = listen({
       names: vocabulary(2000).split(', '),
       onPartial: (t) => { input.value = t; fit(); },
@@ -459,7 +458,7 @@ export function mountKami({ me } = {}) {
             });
           } }))),
       el('section', { class: 'km-sec' },
-        el('h3', { text: 'SPEECH TO TEXT · GROQ' }),
+        el('h3', { text: 'HEARING' }),
         el('p', { class: 'km-note', text: 'Your Groq key makes Kami hear clearly (Whisper corrects words while you talk and knows the names in your Architect) and gives him the fastest voice. Saved to your account like the other keys.' }),
         (() => {
           const inp = el('input', { class: 'km-in', type: 'password', value: s.sttKey || '', placeholder: 'gsk_…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Groq key' });
@@ -473,7 +472,8 @@ export function mountKami({ me } = {}) {
           const test = el('button', { type: 'button', class: 'km-btn', text: 'Test', onclick: async () => { commit(); res.dataset.ok = ''; res.textContent = 'Testing…'; const r = await testGroqKey(); res.dataset.ok = r.ok ? '1' : '0'; res.textContent = r.message; } });
           return el('div', { class: 'km-sttrow' }, el('div', { class: 'km-sttkey' }, inp, eye, test), res);
         })(),
-        el('div', { class: 'km-result', 'data-ok': hearingEngine() === 'groq' ? '1' : '0', text: hearingEngine() === 'groq' ? 'Hearing with Groq Whisper.' : 'Hearing with the browser’s built-in recogniser (weak). Paste your Groq key above for clear hearing.' }),
+        select('Kami hears with', s.hearing || 'chrome', [['chrome', 'Chrome speech (Google) — recommended, same as Tomo'], ['groq', 'Groq Whisper — for long talks / non-Chrome browsers']], (v) => { save({ hearing: v }); buildSettings(); }),
+        el('div', { class: 'km-result', 'data-ok': '1', text: hearingEngine() === 'chrome' ? 'Hearing with Chrome speech (Google, English US). It uses your system’s default microphone.' : hearingEngine() === 'groq' ? 'Hearing with Groq Whisper (the microphone below).' : 'No speech recognition in this browser — use Chrome or Edge, or add a Groq key.' }),
         (() => {
           // Nov 30: pick the microphone (a new mic isn't always the one the browser uses) and test it
           const sel = el('select', { class: 'km-in km-select', 'aria-label': 'Microphone' }, el('option', { value: '', text: 'Default microphone' }));

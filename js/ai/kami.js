@@ -255,7 +255,8 @@ export function mountKami({ me } = {}) {
         keys[i] = { ...keys[i], provider: chip.value && chip.value !== '?' && chip.value !== auto ? chip.value : '' };
         save({ keys }); resetSlot(i); forgetModels(); result.textContent = ''; paintRow();
       });
-      keyIn.addEventListener('input', paintRow);
+      let typing = 0;
+      keyIn.addEventListener('input', () => { paintRow(); clearTimeout(typing); typing = setTimeout(commit, 700); });
       paintRow();
       return el('div', { class: 'km-keyrow' }, el('span', { class: 'km-num', text: String(i + 1) }), dot, keyIn, eyeBtn, chip, modelIn, result);
     });
@@ -296,7 +297,7 @@ export function mountKami({ me } = {}) {
         el('button', { type: 'button', class: 'km-back', onclick: () => showSettings(false) }, ic('chevronLeft', 16), 'Back'), saved),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'API KEYS' }),
-        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. The service is detected from the key (Gemini AIza… or AQ.…, NVIDIA, Claude, OpenAI, Groq, OpenRouter); if it shows UNKNOWN, pick it from the menu. Gemini and NVIDIA pick their newest model by themselves. Saved on this device.' }),
+        el('p', { class: 'km-note', text: 'Saved to your account, so every device gets them. Used in order. When one runs out, Kami switches to the next. The service is detected from the key (Gemini AIza… or AQ.…, NVIDIA, Claude, OpenAI, Groq, OpenRouter); if it shows UNKNOWN, pick it from the menu. Gemini and NVIDIA pick their newest model by themselves.' }),
         el('div', { class: 'km-keys' }, keyRows),
         el('div', { class: 'km-actions' },
           el('button', { type: 'button', class: 'km-btn', text: 'Test keys', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await Promise.all(testers.map((t) => t())); b.disabled = false; } }))),
@@ -311,7 +312,7 @@ export function mountKami({ me } = {}) {
       el('section', { class: 'km-sec' },
         el('h3', { text: 'PRIVACY' }),
         toggleRow('Include private Organs', 'Off: Organs are left out of every search.', s.organs, (v) => { save({ organs: v }); invalidateKnowledge(); }),
-        toggleRow('Sync settings to my account', 'Keys and voice follow you to other devices.', s.sync, (v) => save({ sync: v })),
+        toggleRow('Sync settings to my account', 'On: add keys once, every device has them.', s.sync !== false, (v) => save({ sync: v })),
         el('div', { class: 'km-actions' },
           el('button', { type: 'button', class: 'km-btn is-danger', text: 'Clear conversation', onclick: () => { log = []; writeLog(log); paint(); showSettings(false); } }))));
   }
@@ -341,7 +342,7 @@ export function mountKami({ me } = {}) {
   };
   window.addEventListener('keydown', onKey);
 
-  syncSettingsIn().then(paintSpeak);
+  syncSettingsIn().then((r) => { paintSpeak(); if (r === 'pulled' && settingsOpen) buildSettings(); });
   paint();
 
   return {

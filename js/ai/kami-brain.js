@@ -26,7 +26,7 @@ export const DEFAULTS = {
   voicePrompt: '',
   speak: true,
   organs: false,
-  sync: false,
+  sync: true, // Nov 29i: keys and voice follow your account to every device (your private prefs row)
 };
 const read = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -45,18 +45,37 @@ export function getSettings() {
   return settings;
 }
 export function saveSettings(patch) {
-  settings = { ...getSettings(), ...patch };
+  settings = { ...getSettings(), ...patch, updatedAt: Date.now() };
   write(SKEY, settings);
-  if (settings.sync) setPref('kami', settings).catch(() => {});
+  if (settings.sync !== false) setPref('kami', settings).catch(() => {});
   return settings;
 }
-/** Pull synced settings from your account (only if sync was turned on somewhere). */
-export async function syncSettingsIn() {
-  try {
-    await loadPrefs();
-    const remote = getPref('kami', null);
-    if (remote && remote.sync) { settings = { ...getSettings(), ...remote }; write(SKEY, settings); }
-  } catch {}
+const hasKeys = (st) => !!st?.keys?.some((k) => cleanKey(k?.key));
+let syncing = null;
+/** Keys follow your account: pull them on a device that has none (or older ones); push this device's if newer. */
+export function syncSettingsIn() {
+  if (syncing) return syncing;
+  syncing = (async () => {
+    try {
+      await loadPrefs();
+      const remote = getPref('kami', null);
+      const local = getSettings();
+      const localSaved = read(SKEY, null);
+      if (remote && remote.sync !== false && hasKeys(remote) && (!hasKeys(localSaved) || (remote.updatedAt || 0) > (localSaved?.updatedAt || 0))) {
+        settings = null;
+        const merged = { ...DEFAULTS, ...remote, keys: Array.from({ length: 5 }, (_, i) => ({ key: '', model: '', provider: '', ...(remote.keys?.[i] || {}) })) };
+        write(SKEY, merged);
+        getSettings();
+        return 'pulled';
+      }
+      if (local.sync !== false && hasKeys(localSaved) && (!remote || (localSaved.updatedAt || 0) >= (remote.updatedAt || 0))) {
+        await setPref('kami', { ...local, updatedAt: localSaved.updatedAt || Date.now() });
+        return 'pushed';
+      }
+    } catch {} finally { setTimeout(() => { syncing = null; }, 0); }
+    return 'none';
+  })();
+  return syncing;
 }
 
 // ── providers ───────────────────────────────────────────────────────────────────────────────────────────
@@ -253,9 +272,15 @@ export function slotStatus(i) {
 
 /** Ask the first working key; rotate on quota / refusal. Returns { text, slot, provider }. */
 export async function complete(system, messages) {
+  if (!hasKeys(getSettings())) await syncSettingsIn();
   const keys = getSettings().keys;
   const usable = keys.map((k, i) => ({ ...k, key: cleanKey(k.key), i, p: providerOf(k.key, k.provider) })).filter((k) => k.p);
-  if (!usable.length) throw new KeyError('Add an API key in Kami’s settings first.', 'nokey', 0);
+  if (!usable.length) {
+    const filled = keys.filter((k) => cleanKey(k.key)).length;
+    throw new KeyError(filled
+      ? 'Your key’s service wasn’t recognised. Open settings and pick it from the menu next to the key.'
+      : 'No API key on this device yet. Paste one in settings — it syncs to your account, so you only add it once.', 'nokey', 0);
+  }
   const r = rotation();
   const start = Math.max(0, usable.findIndex((k) => k.i === r.active));
   const order = [...usable.slice(start), ...usable.slice(0, start)];

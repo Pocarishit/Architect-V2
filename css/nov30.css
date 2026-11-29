@@ -58,3 +58,6 @@
 /* ---------- App-wide sync status ---------- */
 .sync-chip.is-saved i { background: var(--green, #3dd68c); animation: none; }
 .sync-chip.is-reconnecting i { background: var(--sb-gold, #e3b341); }
+/* the chip opens what's waiting (Retry now / Discard) */
+button.sync-chip { pointer-events: auto; cursor: pointer; }
+button.sync-chip:hover { color: var(--fg); border-color: var(--fg-4); }

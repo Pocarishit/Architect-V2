@@ -1,6 +1,6 @@
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { menu, dialog, toast } from '../core/ui.js';
+import { menu, dialog, toast, confirmDialog } from '../core/ui.js';
 import { fmtClock, store } from '../core/util.js';
 import { api, configured, friendlyError } from '../data/api.js';
 import { loadPrefs, getPref, setPref } from '../data/prefs.js';
@@ -92,7 +92,24 @@ export function mountShell(root, { session }) {
   // Offline (Nov 23): say so plainly while there's no connection or edits are still waiting to sync.
   // Nov 30 — one honest status for the whole app: Loading, Reconnecting, Offline, changes waiting, and "Saved"
   // only once the server has confirmed them. Routine quick saves stay silent.
-  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), h('span'));
+  const syncChip = h('button', { type: 'button', class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true, title: 'What’s waiting to sync' }, h('i'), h('span'));
+  // Nov 30: click it to see what's waiting, retry now, or let go of a change that can't be saved
+  syncChip.addEventListener('click', () => {
+    const off = api.offline;
+    if (!off) return;
+    const waiting = off.pending(), stuck = off.stuck?.() || [];
+    const label = (o) => `${{ blueprints: 'Board', path_tasks: 'Path task', path_columns: 'Path column' }[o.table] || o.table} · ${o.kind}${o.at ? ` · ${new Date(o.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+    menu(syncChip, [
+      { header: waiting.length ? `${waiting.length} waiting to sync` : 'All synced' },
+      ...waiting.slice(0, 6).map((o) => ({ label: label(o), icon: 'clock', disabled: true })),
+      '-',
+      { label: 'Retry now', icon: 'repeat', disabled: !waiting.length, onSelect: async () => { await off.flush(); paintSync(); } },
+      stuck.length ? { label: `Discard ${stuck.length} change${stuck.length === 1 ? '' : 's'} that won’t sync`, icon: 'trash', danger: true, onSelect: async () => {
+        const ok = await confirmDialog('Discard unsynced change?', `${stuck.length === 1 ? 'This change' : 'These changes'} kept failing to reach your account (last error: ${stuck[0].lastErr || 'unknown'}). Discarding removes ${stuck.length === 1 ? 'it' : 'them'} from this device for good.`, { ok: 'Discard', danger: true });
+        if (ok) { await off.discard(); paintSync(); }
+      } } : null,
+    ].filter(Boolean), { side: 'bottom', align: 'end' });
+  });
   document.body.append(syncChip);
   let net = api.offline?.state() || { online: true, pending: 0 };
   let vs = myVarsSync();
@@ -109,6 +126,7 @@ export function mountShell(root, { session }) {
     const waited = busySince ? now - busySince : 0;
     let mode = null, text = '';
     if (off) { mode = 'offline'; text = pending ? `Offline · ${plural(pending, 'change')} saved on this device` : 'Offline · showing your last copy'; }
+    else if (net.stuck) { mode = 'reconnecting'; text = `${plural(net.stuck, 'change')} couldn’t sync · click to retry`; }
     else if (vs.status === 'error' || vs.failed || (net.lastError && pending)) { if (waited > 1500) { mode = 'reconnecting'; text = pending ? `Reconnecting · ${plural(pending, 'change')} waiting` : 'Reconnecting…'; } }
     else if (vs.loading && waited > 1500) { mode = 'loading'; text = 'Loading…'; }
     else if (pending && waited > 2500) { mode = 'pending'; text = `Saving ${plural(pending, 'change')}…`; }
@@ -120,7 +138,7 @@ export function mountShell(root, { session }) {
     syncChip.classList.toggle('is-syncing', mode === 'pending' || mode === 'loading' || mode === 'reconnecting');
     if (mode) syncChip.querySelector('span').textContent = text;
     // look again shortly: thresholds above, and the "Saved" flash going away
-    if (busy || savedUntil > now) chipT = setTimeout(paintSync, busy ? 600 : savedUntil - now + 20);
+    if ((busy && !net.stuck) || savedUntil > now) chipT = setTimeout(paintSync, busy ? 600 : savedUntil - now + 20);
   };
   const offSync = api.offline?.on((st) => { net = st; paintSync(); });
   const offVars = onMyVarsSync((st) => { vs = st; paintSync(); });

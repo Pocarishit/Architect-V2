@@ -19,3 +19,14 @@ Copy `api/`, `css/`, `js/`, `index.html` and `sw.js` over the repo (same paths),
 - **"High demand"**: a busy model now falls back to the next Gemini model (incl. Flash-Lite), then the next key — with a clear message if all are busy.
 - **NVIDIA**: any key shape works (nvapi-…, bearer_…, pasted with "Bearer "). Type a short model name like `glm-5.3-flash` — it's matched to NVIDIA's full id. Pick **NVIDIA** in the menu next to the key if it shows UNKNOWN.
 - "Speak replies" moved into Settings → Voice.
+
+## Nov 30b — the stuck "Offline · 1 change saved on this device"
+- Architect no longer trusts the browser's own "offline" flag (often wrong on Windows with VPNs / virtual network adapters). Only real failed requests decide, and while offline it checks every 10 s and comes back by itself.
+- The server check can't be fooled by a CORS quirk any more.
+- One change that keeps failing no longer blocks every other edit behind it; the rest sync.
+- Click the chip: see what's waiting, **Retry now**, or **Discard** a change that won't sync.
+
+## Nov 30c — Kami's voice
+- No spoken intro: the voice gets only Kami's words (the style instruction that was sometimes read aloud is gone).
+- Faster: plays at 1.15× by default with the voice's pitch kept (it used to be slowed to 0.9×). Settings → Voice → Speed (0.8–1.6).
+- Answers start with the answer — no "Based on your Architect…" openers.

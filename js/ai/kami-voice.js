@@ -83,22 +83,24 @@ async function studioClip(text, signal) {
     body: JSON.stringify({
       model: 'omnivoice', input: text, voice: s.voice || 'default',
       instruct: s.voiceStyle || undefined, instructions: s.voiceStyle || undefined,
-      response_format: 'mp3', speed: Number(s.voiceSpeed) || 0.92, seed: 7,
+      response_format: 'mp3', speed: 1, seed: 7,
     }),
   });
   if (!res.ok) throw new Error(`VoiceStudio ${res.status}: ${(await res.text().catch(() => '')).slice(0, 160)}`);
   return URL.createObjectURL(await res.blob());
 }
 
+const voiceRate = () => Math.min(1.6, Math.max(0.8, Number(getSettings().voiceRate) || 1.15));
 function playUrl(url, id) {
   return new Promise((resolve) => {
     if (id !== queueId) { URL.revokeObjectURL(url); resolve(); return; }
     const done = () => { audio.onended = audio.onerror = null; URL.revokeObjectURL(url); resolve(); };
     audio.onended = done; audio.onerror = done;
     audio.src = url;
-    const depth = Math.min(1, Math.max(0.75, Number(getSettings().voiceDepth) || 0.9));
-    audio.preservesPitch = false; audio.mozPreservesPitch = false; audio.webkitPreservesPitch = false;
-    audio.defaultPlaybackRate = depth; audio.playbackRate = depth;
+    // Nov 30: speed without changing the voice (pitch kept) — no more slowed-down playback
+    const rate = voiceRate();
+    audio.preservesPitch = true; audio.mozPreservesPitch = true; audio.webkitPreservesPitch = true;
+    audio.defaultPlaybackRate = rate; audio.playbackRate = rate;
     audio.play().catch(done);
   });
 }
@@ -122,7 +124,7 @@ function speakBrowser(parts, id) {
       if (id !== queueId || i >= parts.length) { clearInterval(synthTimer); synthLevel = 0; resolve(); return; }
       const u = new SpeechSynthesisUtterance(parts[i++]);
       const v = deepestVoice(); if (v) u.voice = v;
-      u.pitch = 0.35; u.rate = 0.9;
+      u.pitch = 0.5; u.rate = Math.min(1.6, voiceRate());
       u.onboundary = () => { pulse = 0.55; };
       u.onend = next; u.onerror = next;
       speechSynthesis.speak(u);
@@ -162,7 +164,9 @@ async function geminiClip(text, signal) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(k.key)}`, {
       method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `${s.voicePrompt || 'Say in a deep, slow, calm and commanding voice, like an ancient all-knowing god'}: ${text}` }] }],
+        // Nov 30: just the words. A spoken style instruction in front ("Say in a deep… voice:") was sometimes read
+        // out loud as an intro, and made it slow; the deep voice comes from the voice itself (Charon).
+        contents: [{ parts: [{ text }] }],
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || 'Charon' } } } },
       }),
     });

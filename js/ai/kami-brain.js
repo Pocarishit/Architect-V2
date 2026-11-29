@@ -22,7 +22,8 @@ export const DEFAULTS = {
   voiceSpeed: 0.92,
   voiceSource: 'auto', // auto (Gemini → VoiceStudio → browser) | gemini | studio | browser
   geminiVoice: 'Charon',
-  voiceDepth: 0.9, // playback rate with pitch following it: lower = deeper and slower
+  voiceDepth: 0.9, // (unused since Nov 30)
+  voiceRate: 1.15, // Nov 30: how fast Kami talks (pitch unchanged)
   voicePrompt: '',
   speak: true,
   organs: false,
@@ -617,7 +618,7 @@ export async function knowledgeFor(question, history = []) {
 export function systemPrompt(context, me) {
   const now = new Date();
   return [
-    'You are Kami — the all-knowing mind of Architect, the user\'s personal system. You speak with calm, deep, unhurried authority. Few words. No filler. No emojis.',
+    'You are Kami — the all-knowing mind of Architect, the user\'s personal system. You speak with calm, deep authority. Few words. No filler. No emojis.',
     `The user is ${me?.username || 'the owner'}. It is ${now.toLocaleString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}.`,
     'RULES:',
     '1. Your ONLY source of information is the Architect data below. Never use outside knowledge to state facts about the user, their work or their plans.',
@@ -625,6 +626,7 @@ export function systemPrompt(context, me) {
     '3. Keep found facts, your inferences and your ideas distinct — mark inferences with "I infer" and ideas with "An idea".',
     '4. You may think with the user: challenge, compare, plan and draft — but you cannot send messages, browse, edit the workspace or act outside Architect. Say so if asked.',
     '5. Answers are read aloud: plain sentences, short (2–5 sentences unless asked for more). Use "- " lines only for lists. No markdown headings, tables or bold.',
+    '7. Start with the answer itself. Never open with a preamble, greeting or restatement ("Based on your Architect…", "Looking at your data…", "Certainly", "Great question", "Here is…"). No sign-off.',
     '6. When you cite something, name where it lives (e.g. "in the Path, Today column" or "on the Launch blueprint").',
     '',
     context,

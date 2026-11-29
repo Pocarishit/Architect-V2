@@ -321,7 +321,7 @@ export function mountKami({ me } = {}) {
         select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Gemini voice, browser if it fails'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
         geminiBox,
         studioBox,
-        field('Depth (0.75 deepest – 1 natural)', s.voiceDepth ?? 0.9, (v) => save({ voiceDepth: Math.min(1, Math.max(0.75, Number(v) || 0.9)) }), { type: 'number', step: '0.05', min: '0.75', max: '1' }),
+        field('Speed (1 normal · 1.15 default · 1.6 fastest)', s.voiceRate ?? 1.15, (v) => save({ voiceRate: Math.min(1.6, Math.max(0.8, Number(v) || 1.15)) }), { type: 'number', step: '0.05', min: '0.8', max: '1.6' }),
         el('div', { class: 'km-actions' },
           el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: () => { unlockAudio(); speak('I am Kami. Everything in Architect, I see.'); } }))),
       el('section', { class: 'km-sec' },

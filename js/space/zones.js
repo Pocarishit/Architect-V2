@@ -110,14 +110,17 @@ export function miniPreview(cube, W = 180, H = 112) {
 
 /* ---------------- overlays ---------------- */
 export function zoneOverlay(cls, onClose) { return overlay(cls, onClose); }
-function overlay(cls, onClose) {
+function overlay(cls, onClose, into) {
   const layer = h('div', { class: ['zn-layer', cls], role: 'dialog', 'aria-modal': 'true' });
-  const close = () => { window.removeEventListener('keydown', onKey, true); layer.remove(); onClose?.(); };
+  // Nov 30: an overlay can sit inside a container (the Library's Compact Mode) behind a scrim of its own.
+  const scrim = into ? h('div', { class: 'zn-scrim' }, layer) : null;
+  const close = () => { window.removeEventListener('keydown', onKey, true); (scrim || layer).remove(); onClose?.(); };
   // Esc closes only the topmost layer (an editor or preview opened over the Library closes first)
   const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop') && [...document.querySelectorAll('.zn-layer')].pop() === layer) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
   window.addEventListener('keydown', onKey, true);
-  document.body.append(layer);
-  return { layer, close };
+  if (scrim) { into.append(scrim); scrim.addEventListener('pointerdown', (e) => { if (e.target === scrim) close(); }); }
+  else document.body.append(layer);
+  return { layer, close, scrim };
 }
 
 // A pannable, zoomable view of one section (Open Here, Present).
@@ -535,40 +538,29 @@ export { uid };
  * spec: { name, root, sections(), entries(), patchEntry(id, fn), store(key, val?) }
  */
 export function openSpaceLibrary(spec) {
-  const { layer, close } = overlay('is-library is-spacelib', () => { offAuto(); window.removeEventListener('resize', placeCompact); });
+  // Nov 30: opens in Compact Mode — a card over the Variables view, so the space and the selected chat stay
+  // as they were underneath. Expand makes it full screen; closing never changes the selection.
+  const compact = !!spec.host;
+  const { layer, close, scrim } = overlay(compact ? 'is-library is-spacelib is-compact' : 'is-library is-spacelib', () => { offAuto(); }, spec.host);
+  const setFull = (full) => {
+    layer.classList.toggle('is-compact', !full);
+    scrim?.classList.toggle('is-full', full);
+    if (scrim) { if (full) document.body.append(scrim); else spec.host.append(scrim); }
+    expandBtn.replaceChildren(icon(full ? 'exitFullscreen' : 'fullscreen', 16));
+    expandBtn.setAttribute('aria-label', full ? 'Compact' : 'Full screen'); expandBtn.title = full ? 'Compact' : 'Full screen';
+    requestAnimationFrame(() => { if (!focus.length) fitAll(); });
+  };
+  const expandBtn = h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Full screen', title: 'Full screen', onclick: () => setFull(layer.classList.contains('is-compact')) }, icon('fullscreen', 16));
   const world = h('div', { class: 'zn-lib-world zl-world' });
   const vp = h('div', { class: 'zn-lib-vp has-grid' }, world);
   const crumb = h('div', { class: 'zl-crumb' });
-  // Nov 30 — Compact Mode (the default from the Variables header): a card over the Variables view, so the space
-  // and the chat you were in stay right where they are underneath. Expand goes full screen; it's never the default.
-  let compact = spec.compact !== false && !!spec.anchor;
-  const sizeBtn = h('button', { type: 'button', class: 'bpc-btn', onclick: () => setCompact(!compact) });
   const bar = h('div', { class: 'zn-corner' },
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Zoom out a level', title: 'Zoom out a level', onclick: () => up() }, icon('collapse', 16)),
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit everything', title: 'Fit', onclick: () => fitAll() }, icon('fit', 16)),
-    spec.anchor ? sizeBtn : null,
+    compact ? expandBtn : null,
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: close }, icon('close', 16)));
   layer.setAttribute('aria-label', `${spec.name || 'Space'} · Library`);
   layer.append(vp, crumb, bar);
-  function placeCompact() {
-    if (!compact) { for (const k of ['left', 'top', 'width', 'height']) layer.style[k] = ''; return; }
-    const a = spec.anchor?.();
-    const r = a?.isConnected ? a.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth, height: innerHeight };
-    const w = Math.min(900, r.width - 40), hh = Math.min(640, r.height - 40);
-    Object.assign(layer.style, { left: `${Math.round(r.left + (r.width - w) / 2)}px`, top: `${Math.round(r.top + (r.height - hh) / 2)}px`, width: `${Math.round(w)}px`, height: `${Math.round(hh)}px` });
-  }
-  function setCompact(on) {
-    compact = on;
-    layer.classList.toggle('is-compact', on);
-    layer.setAttribute('aria-modal', on ? 'false' : 'true');
-    sizeBtn.replaceChildren(icon(on ? 'expand' : 'exitFullscreen', 16));
-    sizeBtn.setAttribute('aria-label', on ? 'Expand to full screen' : 'Compact');
-    sizeBtn.title = on ? 'Expand' : 'Compact';
-    placeCompact();
-    if (focus.length) { const f = focus[focus.length - 1]; const r = rects.get(`${f.kind}:${f.id}`); if (r) requestAnimationFrame(() => zoomTo(r)); }
-    else requestAnimationFrame(fitAll);
-  }
-  window.addEventListener('resize', placeCompact);
   const CW = 220, CH = 190, PAD = 28, FH = 54, GAP = 56, SH = 86, SGAP = 160;
   let cam = { x: 40, y: 40, z: 1, ...(spec.store('cam') || {}) };
   let focus = []; // breadcrumb: [{ kind, id, name, rect }]
@@ -747,8 +739,7 @@ export function openSpaceLibrary(spec) {
   const auto = setInterval(() => { if (layer.querySelector('.is-held')) return; const s2 = sigOf(); if (s2 !== sig) { sig = s2; paint(); } }, 1500);
   const offAuto = () => clearInterval(auto);
   sig = sigOf();
-  if (spec.anchor) { layer.classList.toggle('is-compact', compact); layer.setAttribute('aria-modal', compact ? 'false' : 'true'); sizeBtn.replaceChildren(icon(compact ? 'expand' : 'exitFullscreen', 16)); sizeBtn.setAttribute('aria-label', compact ? 'Expand to full screen' : 'Compact'); sizeBtn.title = compact ? 'Expand' : 'Compact'; placeCompact(); }
   paint(); apply();
-  if (!spec.store('cam') || compact) requestAnimationFrame(fitAll); // a compact card always starts fitted
+  if (!spec.store('cam')) requestAnimationFrame(fitAll);
   return { close, refresh: paint };
 }

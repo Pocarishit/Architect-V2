@@ -306,6 +306,7 @@ export function mountSpace(root) {
     if (mode === m) t = tools;
     else ed.surface = 'parked'; // you tabbed away while it was loading
     tools.page.classList.toggle('show-chrome', !!getPref('spaceChrome', false));
+    tools.page.classList.toggle('rail-off', !railOn());
     applyBg(m);
     migrate(ed);
     importCustomVariables(ed);
@@ -702,12 +703,16 @@ export function mountSpace(root) {
 
   /* ---------------- Blueprints: a window over the Space, or full screen ---------------- */
   let bpWin = null;
-  function openBoard(boardId, { window: asWindow } = {}) {
+  // Nov 30: leaving the Space for a full-page Blueprint would hang up a live call, so during a call the Blueprint
+  // opens over the Space at full size instead.
+  const inCall = () => document.body.classList.contains('lv-in-call');
+  function openBoard(boardId, { window: asWindow, max = false } = {}) {
     if (!boardId) return;
-    if (innerWidth < 720) { go(`board/${boardId}`); return; } // a phone opens blueprints full screen
-    const useWindow = asWindow ?? getPref('bpCompact', true) !== false;
+    if (innerWidth < 720 && !inCall()) { go(`board/${boardId}`); return; } // a phone opens blueprints full screen
+    let useWindow = asWindow ?? getPref('bpCompact', true) !== false;
+    if (!useWindow && inCall()) { useWindow = true; max = true; }
     if (!useWindow) { go(`board/${boardId}`); return; }
-    if (bpWin?.boardId === boardId) return;
+    if (bpWin?.boardId === boardId) { if (max) bpWin.node?.classList.add('is-max'); return; }
     bpWin?.close();
     // Nov 29e: while a Blueprint is open in Compact Mode only its own toolbar shows — the Architect Space's rail
     // (Undo / Redo included) hides, and comes back docked as before when the window closes. The sidebar stays.
@@ -715,8 +720,13 @@ export function mountSpace(root) {
     const done = () => { bpWin = null; if (!page.querySelector('.bp-window')) page.classList.remove('bp-compact-open'); };
     bpWin = openBoardWindow(page, boardId, {
       onClose: () => { done(); setTimeout(done, 200); },
-      onExpand: () => { done(); go(`board/${boardId}`); },
+      onExpand: () => {
+        done();
+        if (inCall()) { setTimeout(() => { openBoard(boardId, { window: true, max: true }); toast('Full size while you’re in a call — leave the call to open it as its own page.', { ms: 3200 }); }, 180); return; }
+        go(`board/${boardId}`);
+      },
     });
+    if (max || innerWidth < 720) bpWin.node?.classList.add('is-max');
   }
 
   function reveal(id) {
@@ -802,11 +812,14 @@ export function mountSpace(root) {
      A small composer over whatever's on screen (the canvas or a sidebar view): typed messages are read out
      loud, the mic sends your voice. An open Variables chat is the destination when there is one. */
   // Nov 29f — Global Voice Chat: a right-side panel, from anywhere, routed to a space you pick.
-  function spaceVoice() {
-    const ed = editor();
+  function spaceVoice(which) {
+    // Nov 30: Voice Chat can send to either Space, whichever one is on screen
+    const ed = which && slots[which]?.t ? slots[which].t.editor : editor();
+    if (which && !slots[which]?.t) return null;
     const ctl = [...ttsCtl.entries()].find(([wid]) => ed?.byId.get(wid) && !ed.isHidden(ed.byId.get(wid)))?.[1];
     if (ctl) return ctl;
     if (!ed) return null;
+    if (ed !== editor()) return null; // adding a widget needs that Space on screen
     const el = addWidget('tts', ed.viewCenter());
     toast('Voice chat added to the Space.', { ms: 2200 });
     return { send: (txt, files) => setTimeout(() => ttsCtl.get(el.id)?.send(txt, files), 80) };
@@ -932,6 +945,8 @@ export function mountSpace(root) {
       { label: 'Widget…', icon: 'widget', onSelect: () => widgetPicker(at) },
       ...(bps.length ? ['-', ...bps] : []),
       '-',
+      // Nov 30: show / hide the vertical canvas toolbar (tools + Undo / Redo). Stays here while hidden.
+      { label: 'Show Toolbar', icon: 'sidebar', checked: railOn(), onSelect: () => setRail(!railOn()) },
       { label: 'Settings…', icon: 'settings', onSelect: () => settings() },
     ];
   }
@@ -977,6 +992,15 @@ export function mountSpace(root) {
   function setChrome(on) {
     for (const sl of Object.values(slots)) sl?.t?.page.classList.toggle('show-chrome', !!on);
     setPref('spaceChrome', !!on).catch(() => {});
+    setRail(!!on);
+  }
+  // Nov 30: the vertical canvas toolbar has its own switch (right-click → Show Toolbar). Sidebar changes
+  // never touch it. Until it's set, it follows the old toolbar setting.
+  function railOn() { const v = getPref('spaceRail', null); return v !== false; }
+  function setRail(on) {
+    for (const sl of Object.values(slots)) sl?.t?.page.classList.toggle('rail-off', !on);
+    setPref('spaceRail', !!on).catch(() => {});
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   }
   async function settings(tab) {
     openSettings({
@@ -1377,12 +1401,6 @@ export function mountSpace(root) {
 
   return {
     focus: (kind) => { try { sessionStorage.removeItem('architect.focus'); } catch {} focusKind(kind); },
-    // Nov 30: open a Blueprint inside the Space (the Blueprints view), e.g. while a call is live.
-    openInline: (id) => {
-      bpWin?.close(); bpWin = null; page.classList.remove('bp-compact-open');
-      try { store.set('architect.bpc.open29e', id); } catch {}
-      openBlueprintsCanvas({ openBoard: (b) => openBoard(b), host: page });
-    },
     destroy() {
       destroyed = true;
       window.removeEventListener('architect:warm-shared', onWarm);

@@ -24,7 +24,7 @@ import { mountVariables, pickColor, trackUndo } from './variables.js';
 import { mountSideChat } from './sidechat.js';
 import { WIDGETS } from './widgets.js';
 import { urlOf, pickMedia, uploadMedia } from './media.js';
-import { loadMyVars, myVars, setMyVars, onMyVars, myVarsSource, flushMyVars, myVarsSync, onMyVarsSync, retryMyVars } from '../data/myvars.js';
+import { loadMyVars, myVars, setMyVars, onMyVars, myVarsSource, flushMyVars } from '../data/myvars.js';
 import { removeShared } from '../data/shared.js';
 import { appKey } from './nov27.js';
 import { deleteSharedCat } from '../data/varshare.js';
@@ -211,15 +211,14 @@ export function mountSidebar(ctx) {
   /* ---------------- switching ---------------- */
   function show(id) {
     if (id.startsWith('custom:') && !viewById(id.slice(7))) id = 'space';
-    // Nov 30: a rename or note you're in the middle of is committed before the view goes, and sent right away
-    if (active && active.id !== id) {
-      const a = document.activeElement;
-      if (a instanceof HTMLElement && stage.contains(a)) { try { a.blur(); } catch {} }
-      try { flushMyVars(); } catch {}
-    }
     closeFloating();
     if (active && active.id === id) { if (id !== 'space') setSurface('sidebar'); return; }
+    // Nov 30: a field still being edited is committed before its view goes away (switching tabs mid-typing
+    // used to drop that last edit), and the save goes out straight away.
+    const ae = document.activeElement;
+    if (ae && stage.contains(ae)) { try { ae.blur(); } catch {} }
     active?.destroy(); active = null;
+    flushMyVars().catch?.(() => {});
     cur = id;
     store.set(memKey, id);
     stage.replaceChildren();
@@ -505,26 +504,6 @@ export function mountSidebar(ctx) {
     const offUndo = trackUndo(v, { undo: () => S().undo(), redo: () => S().redo(), canUndo: () => S().canUndo?.(), canRedo: () => S().canRedo?.() });
     const undoItem = () => ({ label: 'Undo', icon: 'undo', kbd: '⌘Z', disabled: !S().canUndo?.(), onSelect: () => S().undo() });
 
-    // Nov 30 — save status, beside Private / Shared: nothing while saves land quickly; Saving… when one takes a
-    // moment, Retrying… while it tries again, Couldn't save · Retry when it keeps failing (the edit stays here),
-    // and a short Saved once a slow or failed save is confirmed by the server.
-    const syncEl = h('span', { class: 'sbv-sync', role: 'status', 'aria-live': 'polite', hidden: true });
-    let syncFlashT = 0, syncWas = 'saved';
-    const paintSync = (st = myVarsSync()) => {
-      clearTimeout(syncFlashT);
-      const show = (cls, text, retry) => {
-        syncEl.hidden = false; syncEl.dataset.state = cls;
-        syncEl.replaceChildren(h('i'), h('span', {}, text), retry ? h('button', { type: 'button', class: 'sbv-sync-retry', onclick: () => retryMyVars() }, 'Retry') : '');
-      };
-      if (isForeign()) syncEl.hidden = true;
-      else if (st.state === 'saving') show('saving', 'Saving…');
-      else if (st.state === 'retrying') show('retrying', 'Retrying…');
-      else if (st.state === 'failed') show('failed', 'Couldn’t save', true);
-      else if (syncWas !== 'saved') { show('saved', 'Saved'); syncFlashT = setTimeout(() => { syncEl.hidden = true; }, 1600); }
-      else syncEl.hidden = true;
-      syncWas = st.state;
-    };
-    const offSyncUi = onMyVarsSync(paintSync);
     // The chat pane is a standard Variables object, driven from here (on whichever source is current).
     const chatTools = h('span', { class: 'sbv-chattools' });
     const chatToggle = h('span', { class: 'sbv-chattoggle' }); // Nov 29e: the side chat's Show / Hide, right of Shared
@@ -612,10 +591,7 @@ export function mountSidebar(ctx) {
     function paintTop() {
       const mineTabs = tops().map((s) => h('button', {
         type: 'button', role: 'tab', class: ['sbv-cat', cat === s.id && 'is-on'], 'aria-selected': String(cat === s.id), title: s.organs ? `${s.name} · Organ chats (private)` : s.share?.item ? `${s.name} · shared` : s.name,
-        'data-cat': s.id,
-        onclick: (e) => { if (e.currentTarget._dragged) { e.currentTarget._dragged = false; return; } pickCat(s.id); },
-        oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); catMenu({ x: e.clientX, y: e.clientY }, s); },
-        onpointerdown: (e) => dragCat(e, s.id),
+        onclick: () => pickCat(s.id), oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); catMenu({ x: e.clientX, y: e.clientY }, s); },
       }, h('span', { class: 'sbv-cat-name' }, s.name || 'Space')));
       const theirs = foreign().map((it) => h('button', {
         type: 'button', role: 'tab', class: ['sbv-cat is-theirs', cat === `s:${it.id}` && 'is-on'], 'aria-selected': String(cat === `s:${it.id}`), title: `${it.data?.name || 'Space'} · shared by ${it.data?.owner || 'a member'}`,
@@ -630,50 +606,67 @@ export function mountSidebar(ctx) {
       }, icon(s.share?.item ? 'users' : 'lock', 15), h('span', {}, s.share?.item ? 'SHARED' : 'PRIVATE'))
         : s?.organs ? h('span', { class: 'sbv-share is-ro', title: 'The Organ chats are private to you' }, icon('lock', 15), h('span', {}, 'PRIVATE'))
           : isForeign() ? h('span', { class: 'sbv-share is-ro' }, icon('users', 15), h('span', {}, `SHARED BY ${(foreignItem()?.data?.owner || '').toUpperCase()}`)) : null;
-      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), syncEl, chatTools, shareBtn || '', chatToggle);
-      if (isForeign()) syncEl.hidden = true; else if (myVarsSync().state !== 'saved') paintSync();
+      mineTabs.forEach((b, i) => { b.dataset.top = tops()[i].id; b.addEventListener('pointerdown', (e) => dragTab(e, b)); });
+      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
     }
-    // Nov 30 — drag a space's title left or right to reorder the tabs. A line shows where it lands; a plain click
-    // still opens it. Only the order is saved (on your account) — nothing inside any space changes.
-    function dragCat(e, id) {
-      if (e.button !== 0) return;
-      const tab = e.currentTarget, row = tab.parentElement;
+    // Nov 30 — drag a section title (Position, Network, Traits…) left or right to reorder it. A line shows
+    // where it will land; a plain click still opens it. Only the order changes (saved on your account).
+    function dragTab(e, btn) {
+      if (e.button !== 0 || !btn.dataset.top) return;
+      const row = btn.parentElement;
       const sx = e.clientX, sy = e.clientY;
-      let on = false, line = null, slot = -1;
-      const tabs = () => [...row.querySelectorAll('.sbv-cat[data-cat]')];
-      const move = (ev) => {
-        if (!on) {
-          if (Math.abs(ev.clientX - sx) < 6 || Math.abs(ev.clientX - sx) < Math.abs(ev.clientY - sy)) return;
-          on = true; tab.setPointerCapture?.(ev.pointerId); tab.classList.add('is-dragging'); row.classList.add('is-sorting');
-          line = h('i', { class: 'sbv-cat-line', 'aria-hidden': 'true' }); row.append(line);
-        }
-        ev.preventDefault();
+      let moving = false, line = null, ghost = null, at = null;
+      const tabs = () => [...row.querySelectorAll('.sbv-cat[data-top]')];
+      const slot = (x) => {
         const list = tabs();
-        slot = list.length;
-        for (let i = 0; i < list.length; i++) { const r = list[i].getBoundingClientRect(); if (ev.clientX < r.left + r.width / 2) { slot = i; break; } }
-        const rr = row.getBoundingClientRect();
-        const ref = list[slot] ? list[slot].getBoundingClientRect().left - 7 : list[list.length - 1].getBoundingClientRect().right + 7;
-        line.style.left = `${Math.round(ref - rr.left + row.scrollLeft)}px`;
-        // edge-scroll the row when it overflows
-        if (ev.clientX < rr.left + 24) row.scrollLeft -= 8; else if (ev.clientX > rr.right - 24) row.scrollLeft += 8;
+        for (let i = 0; i < list.length; i++) { const r = list[i].getBoundingClientRect(); if (x < r.left + r.width / 2) return i; }
+        return list.length;
       };
-      const end = () => {
-        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end);
-        if (!on) return;
-        tab._dragged = true; setTimeout(() => { tab._dragged = false; }, 0);
-        tab.classList.remove('is-dragging'); row.classList.remove('is-sorting'); line?.remove();
-        const order = tops().map((x) => x.id);
-        const from = order.indexOf(id);
-        if (from < 0 || slot < 0) return;
-        const to = slot > from ? slot - 1 : slot;
+      const move = (ev) => {
+        if (!moving) {
+          if (Math.abs(ev.clientX - sx) < 6 && Math.abs(ev.clientY - sy) < 6) return;
+          moving = true;
+          try { btn.setPointerCapture(ev.pointerId); } catch {}
+          btn.classList.add('is-dragging');
+          line = h('i', { class: 'sbv-cat-line', 'aria-hidden': 'true' });
+          ghost = btn.cloneNode(true); ghost.classList.add('sbv-cat-ghost'); ghost.removeAttribute('data-top');
+          document.body.append(ghost);
+          row.append(line);
+        }
+        const gr = btn.getBoundingClientRect();
+        Object.assign(ghost.style, { left: `${ev.clientX - (sx - gr.left)}px`, top: `${gr.top}px`, width: `${gr.width}px`, height: `${gr.height}px` });
+        at = slot(ev.clientX);
+        const list = tabs(), rr = row.getBoundingClientRect();
+        const ref = list[at] ? list[at].getBoundingClientRect().left - 2 : list[list.length - 1].getBoundingClientRect().right + 2;
+        line.style.left = `${ref - rr.left + row.scrollLeft}px`;
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        if (!moving) return;
+        btn.classList.remove('is-dragging'); line?.remove(); ghost?.remove();
+        // the click that follows a drag doesn't open the section
+        const swallow = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+        btn.addEventListener('click', swallow, { capture: true, once: true });
+        setTimeout(() => btn.removeEventListener('click', swallow, { capture: true }), 0);
+        if (at == null) return;
+        const ids = tops().map((x) => x.id);
+        const from = ids.indexOf(btn.dataset.top);
+        if (from < 0) return;
+        const to = at > from ? at - 1 : at;
         if (to === from) return;
-        order.splice(from, 1); order.splice(to, 0, id);
-        const all = mine().sections || [];
-        const byId = new Map(all.map((x) => [x.id, x]));
-        let k = 0;
-        setMyVars({ sections: all.map((x) => (x.parent ? x : byId.get(order[k++]))) });
+        ids.splice(to, 0, ids.splice(from, 1)[0]);
+        reorderTops(ids);
       };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end);
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    }
+    function reorderTops(ids) {
+      const all = mine().sections || [];
+      const byId = new Map(all.map((x) => [x.id, x]));
+      const queue = ids.map((id) => byId.get(id)).filter(Boolean);
+      // the top-level sections trade places; subsections and every section's content stay exactly as they are
+      const next = all.map((x) => (!x.parent ? queue.shift() || x : x));
+      myVarsSource.set({ sections: next });
+      paintTop();
     }
     // Spaces are added from a right-click on the row of tiles.
     top.addEventListener('contextmenu', (e) => {
@@ -872,13 +865,11 @@ export function mountSidebar(ctx) {
       if (!root) return;
       const key = `architect.zl.${cat}`;
       openSpaceLibrary({
-        name: secById(root)?.name || curSpace()?.name || 'Space', root,
+        name: secById(root)?.name || curSpace()?.name || 'Space', root, host: v,
         sections: () => [...subtree(root)].map((id) => secById(id)).filter(Boolean),
         entries: () => { const ids = subtree(root); return entries().filter((e) => ids.has(e.section)); },
         patchEntry: (id, fn) => setV({ entries: entries().map((e) => (e.id === id ? { ...e, ...fn(e) } : e)) }),
         store: (k, v) => { const all = store.get(key, {}); if (v === undefined) return all[k]; store.set(key, { ...all, [k]: v }); return v; },
-        // Nov 30: opens in Compact Mode over this Variables view; the space and the open chat stay as they are.
-        compact: true, anchor: () => v,
       });
     }
     function mapCard() {
@@ -1163,7 +1154,7 @@ export function mountSidebar(ctx) {
     return {
       destroy() {
         window.removeEventListener('keydown', onEsc); document.body.classList.remove('sbv-map-open');
-        offVars(); offShared(); offUndo(); offSyncUi(); clearTimeout(syncFlashT); closeMap(); destroyMini();
+        offVars(); offShared(); offUndo(); closeMap(); destroyMini();
         try { chatCtl?.destroy?.(); } catch {}
         try { organs?.destroy(); } catch {}
       },

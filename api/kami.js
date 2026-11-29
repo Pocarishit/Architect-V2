@@ -1,4 +1,4 @@
-// ARCHITECT — Kami relay (Nov 29h). Vercel Function (Node.js runtime) at /api/kami.
+// ARCHITECT — Kami relay (Nov 29h; Nov 30: streams answers, accepts every NVIDIA key shape). Vercel Function (Node.js runtime) at /api/kami.
 // NVIDIA's API (integrate.api.nvidia.com) refuses requests made straight from a browser (no CORS), so Kami
 // sends NVIDIA calls here and this forwards them. Your key travels in the request's Authorization header and
 // is never stored. Only NVIDIA's chat and model-list endpoints are reachable, and only from your own site.
@@ -23,21 +23,27 @@ async function handler(req) {
   if (!t) return json(404, { error: { message: 'Unknown relay target.' } });
   if (req.method !== t.method) return json(405, { error: { message: `Use ${t.method}.` } });
   const auth = req.headers.get('authorization') || '';
-  if (!/^Bearer\s+nvapi-[\w-]{10,}$/.test(auth)) return json(401, { error: { message: 'Missing or malformed NVIDIA key.' } });
+  // NVIDIA issues keys in more than one shape (nvapi-…, bearer_…); only check it looks like a token
+  if (!/^Bearer\s+[\w.~+\/=-]{10,400}$/.test(auth)) return json(401, { error: { message: 'Missing or malformed NVIDIA key.' } });
 
-  let body;
+  let body, stream = false;
   if (t.method === 'POST') {
     body = await req.text();
     if (body.length > 400_000) return json(413, { error: { message: 'Request too large.' } });
-    try { const b = JSON.parse(body); b.stream = false; body = JSON.stringify(b); } catch { return json(400, { error: { message: 'Bad JSON.' } }); }
+    try { const b = JSON.parse(body); stream = b.stream === true; body = JSON.stringify(b); } catch { return json(400, { error: { message: 'Bad JSON.' } }); }
   }
   try {
     const res = await fetch(t.url, {
       method: t.method,
-      headers: { Authorization: auth, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      headers: { Authorization: auth, Accept: stream ? 'text/event-stream' : 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body,
     });
-    return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': res.headers.get('content-type') || 'application/json', 'Cache-Control': 'no-store' } });
+    const type = res.headers.get('content-type') || 'application/json';
+    // streamed answers are passed straight through, chunk by chunk, so text appears as it's written
+    if (stream && res.ok && res.body && /event-stream/i.test(type)) {
+      return new Response(res.body, { status: 200, headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' } });
+    }
+    return new Response(await res.text(), { status: res.status, headers: { 'Content-Type': type, 'Cache-Control': 'no-store' } });
   } catch {
     return json(502, { error: { message: 'Couldn’t reach NVIDIA.' } });
   }

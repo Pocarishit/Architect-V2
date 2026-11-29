@@ -31,11 +31,6 @@ const IC = {
 };
 const REACTIONS = ['👍', '❤️', '😂', '🎉', '👏', '🔥', '😮', '✅'];
 const STUN = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
-// Nov 30: boards with a call I'm in. While any is live, <body> has .in-call, so the app keeps the Architect
-// Space mounted (a Blueprint asked for full screen opens in the Blueprints view instead of leaving the Space).
-const liveCalls = new Set();
-const markCall = (key, on) => { if (on) liveCalls.add(key); else liveCalls.delete(key); document.body.classList.toggle('in-call', liveCalls.size > 0); };
-export const inCall = () => liveCalls.size > 0;
 
 export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onInvite, addFiles }) {
   const offs = [];
@@ -359,18 +354,20 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   // it (mute state lives only there); it stays while the pointer moves onto it and follows the camera — floating
   // or attached to the canvas — until the pointer has left both.
   const ctlBar = h('div', { class: 'lv-hov', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
-  // Nov 30: the cameras and their hover controls live on the Architect workspace itself (above the sidebar's
-  // Variables / Path views and the Blueprints view), not inside this board's page — so switching tabs, or to
-  // the other Space, never hides or drops the call. Feeds attached to the canvas stay on their canvas.
-  const frame = page.closest('.space-host') || page;
-  float.classList.toggle('is-workspace', frame !== page); ctlBar.classList.toggle('is-workspace', frame !== page);
-  frame.append(float, ctlBar);
-  const frameRect = () => frame.getBoundingClientRect();
+  // Nov 30 — the floating cameras and their hover menu live on the Space's host, above every Architect tab
+  // (Variables, Path, Blueprints, your other Space), so the call stays visible and in reach wherever you go.
+  // Cameras attached to the canvas stay on that canvas (the world layer) and never show on other tabs.
+  const hostEl = () => page.closest('.space-host') || page;
+  const hostRect = () => hostEl().getBoundingClientRect();
+  const adopt = () => { const H = hostEl(); if (float.parentNode !== H) H.append(float); if (ctlBar.parentNode !== H) H.append(ctlBar); };
+  page.append(float, ctlBar);
+  const inCall = (window.__lvCalls ||= new Set());
+  offs.push(() => { inCall.delete(float); document.body.classList.toggle('lv-in-call', inCall.size > 0); });
   offs.push(() => { float.remove(); ctlBar.remove(); hovStop(); });
   let hovFeed = null, hovT = 0, hovRaf = 0;
   function hovPlace() {
     if (!hovFeed?.isConnected || !call) { hovHide(true); return; }
-    const pr = frameRect(), fr = hovFeed.getBoundingClientRect();
+    const pr = hostRect(), fr = hovFeed.getBoundingClientRect();
     const w = ctlBar.offsetWidth || 200, hgt = ctlBar.offsetHeight || 44;
     let x = fr.left - pr.left + fr.width / 2 - w / 2, y = fr.bottom - pr.top + 6;
     if (y + hgt > pr.height - 6) y = fr.top - pr.top - hgt - 6; // no room below: just above it
@@ -424,13 +421,14 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     return out;
   }
   function defaultSpot(i) {
-    const r = frameRect();
+    const r = hostRect();
     const d = 148;
     return { x: Math.max(12, r.width - d - 24 - i * (d + 14)), y: Math.max(64, r.height - d - 96), d };
   }
-  const callKey = {};
   function paintCalls() {
-    markCall(callKey, !!call);
+    adopt();
+    if (call) inCall.add(float); else inCall.delete(float);
+    document.body.classList.toggle('lv-in-call', inCall.size > 0);
     // floating circles
     const want = new Set();
     if (call) {
@@ -441,7 +439,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
         let n = float.querySelector(`.lv-feed[data-k="${CSS.escape(f.key)}"]`);
         if (!n) { n = h('div', { class: 'lv-feed', 'data-k': f.key, tabindex: 0 }); float.append(n); wireFloat(n, f.key); }
         const sp = pos[f.key] || defaultSpot(i);
-        const r = frameRect();
+        const r = hostRect();
         const d = Math.max(84, Math.min(320, sp.d || 148));
         n.style.width = n.style.height = `${d}px`;
         n.style.left = `${Math.max(0, Math.min(r.width - d, sp.x))}px`;
@@ -479,7 +477,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     n.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
-      const r = frameRect();
+      const r = hostRect();
       const x0 = e.clientX, y0 = e.clientY, l0 = parseFloat(n.style.left) || 0, t0 = parseFloat(n.style.top) || 0;
       n.setPointerCapture(e.pointerId); n.classList.add('is-dragging');
       const mv = (ev) => {
@@ -667,7 +665,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     known.delete(id);
     paintCalls();
   }
-  offs.push(() => { if (call) leaveCall(); markCall(callKey, false); page.querySelector('.lv-joinpill')?.remove(); });
+  offs.push(() => { if (call) leaveCall(); page.querySelector('.lv-joinpill')?.remove(); });
 
   /* ---------------- incoming ---------------- */
   offs.push(editor.on('collab-x', async (p) => {

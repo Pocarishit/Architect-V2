@@ -6,22 +6,14 @@
 // already said stays where it went, and the view on screen doesn't change.
 //   · Architect Space / Path → the Space's Voice chat (read out loud for everyone there, as before).
 //   · Variables → the Variables chat that's open on screen (if none is, it says so instead of sending).
-// Nov 30 — the composer chip is a destination picker: it shows where the next message goes (e.g. RADICAL
-// USEFULNESS) and can pick any Variables chat in any of your spaces, not just the one on screen. The chip and
-// ROUTE TO are one setting. A message goes where the chip says at the moment you press Send; sent messages
-// keep the destination they went to.
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { toast } from '../core/ui.js';
 import { store, uid } from '../core/util.js';
 import { speak } from './chat.js';
-import { myVars, setMyVars, loadMyVars } from '../data/myvars.js';
+import { myVars, myVarsSource } from '../data/myvars.js';
+import { foreignCats, sharedSource } from '../data/varshare.js';
 
-const DESTS = [
-  { id: 'space', label: 'Architect Space' },
-  { id: 'variables', label: 'Variables' },
-  { id: 'path', label: 'Path' },
-];
 const NS = 'http://www.w3.org/2000/svg';
 /** The waveform mark (five rounded bars). */
 export function waveIcon(size = 18) {
@@ -35,146 +27,140 @@ export function waveIcon(size = 18) {
 
 /**
  * mountVoicePanel({ host, me, spaceChat, varChat, viewNow })
- *   spaceChat(): { send(text) } for the Space's Voice chat (made on demand)
- *   varChat():   the open Variables chat { name(), send(text) } or null
+ *   spaceChat(mode?): { send(text) } for a Space's Voice chat — 'shared' (default) or 'personal'
+ *   varChat():   the open Variables chat { name(), entryId(), source, send(text) } or null
  *   viewNow():   'space' | 'variables' | 'path' | anything else (→ space) — where it's opened from
+ *
+ * Nov 30 — the chip beside the message box is the destination picker: any space, board or chat you can send to
+ * anywhere in Architect (the Architect Space, your Personal Space, Path, and every Variables chat of yours or
+ * shared with you), not only the tab on screen. The chip and ROUTE TO are the same choice; picking one never
+ * navigates or clears what you typed. A message goes where the chip says when you press Send, and what you
+ * already sent stays where it went.
  */
 export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   const logKey = `architect.vc.log.${me?.id || 'me'}`;
-  // dest: 'space' | 'path' | 'variables' (the chat open on screen) | 'var:<entryId>' (a specific chat)
-  let dest = 'space';
-  let picked = false; // you chose a destination: reopening the panel keeps it
+  let dest = { kind: 'space' };
   let open = false;
   const log = () => (store.get(logKey, []) || []).slice(-200);
 
-  /* ---------- every Variables chat you can send to ---------- */
-  function varChats() {
-    const d = myVars();
-    const secs = d?.sections || [];
-    const byId = new Map(secs.map((x) => [x.id, x]));
-    const topOf = (sid) => { let x = byId.get(sid); const seen = new Set(); while (x?.parent && !seen.has(x.id)) { seen.add(x.id); x = byId.get(x.parent); } return x || null; };
-    const out = (d?.entries || []).filter((e) => e && !e.kind && byId.has(e.section)).map((e) => {
-      const top = topOf(e.section), sec = byId.get(e.section);
-      return { id: `var:${e.id}`, entry: e.id, label: e.name || 'Chat', space: top?.name || 'Variables', sub: sec && sec !== top ? sec.name : '', organs: !!top?.organs };
-    }).filter((x) => !x.organs);
-    const count = new Map();
-    out.forEach((x) => count.set(x.label.toLowerCase(), (count.get(x.label.toLowerCase()) || 0) + 1));
-    out.forEach((x) => { x.dup = count.get(x.label.toLowerCase()) > 1; });
+  /* ---------- where you can send ---------- */
+  const srcOf = (key) => (key === 'mine' ? myVarsSource : sharedSource(key));
+  function topName(data, sectionId) {
+    const secs = data?.sections || [];
+    let s = secs.find((x) => x.id === sectionId);
+    const seen = new Set();
+    while (s?.parent && !seen.has(s.id)) { seen.add(s.id); s = secs.find((x) => x.id === s.parent) || null; }
+    return s || null;
+  }
+  function chatDests() {
+    const out = [];
+    const add = (key, data, owner) => {
+      for (const e of data?.entries || []) {
+        if (!e?.id) continue;
+        const top = topName(data, e.section);
+        if (!top || top.organs) continue; // the Organ chats stay private
+        out.push({ kind: 'var', src: key, entry: e.id, name: e.name || 'Untitled', parent: top.name || 'Space', owner });
+      }
+    };
+    add('mine', myVars(), null);
+    for (const it of foreignCats()) add(it.id, it.data, it.data?.owner || null);
     return out;
   }
-  const varById = (id) => varChats().find((x) => x.id === id) || null;
-  const destLabel = (id) => {
-    if (id === 'variables') { const v = varChat?.(); return v ? `Variables · ${v.name?.() || 'chat'}` : 'Variables'; }
-    if (String(id).startsWith('var:')) { const x = varById(id); return x ? (x.dup ? `${x.label} · ${x.space}` : x.label) : 'Variables chat'; }
-    return DESTS.find((d) => d.id === id)?.label || 'Architect Space';
-  };
-  // the chip says only the chat's name (the parent space only when two chats share a name)
-  const chipLabel = (id) => {
-    if (String(id).startsWith('var:')) return destLabel(id);
-    if (id === 'variables') { const v = varChat?.(); return v?.name?.() || 'Variables'; }
-    return destLabel(id);
-  };
+  function allDests() {
+    const base = [
+      { kind: 'space', name: 'Architect Space', group: 'Architect' },
+      { kind: 'personal', name: 'Personal Space', group: 'Architect' },
+      { kind: 'path', name: 'Path', group: 'Architect' },
+    ];
+    const chats = chatDests();
+    // the same name twice: show which space each one is in
+    const count = new Map();
+    for (const d of chats) count.set(d.name.toLowerCase(), (count.get(d.name.toLowerCase()) || 0) + 1);
+    for (const d of chats) d.dup = count.get(d.name.toLowerCase()) > 1;
+    return [...base, ...chats];
+  }
+  const sameDest = (a, b) => a && b && a.kind === b.kind && (a.kind !== 'var' || (a.src === b.src && a.entry === b.entry));
+  function liveName(d) {
+    if (d.kind !== 'var') return d.name || { space: 'Architect Space', personal: 'Personal Space', path: 'Path' }[d.kind] || 'Architect Space';
+    const e = (srcOf(d.src).get()?.entries || []).find((x) => x.id === d.entry);
+    return e?.name || d.name || 'Chat';
+  }
+  const destLabel = (d) => liveName(d) + (d.kind === 'var' && d.dup ? ` · ${d.parent}` : '');
 
   const routeBtn = h('button', { type: 'button', class: 'vc-route', 'aria-haspopup': 'listbox', 'aria-label': 'Route to' });
   const list = h('div', { class: 'vc-log', role: 'log', 'aria-live': 'polite' });
   const input = h('input', { class: 'vc-input', type: 'text', maxlength: 2000, placeholder: 'Say something…', 'aria-label': 'Say something', autocomplete: 'off' });
   const sendB = h('button', { type: 'button', class: 'vc-send', 'aria-label': 'Send', title: 'Send (Enter)' }, icon('send', 14));
-  const chip = h('button', { type: 'button', class: 'vc-chip vc-chip-btn', 'aria-haspopup': 'listbox' });
+  const chip = h('button', { type: 'button', class: 'vc-chip vc-chip-pick', 'aria-haspopup': 'listbox' });
   const box = h('div', { class: 'vc-box' }, h('span', { class: 'vc-box-ic' }, waveIcon(15)), chip, input, sendB);
-  const pick = h('div', { class: 'vc-pick', role: 'listbox', 'aria-label': 'Send to', hidden: true });
+  const pick = h('div', { class: 'vc-pick', role: 'listbox', hidden: true });
+  const routeWrap = h('div', { class: 'vc-routewrap' }, routeBtn);
+  const foot = h('div', { class: 'vc-foot' }, box);
   const panel = h('aside', { class: 'vc-panel', role: 'dialog', 'aria-label': 'Voice Chat', hidden: true },
     h('header', { class: 'vc-head' },
       h('span', { class: 'vc-title' }, waveIcon(16), h('b', {}, 'Voice Chat'), h('span', { class: 'vc-tag' }, 'GLOBAL')),
       h('button', { type: 'button', class: 'vc-x', 'aria-label': 'Close Voice Chat', title: 'Close', onclick: () => setOpen(false) }, icon('close', 15))),
-    h('div', { class: 'vc-routerow' }, h('span', { class: 'vc-routelab' }, 'ROUTE TO'), h('div', { class: 'vc-routewrap' }, routeBtn)),
+    h('div', { class: 'vc-routerow' }, h('span', { class: 'vc-routelab' }, 'ROUTE TO'), routeWrap),
     list,
-    h('div', { class: 'vc-foot' }, box),
-    pick);
+    foot);
   host.append(panel);
 
   function paintRoute() {
-    routeBtn.replaceChildren(icon('share', 13), h('span', {}, destLabel(dest)), icon('chevronDown', 13));
-    routeBtn.title = `New messages go to ${destLabel(dest)}`;
-    chip.replaceChildren(h('span', {}, chipLabel(dest).toUpperCase()), icon('chevronDown', 11));
-    chip.title = `Sending to ${destLabel(dest)} — click to change`;
-    chip.setAttribute('aria-label', `Send to: ${destLabel(dest)}. Change destination`);
-    input.setAttribute('aria-label', `Say something to ${destLabel(dest)}`);
+    const label = destLabel(dest);
+    routeBtn.replaceChildren(icon('share', 13), h('span', {}, label), icon('chevronDown', 13));
+    routeBtn.title = `New messages go to ${label}`;
+    chip.replaceChildren(h('span', {}, label.toUpperCase()), icon('chevronDown', 10));
+    chip.title = `Sending to ${label} — click to change`;
+    chip.setAttribute('aria-label', `Destination: ${label}. Change`);
+    input.setAttribute('aria-label', `Say something to ${label}`);
   }
-  function choose(id) {
-    dest = id; picked = true;
-    closePick();
-    paintRoute(); // the chip and ROUTE TO together; the draft stays, nothing navigates
-    input.focus({ preventScroll: true });
-  }
-  let pickAnchor = null, query = '';
-  function closePick() { pick.hidden = true; pickAnchor?.setAttribute('aria-expanded', 'false'); pickAnchor = null; }
+  let query = '';
   function paintPick() {
     const q = query.trim().toLowerCase();
-    const opt = (id, label, sub) => h('button', {
-      type: 'button', role: 'option', class: ['vc-opt', id === dest && 'is-on'], 'aria-selected': String(id === dest), 'data-id': id,
-      onclick: () => choose(id),
-    }, h('span', { class: 'vc-opt-txt' }, h('span', {}, label), sub ? h('small', {}, sub) : null), id === dest ? icon('check', 13) : null);
-    const spaces = DESTS.filter((d) => !q || d.label.toLowerCase().includes(q));
-    const chats = varChats().filter((x) => !q || x.label.toLowerCase().includes(q) || x.space.toLowerCase().includes(q));
-    const groups = new Map();
-    for (const x of chats) { if (!groups.has(x.space)) groups.set(x.space, []); groups.get(x.space).push(x); }
-    const search = h('input', { class: 'vc-pick-search', type: 'search', placeholder: 'Find a chat or space…', value: query, 'aria-label': 'Find a destination', autocomplete: 'off',
-      oninput: (e) => { query = e.target.value; const at = e.target.selectionStart; paintPick(); const s2 = pick.querySelector('.vc-pick-search'); s2?.focus(); try { s2?.setSelectionRange(at, at); } catch {} },
-      onkeydown: (e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); closePick(); input.focus(); }
-        if (e.key === 'Enter') { e.preventDefault(); pick.querySelector('.vc-opt')?.click(); }
-        if (e.key === 'ArrowDown') { e.preventDefault(); pick.querySelector('.vc-opt')?.focus(); }
-      } });
-    const body = h('div', { class: 'vc-pick-list' },
-      spaces.length ? h('div', { class: 'vc-pick-head' }, 'SPACES') : null,
-      ...spaces.map((d) => opt(d.id, d.id === 'variables' ? 'Open Variables chat' : d.label, d.id === 'space' ? 'Read out loud in the Space' : d.id === 'path' ? 'The Space’s Voice chat' : 'Whichever chat is on screen')),
-      ...[...groups.entries()].flatMap(([space, xs]) => [h('div', { class: 'vc-pick-head' }, space.toUpperCase()), ...xs.map((x) => opt(x.id, x.label, x.sub))]),
-      !spaces.length && !chats.length ? h('div', { class: 'vc-pick-none' }, 'Nothing matches.') : null);
-    pick.replaceChildren(search, body);
+    const all = allDests().filter((d) => !q || `${d.name} ${d.parent || ''}`.toLowerCase().includes(q));
+    const opt = (d) => {
+      const on = sameDest(d, dest);
+      return h('button', {
+        type: 'button', role: 'option', class: ['vc-opt', on && 'is-on'], 'aria-selected': String(on),
+        onclick: () => choose(d),
+      }, h('span', { class: 'vc-opt-name' }, d.name), d.kind === 'var' && d.dup ? h('small', { class: 'vc-opt-parent' }, d.parent) : null, on ? icon('check', 13) : null);
+    };
+    const groups = [];
+    const arch = all.filter((d) => d.kind !== 'var');
+    if (arch.length) groups.push(h('div', { class: 'vc-pick-head' }, 'ARCHITECT'), ...arch.map(opt));
+    const bySpace = new Map();
+    for (const d of all.filter((x) => x.kind === 'var')) { const k = `${d.src}|${d.parent}`; if (!bySpace.has(k)) bySpace.set(k, []); bySpace.get(k).push(d); }
+    for (const [k, ds] of bySpace) {
+      const d0 = ds[0];
+      groups.push(h('div', { class: 'vc-pick-head' }, `${d0.parent.toUpperCase()}${d0.owner ? ` · ${String(d0.owner).toUpperCase()}` : ''}`), ...ds.map(opt));
+      void k;
+    }
+    if (!all.length) groups.push(h('div', { class: 'vc-pick-none' }, 'Nothing matches.'));
+    const search = h('input', { class: 'vc-pick-q', type: 'search', placeholder: 'Find a space or chat…', value: query, 'aria-label': 'Find a destination', autocomplete: 'off' });
+    search.addEventListener('input', () => { query = search.value; const pos = search.selectionStart; paintPick(); const s2 = pick.querySelector('.vc-pick-q'); s2?.focus(); try { s2?.setSelectionRange(pos, pos); } catch {} });
+    search.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); closePick(); input.focus(); }
+      else if (e.key === 'Enter') { e.preventDefault(); pick.querySelector('.vc-opt')?.click(); }
+    });
+    pick.replaceChildren(search, h('div', { class: 'vc-pick-list' }, ...groups));
   }
-  function openPick(anchor) {
-    if (!pick.hidden && pickAnchor === anchor) { closePick(); return; }
-    query = '';
-    loadMyVars().catch(() => {}).finally(() => { if (!pick.hidden) paintPick(); });
-    paintPick();
-    pick.hidden = false;
-    pickAnchor?.setAttribute('aria-expanded', 'false');
-    pickAnchor = anchor; anchor.setAttribute('aria-expanded', 'true');
-    // place it against the button that opened it: under ROUTE TO, or above the composer chip
-    const pr = panel.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
-    const w = Math.min(300, pr.width - 24);
-    pick.style.width = `${w}px`;
-    pick.style.left = `${Math.max(12, Math.min(pr.width - w - 12, ar.left - pr.left))}px`;
-    const below = anchor === routeBtn;
-    pick.classList.toggle('is-up', !below);
-    if (below) { pick.style.top = `${ar.bottom - pr.top + 6}px`; pick.style.bottom = ''; pick.style.maxHeight = `${Math.max(160, pr.bottom - ar.bottom - 24)}px`; }
-    else { pick.style.bottom = `${pr.bottom - ar.top + 8}px`; pick.style.top = ''; pick.style.maxHeight = `${Math.max(160, ar.top - pr.top - 24)}px`; }
-    requestAnimationFrame(() => pick.querySelector('.vc-pick-search')?.focus({ preventScroll: true }));
+  function choose(d) {
+    dest = { ...d };
+    closePick(); paintRoute();
+    input.focus(); // the draft stays as it is
   }
-  routeBtn.addEventListener('click', () => openPick(routeBtn));
-  chip.addEventListener('click', () => openPick(chip));
-  pick.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    const opts = [...pick.querySelectorAll('.vc-opt')];
-    const i = opts.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown' && i >= 0) { e.preventDefault(); opts[Math.min(opts.length - 1, i + 1)]?.focus(); }
-    else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); if (i === 0) pick.querySelector('.vc-pick-search')?.focus(); else opts[i - 1]?.focus(); }
-    else if (e.key === 'Escape') { e.preventDefault(); closePick(); input.focus(); }
-  });
+  function closePick() { pick.hidden = true; query = ''; }
+  function openPick(where) {
+    if (!pick.hidden && pick.parentElement === where) { closePick(); return; }
+    where.append(pick);
+    pick.classList.toggle('is-up', where === foot);
+    query = ''; paintPick(); pick.hidden = false;
+    requestAnimationFrame(() => { pick.querySelector('.vc-opt.is-on')?.scrollIntoView({ block: 'nearest' }); pick.querySelector('.vc-pick-q')?.focus(); });
+  }
+  routeBtn.addEventListener('click', () => openPick(routeWrap));
+  chip.addEventListener('click', () => openPick(foot));
   panel.addEventListener('pointerdown', (e) => { if (!pick.hidden && !pick.contains(e.target) && !routeBtn.contains(e.target) && !chip.contains(e.target)) closePick(); });
-
-  /* ---------- sending to a chat that isn't on screen ---------- */
-  function sendToEntry(entryId, text) {
-    // the chat is open somewhere: send through it (it shows Sending… / Not sent like a typed message)
-    const onScreen = varChat?.();
-    const d = myVars();
-    const e = d?.entries?.find((x) => x.id === entryId);
-    if (!e) throw new Error('That chat isn’t there any more — pick another destination.');
-    if (onScreen?.entryId?.() === entryId) { onScreen.send(text); return; }
-    const n = { id: uid(), by: me?.id || null, name: me?.username || '', ts: Date.now(), text: text.slice(0, 4000), files: [] };
-    setMyVars({ entries: d.entries.map((x) => (x.id === entryId ? { ...x, notes: [...(x.notes || []), n].slice(-600) } : x)) }); // same cap as Variables (MAX_NOTES)
-  }
 
   function paintLog() {
     const items = log();
@@ -183,7 +169,7 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
       return;
     }
     list.replaceChildren(...items.map((m) => h('div', { class: 'vc-msg' },
-      h('div', { class: 'vc-meta' }, h('span', { class: 'vc-to' }, `→ ${m.toLabel || destLabel(m.dest)}`), h('time', {}, new Date(m.ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))),
+      h('div', { class: 'vc-meta' }, h('span', { class: 'vc-to' }, `→ ${m.toLabel || destLabel(m.to || { kind: m.dest === 'variables' ? 'space' : m.dest || 'space' })}`), h('time', {}, new Date(m.ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))),
       h('div', { class: 'vc-bubble' }, m.text))));
     list.scrollTop = list.scrollHeight;
   }
@@ -191,25 +177,24 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   function submit() {
     const text = input.value.trim();
     if (!text) return;
-    const to = dest; // where the chip points right now — later changes never move this message
+    const to = { ...dest }; // where the chip points right now
     const toLabel = destLabel(to);
     try {
-      if (String(to).startsWith('var:')) {
-        sendToEntry(to.slice(4), text);
-        speak({ id: `vc-${Date.now()}`, text }, { force: true });
-      } else if (to === 'variables') {
-        const v = varChat?.();
-        if (!v) { toast('No Variables chat is open — open one, or pick another space.', { tone: 'error', ms: 3200 }); return; }
-        v.send(text);
+      if (to.kind === 'var') {
+        const src = srcOf(to.src);
+        const cur = src.get();
+        if (!cur || !(cur.entries || []).some((e) => e.id === to.entry)) { toast(`“${toLabel}” isn’t there any more — pick another destination.`, { tone: 'error', ms: 3600 }); return; }
+        const n = { id: uid(), by: me?.id || null, name: me?.username || '', ts: Date.now(), text: text.slice(0, 4000), files: [] };
+        src.set({ entries: cur.entries.map((e) => (e.id === to.entry ? { ...e, notes: [...(e.notes || []), n].slice(-600) } : e)) });
         speak({ id: `vc-${Date.now()}`, text }, { force: true });
       } else {
-        const vc = spaceChat?.();
-        if (!vc) { toast('There’s no Voice chat here yet.', { tone: 'error' }); return; }
+        const vc = spaceChat?.(to.kind === 'personal' ? 'personal' : 'shared');
+        if (!vc) { toast(to.kind === 'personal' ? 'Open your Personal Space once, then it can receive messages.' : 'There’s no Voice chat here yet.', { tone: 'error', ms: 3200 }); return; }
         vc.send(text);
       }
     } catch (e) { toast(e?.message || 'That didn’t send.', { tone: 'error' }); return; }
     input.value = '';
-    store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest: to, toLabel }].slice(-200));
+    store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest: to.kind, to, toLabel }].slice(-200));
     paintLog();
   }
   input.addEventListener('keydown', (e) => {
@@ -225,14 +210,15 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   function setOpen(on) {
     open = !!on;
     if (open) {
-      if (!picked || (String(dest).startsWith('var:') && !varById(dest))) {
-        // where you opened it from: the Variables chat on screen (as that chat), the Path, or the Space
-        const v = viewNow?.();
-        const on = v === 'variables' ? varChat?.()?.entryId?.() : null;
-        dest = on && varById(`var:${on}`) ? `var:${on}` : v === 'variables' || v === 'path' ? v : 'space';
-      }
+      // it starts where you opened it from: the Variables chat on screen, Path, or the Architect Space
+      const v = viewNow?.();
+      const vchat = v === 'variables' ? varChat?.() : null;
+      const id = vchat?.entryId?.();
+      if (vchat && id) {
+        const key = vchat.source?.itemId || 'mine';
+        dest = allDests().find((d) => d.kind === 'var' && d.src === key && d.entry === id) || { kind: 'var', src: key, entry: id, name: vchat.name?.() || 'Chat', parent: '' };
+      } else dest = v === 'path' ? { kind: 'path' } : { kind: 'space' };
       paintRoute(); paintLog(); closePick();
-      loadMyVars().then(() => { if (open) paintRoute(); }).catch(() => {});
     }
     panel.hidden = !open;
     panel.classList.toggle('is-in', open);

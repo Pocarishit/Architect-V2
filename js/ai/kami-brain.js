@@ -87,8 +87,13 @@ export const PROVIDERS = {
   openrouter: { label: 'OpenRouter', model: 'openrouter/auto' },
   openai: { label: 'OpenAI', model: 'gpt-4.1-mini' },
 };
-export const cleanKey = (key) => String(key || '').replace(/^["'\s]+|["'\s,;]+$/g, '').replace(/\s+/g, '');
-export function providerOf(key, forced) {
+// Nov 30: a key pasted with its header around it ("Authorization: Bearer …", "Bearer …") is trimmed to the key.
+export const cleanKey = (key) => String(key || '')
+  .replace(/^\s*(authorization\s*:\s*)?bearer\s+/i, '')
+  .replace(/^["'\s]+|["'\s,;]+$/g, '').replace(/\s+/g, '');
+// models that live on NVIDIA's catalogue, for keys whose service can't be told from the key itself
+const NV_MODEL = /\/|glm|nemotron|llama|kimi|deepseek|qwen|mistral|mixtral|gemma|phi-|minimax|gpt-oss/i;
+export function providerOf(key, forced, model) {
   if (forced && PROVIDERS[forced]) return cleanKey(key) ? forced : null;
   const k = cleanKey(key);
   if (!k) return null;
@@ -99,10 +104,25 @@ export function providerOf(key, forced) {
   if (k.startsWith('gsk_')) return 'groq';
   if (k.startsWith('sk-or-')) return 'openrouter';
   if (k.startsWith('sk-')) return 'openai';
+  // anything else (NVIDIA hands out keys in more than one shape): NVIDIA if its model is one of theirs
+  if (model && NV_MODEL.test(model)) return 'nvidia';
+  if (/^bearer_/i.test(k)) return 'nvidia';
   return null;
 }
 
 class KeyError extends Error { constructor(msg, kind, status) { super(msg); this.kind = kind; this.status = status; } }
+
+function classify(status, text, data) {
+  const msg = String(data?.error?.message || data?.error?.detail || (typeof data?.error === 'string' ? data.error : '') || data?.detail || data?.message || text || '').slice(0, 300) || `HTTP ${status}`;
+  // Nov 30: "overloaded" / "high demand" means the model is busy right now — not that your key ran out
+  const busy = status === 503 || status === 529 || /overload|high demand|currently unavailable|try again later|capacity|temporarily/i.test(msg);
+  const quota = !busy && (status === 429 || status === 402 || /quota|exceed|insufficient|credit|billing|rate.?limit|exhausted/i.test(msg));
+  const auth = status === 401 || status === 403 || /api.?key|unauthori[sz]ed|permission|invalid.*key|authentication/i.test(msg);
+  const model = status === 404 || /model.*(not.?found|does not exist|unsupported|not available)|unknown model|no such model/i.test(msg);
+  return new KeyError(msg, busy ? 'busy' : quota ? 'quota' : auth ? 'auth' : model ? 'model' : status >= 500 ? 'server' : 'other', status);
+}
+const relayMissing = (url, res, text, data) => url.startsWith('/api/kami') && (res.status === 404 || res.status === 405 || (data === null && /<html/i.test(text)));
+const RELAY_MSG = 'NVIDIA keys need the /api/kami relay on your Vercel site. Push api/kami.js from the update, then try again.';
 
 async function post(url, headers, body, ms = 60_000) {
   const ctl = new AbortController();
@@ -117,17 +137,63 @@ async function post(url, headers, body, ms = 60_000) {
   } finally { clearTimeout(stop); }
   const text = await res.text();
   let data = null; try { data = JSON.parse(text); } catch {}
-  if (url.startsWith('/api/kami') && (res.status === 404 || res.status === 405 || (data === null && /<html/i.test(text)))) {
-    throw new KeyError('NVIDIA keys need the /api/kami relay on your Vercel site. Push api/kami.js from the update, then try again.', 'relay', res.status);
-  }
-  if (!res.ok) {
-    const msg = String(data?.error?.message || data?.error || data?.detail || data?.message || text || res.statusText).slice(0, 300);
-    const quota = res.status === 429 || res.status === 402 || /quota|exceed|insufficient|credit|billing|rate.?limit|exhausted/i.test(msg);
-    const auth = res.status === 401 || res.status === 403 || /api.?key|unauthori[sz]ed|permission|invalid.*key/i.test(msg);
-    const model = res.status === 404 || /model.*(not.?found|does not exist|unsupported)/i.test(msg);
-    throw new KeyError(msg, quota ? 'quota' : auth ? 'auth' : model ? 'model' : res.status >= 500 ? 'server' : 'other', res.status);
-  }
+  if (relayMissing(url, res, text, data)) throw new KeyError(RELAY_MSG, 'relay', res.status);
+  if (!res.ok) throw classify(res.status, text, data);
   return data;
+}
+
+/**
+ * Nov 30 — streamed answers: text shows as it's written instead of after the whole reply.
+ * Reads a server-sent-events body and hands each JSON event to onEvent. Gives up if nothing arrives for
+ * `firstMs` (first byte) or `idleMs` (between chunks).
+ */
+async function streamPost(url, headers, body, onEvent, { firstMs = 30_000, idleMs = 30_000 } = {}) {
+  const ctl = new AbortController();
+  let timer = setTimeout(() => ctl.abort(), firstMs);
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...headers }, body: JSON.stringify(body), signal: ctl.signal });
+  } catch {
+    clearTimeout(timer);
+    throw new KeyError(ctl.signal.aborted ? 'The model took too long to start answering.' : 'Can’t reach the model. Check your connection.', 'network', 0);
+  }
+  if (!res.ok || !res.body) {
+    clearTimeout(timer);
+    const text = await res.text().catch(() => '');
+    let data = null; try { data = JSON.parse(text); } catch {}
+    if (relayMissing(url, res, text, data)) throw new KeyError(RELAY_MSG, 'relay', res.status);
+    throw classify(res.status, text, data);
+  }
+  // some servers ignore "stream" and answer in one piece
+  if (!/event-stream/i.test(res.headers.get('content-type') || '')) {
+    clearTimeout(timer);
+    const text = await res.text();
+    let data = null; try { data = JSON.parse(text); } catch {}
+    if (data) onEvent(data, true);
+    return;
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  try {
+    for (;;) {
+      clearTimeout(timer); timer = setTimeout(() => ctl.abort(), idleMs);
+      let r;
+      try { r = await reader.read(); } catch { throw new KeyError('The answer stopped coming through.', ctl.signal.aborted ? 'network' : 'server', 0); }
+      if (r.done) break;
+      buf += dec.decode(r.value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let ev = null; try { ev = JSON.parse(payload); } catch { continue; }
+        if (ev?.error) throw classify(Number(ev.error.code) || 500, '', ev);
+        onEvent(ev, false);
+      }
+    }
+  } finally { clearTimeout(timer); try { reader.releaseLock(); } catch {} }
 }
 
 // ── model discovery (Nov 29h): providers retire model names, so "auto" asks the key which models exist ──
@@ -150,31 +216,74 @@ async function geminiModels(key) {
   const d = await post(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=${encodeURIComponent(key)}`, {}, undefined, 15_000);
   return (d?.models || []).map((m) => ({ id: String(m.name || '').replace(/^models\//, ''), methods: m.supportedGenerationMethods || [] }));
 }
+// Nov 30: Gemini keeps a short list of chat models, best first, so a busy model ("high demand") falls back to
+// the next one instead of failing.
+async function geminiChatList(key) {
+  const all = read(MKEY, {});
+  const tag = `gemini:list:${keyTag(key)}`;
+  if (all[tag]?.exp > Date.now() && all[tag].list?.length) return all[tag].list;
+  let list = [];
+  try {
+    const ms = (await geminiModels(key)).filter((m) => m.methods.includes('generateContent'));
+    const chat = ms.filter((m) => /^gemini-[\d.]+-flash/i.test(m.id) && !/tts|image|live|audio|embed|exp|thinking|robotics|computer/i.test(m.id));
+    // stable before preview; the newest Flash first; full Flash before Flash-Lite
+    chat.sort((a, b) => (/preview/.test(a.id) - /preview/.test(b.id)) || verOf(b.id) - verOf(a.id) || (/lite/.test(a.id) - /lite/.test(b.id)));
+    list = chat.map((m) => m.id);
+    // keep a Flash-Lite near the front of the fallbacks: it's the least likely to be busy
+    const lite = list.find((id) => /lite/.test(id) && !/preview/.test(id));
+    if (lite) list = [...list.filter((id) => id !== lite).slice(0, 1), lite, ...list.filter((id) => id !== lite).slice(1)];
+  } catch (e) {
+    if (e.kind === 'auth' || e.kind === 'quota') throw e;
+  }
+  if (!list.length) list = ['gemini-flash-latest', 'gemini-flash-lite-latest'];
+  list = list.slice(0, 5);
+  const now = read(MKEY, {}); now[tag] = { list, exp: Date.now() + 24 * 3600_000 }; write(MKEY, now);
+  return list;
+}
 export async function geminiModel(key, kind = 'chat') {
+  if (kind === 'chat') return (await geminiChatList(key))[0];
   const c = cachedModel('gemini', key, kind);
   if (c) return c;
   let pick = null;
   try {
     const list = (await geminiModels(key)).filter((m) => m.methods.includes('generateContent'));
-    if (kind === 'tts') {
-      const tts = list.filter((m) => /tts/i.test(m.id));
-      tts.sort((a, b) => (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || verOf(b.id) - verOf(a.id));
-      pick = tts[0]?.id;
-    } else {
-      const chat = list.filter((m) => /^gemini-[\d.]+-flash/i.test(m.id) && !/tts|image|live|audio|embed|exp|thinking|robotics|computer/i.test(m.id));
-      // stable before preview; then the newest Flash; full Flash before Flash-Lite
-      chat.sort((a, b) => (/preview/.test(a.id) - /preview/.test(b.id)) || verOf(b.id) - verOf(a.id) || (/lite/.test(a.id) - /lite/.test(b.id)));
-      pick = chat[0]?.id;
-    }
+    const tts = list.filter((m) => /tts/i.test(m.id));
+    tts.sort((a, b) => (/flash/.test(b.id) - /flash/.test(a.id)) || (/lite/.test(a.id) - /lite/.test(b.id)) || verOf(b.id) - verOf(a.id));
+    pick = tts[0]?.id;
   } catch (e) {
     if (e.kind === 'auth' || e.kind === 'quota') throw e;
   }
-  pick = pick || (kind === 'tts' ? 'gemini-3.1-flash-tts-preview' : 'gemini-flash-latest');
+  pick = pick || 'gemini-3.1-flash-tts-preview';
   rememberModel('gemini', key, pick, kind);
   return pick;
 }
+// a model that just said "busy" sits out for a minute (on this device)
+const BUSY = new Map();
+const isBusy = (m) => (BUSY.get(m) || 0) > Date.now();
+const markBusy = (m) => BUSY.set(m, Date.now() + 60_000);
 
 const NV_PREFER = [/llama-3\.3-70b-instruct$/i, /nemotron.*super/i, /llama-3\.1-70b-instruct$/i, /qwen.*instruct/i, /kimi/i, /deepseek/i, /mistral.*large/i, /nemotron/i];
+async function nvidiaIds(key) {
+  const all = read(MKEY, {});
+  if (all['nvidia:ids']?.exp > Date.now()) return all['nvidia:ids'].ids;
+  const d = await post('/api/kami?to=nvidia&path=models', { Authorization: `Bearer ${key}` }, undefined, 15_000);
+  const ids = (d?.data || []).map((m) => m.id).filter(Boolean);
+  const now = read(MKEY, {}); now['nvidia:ids'] = { ids, exp: Date.now() + 24 * 3600_000 }; write(MKEY, now);
+  return ids;
+}
+// Nov 30: a model typed without its publisher ("glm-5.3-flash") is matched to NVIDIA's full id ("z-ai/glm-5.3-flash")
+async function nvidiaResolve(key, typed) {
+  const want = String(typed || '').trim();
+  if (!want || want.includes('/')) return want;
+  try {
+    const ids = await nvidiaIds(key);
+    const w = want.toLowerCase();
+    return ids.find((id) => id.toLowerCase().endsWith(`/${w}`))
+      || ids.find((id) => id.toLowerCase().split('/').pop().startsWith(w))
+      || ids.find((id) => id.toLowerCase().includes(w))
+      || want;
+  } catch { return want; }
+}
 async function nvidiaModel(key) {
   const c = cachedModel('nvidia', key);
   if (c) return c;
@@ -194,64 +303,125 @@ async function nvidiaModel(key) {
 
 const stripThink = (t) => String(t || '').replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*?<\/think>/i, '').trim();
 
-async function askOnce(provider, key, model, system, messages) {
+// thinking makes answers slow; Kami's answers are short lookups, so it's kept to a minimum
+function geminiThinking(model) {
+  if (/gemini-2\.5/i.test(model)) return { thinkingBudget: 0 };
+  if (/gemini-3/i.test(model)) return { thinkingLevel: 'low' };
+  return null;
+}
+const NO_THINK = new Set(); // models that refused the thinking setting
+// streamed text from a reasoning model: hide everything until its <think> block closes
+const visibleText = (raw) => {
+  const t = String(raw || '');
+  if (/<think>/i.test(t) && !/<\/think>/i.test(t)) return '';
+  return stripThink(t);
+};
+
+async function askOnce(provider, key, model, system, messages, onText) {
+  let raw = '';
+  const emit = (piece) => { if (!piece) return; raw += piece; onText?.(provider === 'gemini' || provider === 'anthropic' ? raw : visibleText(raw)); };
   if (provider === 'gemini') {
-    const d = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`, {}, {
+    const think = NO_THINK.has(model) ? null : geminiThinking(model);
+    const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      // newer Gemini models think before answering, and thinking counts toward this limit — keep it roomy
-      generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
-    });
-    const cand = d?.candidates?.[0];
-    const text = (cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('').trim();
-    if (!text && (d?.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY')) throw new KeyError('Gemini blocked this answer for safety reasons.', 'other', 200);
-    return text;
+      generationConfig: { temperature: 0.4, maxOutputTokens: 4096, ...(think ? { thinkingConfig: think } : {}) },
+    };
+    let blocked = false;
+    try {
+      await streamPost(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(key)}`, {}, body, (d) => {
+        const cand = d?.candidates?.[0];
+        if (d?.promptFeedback?.blockReason || cand?.finishReason === 'SAFETY') blocked = true;
+        emit((cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''));
+      }, { firstMs: 25_000, idleMs: 20_000 });
+    } catch (e) {
+      if (think && e.status === 400 && /thinking/i.test(e.message)) { NO_THINK.add(model); return askOnce(provider, key, model, system, messages, onText); }
+      throw e;
+    }
+    if (!raw.trim() && blocked) throw new KeyError('Gemini blocked this answer for safety reasons.', 'other', 200);
+    return raw.trim();
   }
   if (provider === 'anthropic') {
-    const d = await post('https://api.anthropic.com/v1/messages', {
+    await streamPost('https://api.anthropic.com/v1/messages', {
       'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
-    }, { model, system, messages, max_tokens: 1200, temperature: 0.3 });
-    return (d?.content || []).map((p) => p.text || '').join('').trim();
+    }, { model, system, messages, max_tokens: 1200, temperature: 0.3, stream: true }, (d, whole) => {
+      if (whole) emit((d?.content || []).map((p) => p.text || '').join(''));
+      else if (d?.type === 'content_block_delta') emit(d.delta?.text || '');
+    });
+    return raw.trim();
   }
-  const body = { model, temperature: 0.3, max_tokens: provider === 'nvidia' ? 2048 : 1200, messages: [{ role: 'system', content: system }, ...messages] };
+  const noThinkKw = provider === 'nvidia' && !NO_THINK.has(`nv:${model}`);
+  const body = {
+    model, temperature: 0.3, max_tokens: provider === 'nvidia' ? 2048 : 1200, stream: true,
+    messages: [{ role: 'system', content: system }, ...messages],
+    // reasoning models on NVIDIA (GLM, DeepSeek, Qwen…) answer much faster with thinking off
+    ...(noThinkKw ? { chat_template_kwargs: { thinking: false, enable_thinking: false } } : {}),
+  };
+  const onChunk = (d, whole) => {
+    if (whole) emit(d?.choices?.[0]?.message?.content || '');
+    else emit(d?.choices?.[0]?.delta?.content || '');
+  };
   if (provider === 'nvidia') {
-    const d = await post('/api/kami?to=nvidia&path=chat', { Authorization: `Bearer ${key}` }, body, 90_000);
-    return stripThink(d?.choices?.[0]?.message?.content);
+    try {
+      await streamPost('/api/kami?to=nvidia&path=chat', { Authorization: `Bearer ${key}` }, body, onChunk, { firstMs: 45_000, idleMs: 30_000 });
+    } catch (e) {
+      if (noThinkKw && e.status === 400 && !raw) { NO_THINK.add(`nv:${model}`); return askOnce(provider, key, model, system, messages, onText); }
+      throw e;
+    }
+    return stripThink(raw);
   }
   const base = provider === 'groq' ? 'https://api.groq.com/openai/v1' : provider === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1';
   const extra = provider === 'openrouter' ? { 'HTTP-Referer': location.origin, 'X-Title': 'Architect' } : {};
-  const d = await post(`${base}/chat/completions`, { Authorization: `Bearer ${key}`, ...extra }, body);
-  return stripThink(d?.choices?.[0]?.message?.content);
+  await streamPost(`${base}/chat/completions`, { Authorization: `Bearer ${key}`, ...extra }, body, onChunk);
+  return stripThink(raw);
 }
 
-async function ask(provider, key, model, system, messages) {
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function ask(provider, key, model, system, messages, onText) {
   const auto = !model || model === 'auto';
-  const pickModel = async () => (provider === 'gemini' ? geminiModel(key) : provider === 'nvidia' ? nvidiaModel(key) : PROVIDERS[provider].model);
-  const m = auto ? await pickModel() : model;
-  try {
-    return { text: await askOnce(provider, key, m, system, messages), model: m };
-  } catch (e) {
-    // the model was retired (remembered or typed in) → find the newest one that exists, once
-    if (e.kind === 'model' && (provider === 'gemini' || provider === 'nvidia')) {
-      forgetModels();
-      const m2 = await pickModel();
-      if (m2 !== m) return { text: await askOnce(provider, key, m2, system, messages), model: m2 };
+  // what to try, in order: Gemini's short list on auto; otherwise the model you typed (or the service's default)
+  let tries;
+  if (provider === 'gemini') tries = auto ? await geminiChatList(key) : [model];
+  else if (provider === 'nvidia') tries = [auto ? await nvidiaModel(key) : await nvidiaResolve(key, model)];
+  else tries = [auto ? PROVIDERS[provider].model : model];
+  const fresh = tries.filter((m) => !isBusy(m));
+  const order = fresh.length ? fresh : tries;
+  let lastErr = null;
+  for (let i = 0; i < order.length; i++) {
+    const m = order[i];
+    try {
+      return { text: await askOnce(provider, key, m, system, messages, onText), model: m };
+    } catch (e) {
+      lastErr = e;
+      if (e.kind === 'busy') {
+        markBusy(m);
+        // one more chance for a single model after a short breath; with a list, go straight to the next model
+        if (order.length === 1) { await pause(900); try { return { text: await askOnce(provider, key, m, system, messages, onText), model: m }; } catch (e2) { lastErr = e2; } }
+        continue;
+      }
+      // the model was retired (remembered or typed in) → find the newest one that exists, once
+      if (e.kind === 'model' && (provider === 'gemini' || provider === 'nvidia')) {
+        forgetModels();
+        const m2 = provider === 'gemini' ? (await geminiChatList(key))[0] : await nvidiaModel(key);
+        if (m2 && m2 !== m) return { text: await askOnce(provider, key, m2, system, messages, onText), model: m2 };
+      }
+      throw e;
     }
-    throw e;
   }
+  throw lastErr || new KeyError('No model could answer.', 'other', 0);
 }
 
 /** Send a tiny request with one slot's key. → { ok, model, message } */
 export async function testSlot(i) {
   const k = getSettings().keys[i];
-  const p = providerOf(k?.key, k?.provider);
+  const p = providerOf(k?.key, k?.provider, k?.model);
   if (!p) return { ok: false, message: k?.key ? 'Unknown key type — pick the service from the menu on the right.' : 'Empty.' };
   try {
     const r = await ask(p, cleanKey(k.key), (k.model || '').trim(), 'Reply with the single word: ready', [{ role: 'user', content: 'Status?' }]);
     resetSlot(i);
     return { ok: true, model: r.model, message: r.text ? `Works · ${r.model}` : `Answered empty · ${r.model}` };
   } catch (e) {
-    return { ok: false, message: `${e.kind === 'quota' ? 'Out of quota' : e.kind === 'auth' ? 'Refused' : e.kind === 'model' ? 'Model not found' : e.kind === 'relay' ? 'Relay missing' : 'Error'}${e.status ? ` (${e.status})` : ''}: ${e.message}` };
+    return { ok: false, message: `${e.kind === 'quota' ? 'Out of quota' : e.kind === 'busy' ? 'Busy right now' : e.kind === 'auth' ? 'Refused' : e.kind === 'model' ? 'Model not found' : e.kind === 'relay' ? 'Relay missing' : 'Error'}${e.status ? ` (${e.status})` : ''}: ${e.message}` };
   }
 }
 
@@ -263,7 +433,7 @@ export function resetSlot(i) { const r = rotation(); delete r.cool[i]; delete r.
 export function slotStatus(i) {
   const s = getSettings().keys[i];
   if (!cleanKey(s?.key)) return 'empty';
-  if (!providerOf(s.key, s.provider)) return 'unknown';
+  if (!providerOf(s.key, s.provider, s.model)) return 'unknown';
   const r = rotation();
   if (r.dead[i]) return 'refused';
   if (r.cool[i] && r.cool[i] > Date.now()) return 'resting';
@@ -271,10 +441,10 @@ export function slotStatus(i) {
 }
 
 /** Ask the first working key; rotate on quota / refusal. Returns { text, slot, provider }. */
-export async function complete(system, messages) {
+export async function complete(system, messages, { onText } = {}) {
   if (!hasKeys(getSettings())) await syncSettingsIn();
   const keys = getSettings().keys;
-  const usable = keys.map((k, i) => ({ ...k, key: cleanKey(k.key), i, p: providerOf(k.key, k.provider) })).filter((k) => k.p);
+  const usable = keys.map((k, i) => ({ ...k, key: cleanKey(k.key), i, p: providerOf(k.key, k.provider, k.model) })).filter((k) => k.p);
   if (!usable.length) {
     const filled = keys.filter((k) => cleanKey(k.key)).length;
     throw new KeyError(filled
@@ -290,7 +460,8 @@ export async function complete(system, messages) {
   const fresh = order.filter((k) => !r.dead[k.i] && !(r.cool[k.i] > now));
   for (const k of fresh.length ? fresh : order.filter((x) => !r.dead[x.i])) {
     try {
-      const { text, model } = await ask(k.p, k.key.trim(), (k.model || '').trim(), system, messages);
+      onText?.(''); // a fresh start for each key tried
+      const { text, model } = await ask(k.p, k.key.trim(), (k.model || '').trim(), system, messages, onText);
       const r2 = rotation(); r2.active = k.i; delete r2.cool[k.i]; setRotation(r2);
       if (!text) throw new KeyError('The model sent back an empty answer.', 'other', 200);
       return { text, slot: k.i, provider: k.p, model };
@@ -300,12 +471,13 @@ export async function complete(system, messages) {
       if (e.kind === 'quota') r2.cool[k.i] = Date.now() + 10 * 60_000;
       else if (e.kind === 'auth') r2.dead[k.i] = e.message;
       else if (e.kind === 'server' || e.kind === 'network') r2.cool[k.i] = Date.now() + 30_000;
+      else if (e.kind === 'busy') r2.cool[k.i] = Date.now() + 20_000;
       else if (e.kind === 'model') { setRotation(r2); throw new KeyError(`Key ${k.i + 1}: the model “${k.model || 'auto'}” isn’t available. Clear its model field (auto) or type another.`, 'model', e.status); }
       else if (e.kind === 'relay') r2.cool[k.i] = Date.now() + 60_000;
       setRotation(r2);
     }
   }
-  const why = lastErr?.kind === 'relay' ? lastErr.message : lastErr?.kind === 'quota' ? 'Every key has run out for now.' : lastErr?.kind === 'auth' ? 'Every key was refused. Check them in settings.' : lastErr?.message || 'No key could answer.';
+  const why = lastErr?.kind === 'relay' ? lastErr.message : lastErr?.kind === 'busy' ? 'The models are busy right now (the service is under heavy load). Try again in a minute — or add a key from another service as a backup.' : lastErr?.kind === 'quota' ? 'Every key has run out for now.' : lastErr?.kind === 'auth' ? 'Every key was refused. Check them in settings.' : lastErr?.message || 'No key could answer.';
   throw new KeyError(why, lastErr?.kind || 'other', lastErr?.status || 0);
 }
 
@@ -338,7 +510,13 @@ function textOf(node, out = [], depth = 0, organs = false) {
 const dedupe = (arr) => { const seen = new Set(); return arr.filter((s) => (seen.has(s) ? false : (seen.add(s), true))); };
 
 let cache = null; // { at, chunks, counts }
+let inflight = null;
 export function invalidateKnowledge() { cache = null; }
+/** Nov 30: start reading Architect as soon as Kami opens, so the first answer doesn't wait for it. */
+export function warmKnowledge() {
+  if (inflight || (cache && Date.now() - cache.at < 90_000)) return;
+  inflight = gather().then((c) => { cache = c; }).catch(() => {}).finally(() => { inflight = null; });
+}
 
 async function gather() {
   const organs = !!getSettings().organs;
@@ -403,6 +581,7 @@ const words = (s) => String(s).toLowerCase().match(/[a-z0-9][a-z0-9'’-]{1,}/g)
 
 /** Pick what's relevant to the question. Returns { context, searched } */
 export async function knowledgeFor(question, history = []) {
+  if (inflight) await inflight;
   if (!cache || Date.now() - cache.at > 90_000) cache = await gather();
   const { chunks, counts } = cache;
   const q = words([question, ...history.slice(-2).map((m) => m.content)].join(' '));

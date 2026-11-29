@@ -1,0 +1,60 @@
+/* ARCHITECT — Nov 30 updates. */
+
+/* ---------- Architect Space: the vertical canvas toolbar ---------- */
+/* Its own switch (right-click → Show Toolbar), independent of the top-bar chrome and the sidebar. */
+.bp-page.is-world:not(.show-chrome):not(.rail-off) .bp-rail { display: flex; }
+.bp-page.is-world:not(.show-chrome):not(.rail-off) .bp-rail > .bp-tools { display: flex; }
+.bp-page.is-world.rail-off .bp-rail { display: none !important; }
+/* docked rails glide with the sidebar instead of jumping */
+.bp-rail[data-docked], .vr-fv-rail[data-docked] { transition: left .22s cubic-bezier(.2, .7, .2, 1), bottom .22s cubic-bezier(.2, .7, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .bp-rail[data-docked], .vr-fv-rail[data-docked] { transition: none; } }
+
+/* ---------- Variables: the Library opens in Compact Mode ---------- */
+/* A card over the Variables view; the space and the selected chat stay put underneath. */
+.zn-scrim { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(2px); animation: zn-in .18s var(--ease); }
+.zn-scrim.is-full { position: fixed; z-index: 900; background: var(--bg); backdrop-filter: none; }
+.zn-scrim > .zn-layer { position: absolute; inset: 0; animation: none; }
+.zn-scrim > .zn-layer.is-compact {
+  inset: auto; position: relative; width: min(860px, calc(100% - 48px)); height: min(600px, calc(100% - 48px));
+  border: 1px solid var(--line-2); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); background: var(--bg);
+}
+.zn-scrim > .zn-layer.is-compact .zn-lib-vp { border-radius: inherit; }
+@media (max-width: 720px) { .zn-scrim > .zn-layer.is-compact { width: 100%; height: 100%; border-radius: 0; border: 0; } }
+
+/* ---------- Variables: reorderable section titles ---------- */
+.sbv-cats-row { position: relative; }
+.sbv-cat[data-top] { touch-action: pan-y; }
+.sbv-cat.is-dragging { opacity: .35; }
+.sbv-cat-ghost { position: fixed; z-index: 3000; pointer-events: none; margin: 0; opacity: .95; filter: drop-shadow(0 10px 20px rgba(0, 0, 0, .5)); }
+.sbv-cat-line { position: absolute; top: 18%; bottom: 18%; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--fg); pointer-events: none; }
+
+/* ---------- Variables: one compact View menu ---------- */
+.vr-viewmenu { gap: 6px; }
+.vr-viewmenu svg { opacity: .7; margin-left: -2px; }
+
+/* ---------- Voice Chat: the composer chip picks the destination ---------- */
+.vc-chip-pick { display: inline-flex; align-items: center; gap: 5px; max-width: 46%; background: transparent; cursor: pointer; }
+.vc-chip-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-chip-pick svg { flex: none; opacity: .7; }
+.vc-chip-pick:hover, .vc-chip-pick[aria-expanded="true"] { color: var(--fg); border-color: var(--fg-4); }
+.vc-foot { position: relative; }
+.vc-pick { width: 280px; display: flex; flex-direction: column; max-height: min(420px, 60vh); }
+.vc-pick.is-up { right: auto; left: 12px; top: auto; bottom: calc(100% - 4px); width: calc(100% - 24px); }
+.vc-pick-q { flex: none; height: 32px; margin: 0 0 4px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--s2); color: var(--fg); font: 400 13px/1 var(--f-sans, inherit); outline: 0; }
+.vc-pick-q:focus { border-color: var(--line-2); }
+.vc-pick-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.vc-opt { gap: 8px; justify-content: flex-start; }
+.vc-opt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vc-opt-parent { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/1 var(--f-mono); color: var(--fg-3); }
+.vc-pick-none { padding: 14px 8px; font-size: 12.5px; color: var(--fg-3); text-align: center; }
+
+/* ---------- Calls stay on screen across Architect tabs ---------- */
+.space-host > .lv-float { z-index: 70; }
+.space-host > .lv-hov { z-index: 71; }
+/* a Blueprint opened while you're in a call fills the Space instead of leaving it (which would end the call) */
+.bp-window.is-max { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; }
+.bp-window.is-max .bpw-resize { display: none; }
+
+/* ---------- App-wide sync status ---------- */
+.sync-chip.is-saved i { background: var(--green, #3dd68c); animation: none; }
+.sync-chip.is-reconnecting i { background: var(--sb-gold, #e3b341); }

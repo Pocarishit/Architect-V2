@@ -8,7 +8,7 @@ import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
-  complete, knowledgeFor, systemPrompt, invalidateKnowledge, testSlot, forgetModels,
+  complete, knowledgeFor, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
 import { speak, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable } from './kami-voice.js';
 
@@ -62,18 +62,18 @@ export function mountKami({ me } = {}) {
   // ── floating button (fixed corner, not draggable) ──
   const fabCanvas = el('canvas', { class: 'km-fab-eye', 'aria-hidden': 'true' });
   const fab = el('button', { type: 'button', class: 'km-fab', 'aria-label': 'Open Kami', title: 'Kami (Ctrl+Shift+K)' }, fabCanvas);
-  fab.addEventListener('click', () => toggle(true));
+  fab.addEventListener('click', () => toggle());
 
   // ── panel ──
   const eyeCanvas = el('canvas', { class: 'km-eye', 'aria-hidden': 'true' });
   const status = el('div', { class: 'km-status', 'aria-live': 'polite' });
   const engineChip = el('button', { type: 'button', class: 'km-engine', hidden: true, title: 'Voice settings' });
   engineChip.addEventListener('click', () => showSettings(true));
-  const speakBtn = el('button', { type: 'button', class: 'km-hbtn', 'aria-label': 'Speak replies', title: 'Speak replies' });
-  const gearBtn = el('button', { type: 'button', class: 'km-hbtn', 'aria-label': 'Kami settings', title: 'Settings' }, ic('settings', 16));
-  const closeBtn = el('button', { type: 'button', class: 'km-hbtn', 'aria-label': 'Close Kami', title: 'Close (Esc)' }, ic('close', 16));
-  const paintSpeak = () => { const on = getSettings().speak; speakBtn.replaceChildren(ic(on ? 'speaker' : 'mute', 16)); speakBtn.classList.toggle('is-off', !on); speakBtn.setAttribute('aria-pressed', String(on)); };
-  speakBtn.addEventListener('click', () => { saveSettings({ speak: !getSettings().speak }); if (!getSettings().speak) stopSpeaking(); paintSpeak(); });
+  // Nov 30: one control up top — the eye opens settings (speaking replies is switched there). The floating
+  // button stays where it is and closes Kami again; on a phone, where Kami fills the screen, a small close shows.
+  const gearBtn = el('button', { type: 'button', class: 'km-hbtn km-gear', 'aria-label': 'Kami settings', title: 'Settings' }, ic('eye', 18));
+  const closeBtn = el('button', { type: 'button', class: 'km-hbtn km-close', 'aria-label': 'Close Kami', title: 'Close (Esc)' }, ic('close', 16));
+  const paintSpeak = () => {};
   gearBtn.addEventListener('click', () => showSettings(!settingsOpen));
   closeBtn.addEventListener('click', () => toggle(false));
 
@@ -89,9 +89,7 @@ export function mountKami({ me } = {}) {
   const chatView = el('div', { class: 'km-chat' }, list, foot);
 
   const panel = el('aside', { class: 'km-panel', role: 'dialog', 'aria-label': 'Kami', hidden: true },
-    el('header', { class: 'km-head' },
-      el('span', { class: 'km-title' }, el('b', { text: 'KAMI' }), el('span', { class: 'km-tag', text: 'ARCHITECT DATA' })),
-      el('span', { class: 'km-hright' }, speakBtn, gearBtn, closeBtn)),
+    el('header', { class: 'km-head' }, closeBtn, gearBtn),
     el('div', { class: 'km-eyewrap' }, eyeCanvas, status, engineChip),
     chatView, settingsView);
 
@@ -163,14 +161,30 @@ export function mountKami({ me } = {}) {
     if (retry) { log = log.filter((m) => m.role !== 'error'); paint(); } else add({ role: 'user', content: text });
     input.value = ''; fit();
     setState('thinking');
+    let live = null, liveText = '', raf = 0;
     try {
       const history = log.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-12, -1).map((m) => ({ role: m.role, content: m.content }));
       const { context, searched } = await knowledgeFor(text, history);
-      const { text: answer } = await complete(systemPrompt(context, me), [...history, { role: 'user', content: text }]);
+      // Nov 30: the answer streams in as it's written
+      const paintLive = () => {
+        raf = 0;
+        if (!liveText) { live?.remove(); live = null; return; }
+        const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        const n = el('div', { class: 'km-msg is-kami is-live' }, richText(liveText));
+        if (live) live.replaceWith(n); else list.append(n);
+        live = n;
+        if (stick) list.scrollTop = list.scrollHeight;
+        if (state === 'thinking') setState('idle', '');
+      };
+      const { text: answer } = await complete(systemPrompt(context, me), [...history, { role: 'user', content: text }], {
+        onText: (t) => { liveText = t; if (!raf) raf = requestAnimationFrame(paintLive); },
+      });
+      cancelAnimationFrame(raf); live?.remove();
       add({ role: 'assistant', content: answer, searched });
       setState('idle');
       if (getSettings().speak || spoken) speak(answer);
     } catch (e) {
+      cancelAnimationFrame(raf); live?.remove();
       add({ role: 'error', content: e?.message || 'Something went wrong.', retry: text });
       setState('idle');
       if (e?.kind === 'nokey') showSettings(true);
@@ -303,6 +317,7 @@ export function mountKami({ me } = {}) {
           el('button', { type: 'button', class: 'km-btn', text: 'Test keys', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await Promise.all(testers.map((t) => t())); b.disabled = false; } }))),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'VOICE' }),
+        toggleRow('Speak replies', 'Kami reads each answer aloud. Voice questions are always answered aloud.', s.speak, (v) => { save({ speak: v }); if (!v) stopSpeaking(); }),
         select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Gemini voice, browser if it fails'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
         geminiBox,
         studioBox,
@@ -321,17 +336,19 @@ export function mountKami({ me } = {}) {
   function toggle(on = !open) {
     open = on;
     panel.hidden = !on;
-    fab.hidden = on;
+    fab.classList.toggle('is-open', on);
+    fab.setAttribute('aria-label', on ? 'Close Kami' : 'Open Kami');
+    fab.setAttribute('aria-expanded', String(on));
     document.documentElement.classList.toggle('km-open', on);
     if (on) {
       unlockAudio();
-      eye.start(); wave.start(); fabEye.stop();
+      eye.start(); wave.start();
       if (!list.childElementCount) paint();
-      invalidateKnowledge();
+      warmKnowledge(); // read Architect in the background while you type
       if (!settingsOpen) setTimeout(() => input.focus({ preventScroll: true }), 60);
     } else {
       stopEars?.(); stopSpeaking();
-      eye.stop(); wave.stop(); fabEye.start();
+      eye.stop(); wave.stop();
     }
   }
   const onKey = (e) => {

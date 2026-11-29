@@ -801,11 +801,11 @@ export function mountVariables(root, el0, w) {
     } catch (e) { toast(e?.message || friendlyError(e), { tone: 'error' }); }
   }
 
-  function entryMenu(anchor, x, { lead = [] } = {}) {
+  function entryMenu(anchor, x) { menu(anchor, entryItems(anchor, x)); }
+  function entryItems(anchor, x) {
     const others = allSecs().filter((s) => s.id !== x.section);
     const nameEl = () => box.querySelector(`.vr-card[data-id="${x.id}"] .vr-name`);
-    menu(anchor, [
-      ...lead,
+    return ([
       { label: 'Open notes', icon: 'chat', onSelect: () => openEntry(x.id) },
       { label: 'Rename', icon: 'edit', kbd: 'F2', onSelect: () => { const n = nameEl(); if (n) renameInline(n, x); else promptDialog('Rename', { value: x.name, maxLength: 120 }).then((v) => { if (v?.trim()) patchEntry(x.id, () => ({ name: v.trim().slice(0, 120) })); }); } },
       { label: x.photo ? 'Replace profile picture' : 'Add a profile picture', icon: 'image', onSelect: async () => { const [f] = await pickMedia({ multiple: false, accept: 'image/*' }); if (f) setPhoto(x.id, f); } },
@@ -1139,23 +1139,25 @@ export function mountVariables(root, el0, w) {
       title: fvOn ? 'Back to the normal column' : 'Free view: drag messages anywhere, link them, draw',
       onclick: () => patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on: !fvOn } })),
     }, h('i'), 'FREE VIEW');
-    // Nov 30 — in the sidebar header, the Free View pill and ··· become one compact View menu: the status dot
-    // stays on the button, the menu shows which view is on, and every option the ··· had is still there.
-    const setView = (on) => { if (on !== fvOn) patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on } })); };
+    // Nov 30 — in the sidebar's top bar, the Free View pill and ··· are one compact View menu: the status dot
+    // stays on the button, the menu shows the current view, and every option from ··· is still there.
+    const setFree = (on) => { if (on !== fvOn) patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on } })); };
     const viewBtn = h('button', {
-      type: 'button', class: ['vr-fv-toggle vr-viewmenu', fvOn && 'is-on'], 'aria-haspopup': 'menu',
-      'aria-label': `View: ${fvOn ? 'Free View' : 'Normal'}`, title: `View — ${fvOn ? 'Free View' : 'Normal'}`,
-      onclick: (e) => entryMenu(e.currentTarget, x, { lead: [
+      type: 'button', class: ['vr-fv-toggle vr-viewmenu', fvOn && 'is-on'], 'aria-haspopup': 'menu', 'aria-label': `View: ${fvOn ? 'Free View' : 'Column'}`, title: 'View',
+      onclick: (e) => menu(e.currentTarget, [
         { header: 'View' },
-        { label: 'Normal', icon: 'list', checked: !fvOn, onSelect: () => setView(false) },
-        { label: 'Free View', icon: 'layers', checked: fvOn, onSelect: () => setView(true) },
+        { label: 'Column', icon: 'list', checked: !fvOn, onSelect: () => setFree(false) },
+        { label: 'Free View', icon: 'hand', checked: fvOn, onSelect: () => setFree(true) },
         '-',
-      ] }),
+        ...entryItems(e.currentTarget, x),
+      ]),
     }, h('i'), 'VIEW', icon('chevronDown', 12));
-    const tools = [
+    const tools = w?.chatTools ? [
       h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15)),
-      ...(w?.chatTools ? [viewBtn] : [toggle,
-        h('button', { class: 'vr-card-more', type: 'button', 'aria-label': 'Options', onclick: (e) => entryMenu(e.currentTarget, x) }, icon('more', 14))])];
+      viewBtn] : [
+      h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15)),
+      toggle,
+      h('button', { class: 'vr-card-more', type: 'button', 'aria-label': 'Options', onclick: (e) => entryMenu(e.currentTarget, x) }, icon('more', 14))];
     // In the sidebar (Nov 24) the chat has no title row of its own — the sidebar already shows which chat
     // is open; Search, Free View and ··· ride in the top bar instead.
     if (w?.chatTools) w.chatTools.replaceChildren(...tools);
@@ -1450,7 +1452,7 @@ export function mountVariables(root, el0, w) {
     root: box,
     isOpen: () => !!open && entries().some((e) => e.id === open),
     name: () => entries().find((e) => e.id === open)?.name || 'this chat',
-    entryId: () => (src === myVarsSource ? open : null), // Nov 30: Voice Chat sends through it when it's the chosen chat
+    entryId: () => open, source: src, // Nov 30: Voice Chat can name this exact chat as its destination
     send: (t) => { if (open) pushNote(open, note({ text: String(t).slice(0, 4000) })); },
     sendFiles: (files) => { if (open && files?.length) pushNote(open, note({ files })); },
   });

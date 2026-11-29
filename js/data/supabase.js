@@ -102,10 +102,7 @@ export function createSupabaseBackend(cfg) {
     try {
       res = await fetch(url, { method, headers: hdr, body: payload, keepalive, ...(ctl ? { signal: ctl.signal } : {}) });
     } catch {
-      // Nov 30: a timeout is marked as one — it's a slow answer, not proof the connection is gone.
-      const err = new AppError(ctl?.signal.aborted ? 'Supabase is taking too long to answer.' : 'Can’t reach Supabase. Check your connection.', 'network');
-      if (ctl?.signal.aborted) err.timeout = true;
-      throw err;
+      throw new AppError(ctl?.signal.aborted ? 'Supabase is taking too long to answer.' : 'Can’t reach Supabase. Check your connection.', 'network');
     } finally { clearTimeout(stop); }
     if (res.status === 401 && auth && retry) {
       const ok = await refresh();
@@ -177,17 +174,17 @@ export function createSupabaseBackend(cfg) {
         const out = await rest(table, { method: 'POST', body: list, headers: { Prefer: 'return=representation' } });
         return Array.isArray(rows) ? out : out?.[0];
       },
+      // Nov 30: write only if the row is still the version we last saw (updated_at matches). Returns the rows
+      // that were written — none means someone else saved first (or the row is gone).
+      async updateIf(table, id, expectUpdatedAt, patch) {
+        const params = { id: `eq.${id}`, select: 'id,updated_at' };
+        if (expectUpdatedAt) params.updated_at = `eq.${expectUpdatedAt}`;
+        const out = await rest(`${table}?${q(params)}`, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' } });
+        return Array.isArray(out) ? out : [];
+      },
       async update(table, id, patch, { keepalive = false } = {}) {
         await rest(`${table}?${q({ id: `eq.${id}` })}`, { method: 'PATCH', body: patch, headers: { Prefer: 'return=minimal' }, keepalive });
         return true;
-      },
-      // Nov 30: compare-and-swap. Writes only if the row still matches `match` (e.g. the updated_at you last saw);
-      // returns false when someone else wrote first, so the caller can merge instead of overwriting.
-      async updateIf(table, id, patch, match = {}, { keepalive = false } = {}) {
-        const params = { id: `eq.${id}`, select: 'id' };
-        for (const [k, v] of Object.entries(match)) params[k] = v === null ? 'is.null' : `eq.${v}`;
-        const rows = await rest(`${table}?${q(params)}`, { method: 'PATCH', body: patch, headers: { Prefer: 'return=representation' }, keepalive });
-        return Array.isArray(rows) ? rows.length > 0 : !!rows;
       },
       async removeWhere(table, filters) {
         const params = {};

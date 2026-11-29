@@ -6,6 +6,7 @@ import { api, configured, friendlyError } from '../data/api.js';
 import { loadPrefs, getPref, setPref } from '../data/prefs.js';
 import { mountSideChat } from '../space/sidechat.js';
 import { mountKami } from '../ai/kami.js';
+import { myVarsSync, onMyVarsSync } from '../data/myvars.js';
 
 export const THEMES = [
   { id: 'dark', name: 'Dark', meta: '#000000', dots: ['#000000', '#454545', '#ffffff'] },
@@ -89,39 +90,41 @@ export function mountShell(root, { session }) {
   const tick = setInterval(() => { clock.textContent = fmtClock(); }, 10_000);
 
   // Offline (Nov 23): say so plainly while there's no connection or edits are still waiting to sync.
-  // Nov 30: three different states, so a slow request never looks like a lost connection —
-  //   Reconnecting… (a request failed; Architect is checking and retrying on its own, your copy stays on screen)
-  //   Offline (no network, or Supabase stayed unreachable) — with Retry, never a full reload
-  //   Slow connection (a request timed out but Supabase answers) — shown briefly, nothing is blocked.
-  const syncText = h('span');
-  const syncRetry = h('button', { type: 'button', class: 'sync-retry', onclick: async () => {
-    syncRetry.disabled = true; syncText.textContent = 'Reconnecting…';
-    try { await api.offline?.retry(); } finally { syncRetry.disabled = false; }
-  } }, 'Retry');
-  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), syncText, syncRetry);
+  // Nov 30 — one honest status for the whole app: Loading, Reconnecting, Offline, changes waiting, and "Saved"
+  // only once the server has confirmed them. Routine quick saves stay silent.
+  const syncChip = h('div', { class: 'sync-chip', role: 'status', 'aria-live': 'polite', hidden: true }, h('i'), h('span'));
   document.body.append(syncChip);
-  let showT = 0;
-  const paintSync = (st) => {
-    const n = st.pending || 0;
-    const conn = st.conn || (st.online ? 'online' : 'offline');
-    const waiting = n ? ` · ${n} change${n === 1 ? '' : 's'} saved on this device` : '';
-    const view = conn === 'offline' ? 'offline' : conn === 'reconnecting' ? 'reconnecting' : st.slow ? 'slow' : null;
-    clearTimeout(showT);
-    const apply = () => {
-      syncChip.hidden = !view;
-      syncChip.dataset.state = view || 'online';
-      syncChip.classList.toggle('is-offline', view === 'offline');
-      syncChip.classList.toggle('is-syncing', view === 'reconnecting' || view === 'slow');
-      syncRetry.hidden = view !== 'offline' && view !== 'reconnecting';
-      syncText.textContent = view === 'offline' ? (n ? `Offline${waiting}` : 'Offline · showing your last copy')
-        : view === 'reconnecting' ? `Reconnecting…${waiting}`
-          : view === 'slow' ? 'Slow connection · still working' : '';
-    };
-    // a blip under a second never shows; going back online hides it at once
-    if (view === 'reconnecting' || view === 'slow') { if (syncChip.hidden) showT = setTimeout(apply, 900); else apply(); } else apply();
+  let net = api.offline?.state() || { online: true, pending: 0 };
+  let vs = myVarsSync();
+  let busySince = 0, wasShown = false, savedUntil = 0, chipT = 0;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const paintSync = () => {
+    clearTimeout(chipT);
+    const now = Date.now();
+    const pending = (net.pending || 0) + (vs.dirty ? 1 : 0);
+    const off = !net.online;
+    const busy = pending > 0 || vs.loading || vs.status === 'error' || vs.failed;
+    if (busy && !busySince) busySince = now;
+    if (!busy) busySince = 0;
+    const waited = busySince ? now - busySince : 0;
+    let mode = null, text = '';
+    if (off) { mode = 'offline'; text = pending ? `Offline · ${plural(pending, 'change')} saved on this device` : 'Offline · showing your last copy'; }
+    else if (vs.status === 'error' || vs.failed || (net.lastError && pending)) { if (waited > 1500) { mode = 'reconnecting'; text = pending ? `Reconnecting · ${plural(pending, 'change')} waiting` : 'Reconnecting…'; } }
+    else if (vs.loading && waited > 1500) { mode = 'loading'; text = 'Loading…'; }
+    else if (pending && waited > 2500) { mode = 'pending'; text = `Saving ${plural(pending, 'change')}…`; }
+    if (mode) wasShown = true;
+    else if (wasShown && !busy) { wasShown = false; savedUntil = now + 1600; }
+    if (!mode && savedUntil > now) { mode = 'saved'; text = 'Saved'; }
+    syncChip.hidden = !mode;
+    for (const m of ['offline', 'reconnecting', 'loading', 'pending', 'saved']) syncChip.classList.toggle(`is-${m}`, mode === m);
+    syncChip.classList.toggle('is-syncing', mode === 'pending' || mode === 'loading' || mode === 'reconnecting');
+    if (mode) syncChip.querySelector('span').textContent = text;
+    // look again shortly: thresholds above, and the "Saved" flash going away
+    if (busy || savedUntil > now) chipT = setTimeout(paintSync, busy ? 600 : savedUntil - now + 20);
   };
-  const offSync = api.offline?.on(paintSync);
-  if (api.offline) paintSync(api.offline.state());
+  const offSync = api.offline?.on((st) => { net = st; paintSync(); });
+  const offVars = onMyVarsSync((st) => { vs = st; paintSync(); });
+  paintSync();
   // Nov 24: no floating Side Chat on desktop — the Organ chats live in Variables (an Organs space). Phones
   // keep the panel, opened from the bottom slider's menu, without the smiley launcher.
   const phone = matchMedia('(hover: none) and (pointer: coarse)').matches || innerWidth < 720;
@@ -141,7 +144,7 @@ export function mountShell(root, { session }) {
         if (on) navCur.textContent = sec.label;
       });
     },
-    destroy() { clearInterval(tick); clearTimeout(showT); side.destroy(); kami.destroy(); offSync?.(); syncChip.remove(); el.remove(); },
+    destroy() { clearInterval(tick); clearTimeout(chipT); side.destroy(); kami.destroy(); offSync?.(); offVars(); syncChip.remove(); el.remove(); },
   };
 }
 

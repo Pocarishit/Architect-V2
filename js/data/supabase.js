@@ -44,23 +44,33 @@ export function createSupabaseBackend(cfg) {
     if (was !== !!session) emit();
   });
 
+  // Nov 29d: a failed refresh waits before the next try (5 s → 60 s), instead of every request retrying
+  // at once. When Supabase is slow, that storm kept it overloaded and the app never loaded.
+  let refreshFails = 0, refreshAfter = 0;
   async function refresh() {
     if (!session?.refresh_token) return false;
+    if (Date.now() < refreshAfter) return false;
     if (!refreshing) {
       refreshing = (async () => {
+        const ctl = new AbortController();
+        const stop = setTimeout(() => ctl.abort(), 10_000);
         try {
           const res = await fetch(`${base}/auth/v1/token?grant_type=refresh_token`, {
             method: 'POST',
             headers: { apikey: key, 'Content-Type': 'application/json' },
             body: JSON.stringify({ refresh_token: session.refresh_token }),
+            signal: ctl.signal,
           });
           const data = await res.json().catch(() => null);
-          if (res.ok && data?.access_token) { setSession(data, { silent: true }); return true; }
-          if (res.status >= 400 && res.status < 500) setSession(null);
-          return false;
+          if (res.ok && data?.access_token) { refreshFails = 0; refreshAfter = 0; setSession(data, { silent: true }); return true; }
+          if (res.status >= 400 && res.status < 500 && res.status !== 429) { setSession(null); return false; }
+          throw new Error(`refresh ${res.status}`);
         } catch {
+          refreshFails += 1;
+          refreshAfter = Date.now() + Math.min(60_000, 5_000 * 2 ** (refreshFails - 1));
           return false;
         } finally {
+          clearTimeout(stop);
           refreshing = null;
         }
       })();
@@ -114,7 +124,8 @@ export function createSupabaseBackend(cfg) {
 
     auth: {
       async init() {
-        if (session && session.expires_at - Date.now() / 1000 < 90) await refresh();
+        // Nov 29d: never hold the app on a slow refresh: after 8 s it opens and keeps retrying quietly.
+        if (session && session.expires_at - Date.now() / 1000 < 90) await Promise.race([refresh(), new Promise((r) => setTimeout(r, 8_000))]);
         return current();
       },
       current,

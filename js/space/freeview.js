@@ -85,6 +85,10 @@ export function mountFreeView(o) {
   const hist = histMem.get(x.id) || { undo: [], redo: [] };
   histMem.set(x.id, hist);
   const stage = h('div', { class: ['vr-fv-stage', o.stageClass, railOff && 'is-rail-off'] }, scroller, tools, railTab, selbar);
+  tools.addEventListener('contextmenu', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    menu({ x: e.clientX, y: e.clientY }, [{ label: 'Hide toolbar', icon: 'chevronLeft', onSelect: () => setRail(false) }]);
+  });
   // Nov 29e: in the sidebar's Variables view the rail is bottom-aligned with the sidebar's ⋮ (space/dock.js
   // decides per layout; elsewhere it keeps its spot).
   const undock = o.preview ? null : dockRail(tools);
@@ -566,7 +570,8 @@ export function mountFreeView(o) {
       btn('shape', 'shapesGroup', 'Shapes (S)', () => flyFrom('shape', 'Shapes (S)', shapeFly), { fly: true, on: tool === 'shape' }),
       btn(null, 'plus', 'Insert', (a) => insertFly(a, resetB), { fly: true })].filter(Boolean);
     void shapeIc; void sep;
-    tools.replaceChildren(h('div', { class: 'vr-fv-pill' }, ...mainTools), h('div', { class: 'vr-fv-pill is-hist' }, undoB, redoB, btn(null, 'chevronLeft', 'Hide tools', () => setRail(false))));
+    // Nov 29f: no hide arrow under Undo / Redo — right-click the toolbar → Hide toolbar (the tab brings it back).
+    tools.replaceChildren(h('div', { class: 'vr-fv-pill' }, ...mainTools), h('div', { class: 'vr-fv-pill is-hist' }, undoB, redoB));
     paintSelbar();
   }
   function insertFly(anchor, resetB) {

@@ -882,6 +882,18 @@ export class Editor {
     return null;
   }
 
+  // Nov 29f: the part of an object under the pointer that accepts connectors ([data-sub-host][data-sub]).
+  subAt(cx, cy, not = null) {
+    for (const n of document.elementsFromPoint(cx, cy)) {
+      const s = n.closest?.('[data-sub-host][data-sub]');
+      if (!s) continue;
+      const host = s.dataset.subHost, sub = s.dataset.sub;
+      if (!this.byId.get(host) || (not && not.id === host && not.sub === sub)) return null;
+      return { id: host, sub };
+    }
+    return null;
+  }
+
   elementAt(p, excludeId) {
     const pad = 6 / this.cam.z;
     for (let i = this.els.length - 1; i >= 0; i--) {
@@ -950,7 +962,9 @@ export class Editor {
       this.beginPan({ cx: e.clientX, cy: e.clientY, pointerId: e.pointerId, lazy: true });
       return;
     }
-    if (e.target.closest('[data-noptr]')) return;
+    // (Nov 29f: a connector may start on a part inside an object — a Moment card — even though the object's
+    // body otherwise keeps the pointer to itself)
+    if (e.target.closest('[data-noptr]') && !(this.tool === 'line' && e.target.closest('[data-sub-host][data-sub]'))) return;
     if (e.target.closest('[contenteditable="true"]')) return;
     if (e.target.closest('.is-live .el-media')) return;
     // The first finger down means no other finger is on the glass: forget any that never said goodbye
@@ -1529,11 +1543,12 @@ export class Editor {
     const other = which === 'a' ? line.b : line.a;
     const g = {
       type: 'endpoint', pointerId: start.pointerId,
-      onMove: (p) => {
-        const t = this.bindTarget(p, line.id);
+      onMove: (p, e) => {
+        const sb = e ? this.subAt(e.clientX, e.clientY, other) : null;
+        const t = sb ? null : this.bindTarget(p, line.id);
         const bindId = t && t.id !== other?.id ? t.id : null;
-        this.bindHover = bindId;
-        const end = bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
+        this.bindHover = sb ? sb.id : bindId;
+        const end = sb ? { id: sb.id, sub: sb.sub, x: p.x, y: p.y } : bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
         this.setEls(this.els.map((el) => (el.id === line.id ? { ...el, [which]: end } : el)), { commit: false });
       },
       onUp: () => { this.bindHover = null; this.commitFrom(before); this.emit('selection'); },
@@ -1605,7 +1620,8 @@ export class Editor {
     const line = this.makeEl('line');
     delete line.x; delete line.y; delete line.w; delete line.h;
     line.endCap = this.opts.line === 'line' ? 'none' : (line.endCap && line.endCap !== 'none' ? line.endCap : 'arrow');
-    line.a = t0 ? { id: t0.id, x: start.p.x, y: start.p.y } : { x: start.p.x, y: start.p.y };
+    const s0 = this.subAt(start.cx, start.cy);
+    line.a = s0 ? { id: s0.id, sub: s0.sub, x: start.p.x, y: start.p.y } : t0 ? { id: t0.id, x: start.p.x, y: start.p.y } : { x: start.p.x, y: start.p.y };
     line.b = { x: start.p.x, y: start.p.y };
     let added = false;
     const g = {
@@ -1616,10 +1632,11 @@ export class Editor {
           added = true;
           this.setEls([...this.els, line], { commit: false });
         }
-        const t = this.bindTarget(p, line.id);
+        const sb = this.subAt(e.clientX, e.clientY, line.a);
+        const t = sb ? null : this.bindTarget(p, line.id);
         const bindId = t && t.id !== line.a.id ? t.id : null;
-        this.bindHover = bindId;
-        const b = bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
+        this.bindHover = sb ? sb.id : bindId;
+        const b = sb ? { id: sb.id, sub: sb.sub, x: p.x, y: p.y } : bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
         this.setEls(this.els.map((el) => (el.id === line.id ? { ...el, b } : el)), { commit: false });
       },
       onUp: () => {

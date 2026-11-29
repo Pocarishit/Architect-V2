@@ -1,0 +1,1190 @@
+diff -ruN a/css/nov27.css b/css/nov27.css
+--- a/css/nov27.css	2026-11-29 22:58:16.658993025 +0800
++++ b/css/nov27.css	2026-11-29 22:58:16.658162773 +0800
+@@ -893,3 +893,91 @@
+ /* the chat's Search / Free View / ··· stay in one row beside Shared, so the chat toggle never sits under ··· */
+ .sbv-cats .sbv-chattools { display: inline-flex; align-items: center; gap: 6px; }
+ .sbv-cats .sbv-chattools .vr-card-more { position: static; opacity: 1; }
++
++/* =====================================================================================================
++   Nov 29f
++   ===================================================================================================== */
++/* Profile: the same 44px square as its neighbours; the avatar keeps a true circle and the chevron stays legible */
++.bp-pill.bp-pill-live.is-29e > .lv-profile { width: 44px; height: 44px; padding: 0 3px 0 4px; gap: 1px; justify-content: center; }
++.bp-pill.bp-pill-live.is-29e > .lv-profile .lv-face { flex: none; width: 24px; height: 24px; min-width: 24px; aspect-ratio: 1; font-size: 11px; }
++.bp-pill.bp-pill-live.is-29e > .lv-profile .lv-face img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
++.bp-pill.bp-pill-live.is-29e > .lv-profile > svg { flex: none; width: 11px; height: 11px; }
++/* Calls: the hover menu under a camera (no fixed bar, no badge on the video) */
++.lv-feed-mute { display: none !important; }
++.lv-hov {
++  position: absolute; z-index: 32; display: flex; align-items: center; gap: 2px; padding: 4px;
++  border-radius: 12px; background: #1f1f1f; box-shadow: 0 14px 34px -18px rgba(0, 0, 0, .95); border: 1px solid rgba(255, 255, 255, .08);
++}
++[data-theme="light"] .lv-hov { background: var(--s1); border-color: var(--line); }
++.lv-hov[hidden] { display: none; }
++.lv-hov .lv-cb { width: 32px; height: 32px; border-radius: 9px; }
++/* Fleeting Moments on the board: Moments with the canvas toolbar (select → resize handles; connectors attach) */
++.fi-rh { display: none; }
++.bp-page .fi.is-bg .fi-frag.is-sel .fi-card { border-color: #4c8dff; }
++.bp-page .fi.is-bg .fi-frag.is-sel .fi-rh {
++  display: block; position: absolute; z-index: 2; width: 10px; height: 10px; border-radius: 3px;
++  background: #fff; border: 1.5px solid #4c8dff; touch-action: none;
++}
++.bp-page .fi.is-bg .fi-rh.is-nw { left: -5px; top: -5px; cursor: nwse-resize; }
++.bp-page .fi.is-bg .fi-rh.is-ne { right: -5px; top: -5px; cursor: nesw-resize; }
++.bp-page .fi.is-bg .fi-rh.is-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
++.bp-page .fi.is-bg .fi-rh.is-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
++.fi-card.is-sized { align-items: flex-start; }
++.fi-card.is-sized .fi-polaroid img { max-width: 100%; }
++.fi-card.is-sized .fi-frag-text { white-space: normal; overflow-wrap: anywhere; }
++/* Global Voice Chat */
++.bp-pill.bp-pill-live.is-29e > .vc-btn.is-on { background: #e6e6e6; color: #111; }
++.vc-panel {
++  position: absolute; z-index: 70; top: 68px; right: 12px; bottom: 12px; width: min(380px, calc(100% - 24px));
++  display: flex; flex-direction: column; border-radius: 16px; background: #141414; border: 1px solid rgba(255, 255, 255, .09);
++  box-shadow: 0 30px 70px -30px rgba(0, 0, 0, .95); color: var(--fg); overflow: hidden;
++}
++[data-theme="light"] .vc-panel { background: var(--s1); border-color: var(--line); }
++.vc-panel[hidden] { display: none; }
++.vc-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 14px 10px 16px; }
++.vc-title { display: inline-flex; align-items: center; gap: 8px; }
++.vc-title b { font: 650 15px/1 var(--f-sans, inherit); }
++.vc-tag { padding: 3px 7px; border-radius: 999px; border: 1px solid var(--line-2); font: 600 9.5px/1 var(--f-mono); letter-spacing: .08em; color: var(--fg-3); }
++.vc-x { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-3); cursor: pointer; }
++.vc-x:hover { background: var(--s3); color: var(--fg); }
++.vc-routerow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 14px 12px 16px; border-bottom: 1px solid var(--line); }
++.vc-routelab { font: 600 10px/1 var(--f-mono); letter-spacing: .1em; color: var(--fg-3); }
++.vc-routewrap { position: relative; }
++.vc-route { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--s2); color: var(--fg); font: 500 12.5px/1 var(--f-sans, inherit); cursor: pointer; max-width: 230px; }
++.vc-route span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.vc-route:hover { border-color: var(--fg-4); }
++.vc-pick { position: absolute; z-index: 3; right: 0; top: calc(100% + 6px); min-width: 200px; padding: 6px; border-radius: 12px; background: var(--s1); border: 1px solid var(--line-2); box-shadow: 0 18px 40px -20px rgba(0, 0, 0, .9); }
++.vc-pick[hidden] { display: none; }
++.vc-pick-head { padding: 6px 8px 6px; font: 600 9.5px/1 var(--f-mono); letter-spacing: .1em; color: var(--fg-3); }
++.vc-opt { width: 100%; display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--fg-2); font: 500 13px/1 var(--f-sans, inherit); cursor: pointer; text-align: left; }
++.vc-opt:hover, .vc-opt.is-on { background: var(--s3); color: var(--fg); }
++.vc-log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
++.vc-empty { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; color: var(--fg-3); }
++.vc-empty b { color: var(--fg); font: 650 14px/1.3 var(--f-sans, inherit); }
++.vc-empty span { font-size: 12.5px; }
++.vc-msg { align-self: flex-end; max-width: 86%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
++.vc-meta { display: flex; gap: 8px; font: 500 10.5px/1 var(--f-mono); color: var(--fg-3); }
++.vc-bubble { padding: 9px 12px; border-radius: 14px 14px 4px 14px; background: var(--s3); color: var(--fg); font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
++.vc-foot { padding: 12px; }
++.vc-box { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 6px 0 12px; border-radius: 14px; background: #0b0b0b; border: 1px solid rgba(255, 255, 255, .14); }
++[data-theme="light"] .vc-box { background: var(--s2); border-color: var(--line-2); }
++.vc-box:focus-within { border-color: rgba(255, 255, 255, .32); }
++.vc-box-ic { display: inline-grid; color: var(--fg-3); }
++.vc-chip { flex: none; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--line-2); font: 600 9.5px/1 var(--f-mono); letter-spacing: .08em; color: var(--fg-2); }
++.vc-input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--fg); font: 400 14px/1 var(--f-sans, inherit); }
++.vc-input::placeholder { color: var(--fg-3); }
++.vc-send { flex: none; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: var(--s3); color: var(--fg); cursor: pointer; }
++.vc-send:hover { background: var(--fg); color: var(--bg); }
++@media (max-width: 720px) { .vc-panel { top: auto; height: 70%; left: 8px; right: 8px; width: auto; } }
++/* Blueprints picker: the docked canvas toolbar */
++.bpc-layer .bpc-rail { z-index: 4; }
++.bpc-layer .bpc-rail[hidden] { display: none; }
++.bpc-layer .bpc-rail .bp-tool:disabled { opacity: .35; cursor: default; }
++/* Variables chat: photos / videos uploading from this device */
++.sc-msg.vr-up { align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
++.vr-up-grid { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; max-width: 260px; }
++.vr-up-media { width: 120px; height: 120px; object-fit: cover; border-radius: 12px; background: var(--s3); opacity: .82; }
++.vr-up-bar { width: 120px; height: 3px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
++.vr-up-bar i { display: block; width: 40%; height: 100%; background: var(--fg-3); animation: vrUp 1.1s ease-in-out infinite; }
++@keyframes vrUp { 0% { transform: translateX(-100%); } 100% { transform: translateX(260%); } }
++.sc-msg.vr-up.is-failed .vr-up-media { opacity: .5; }
+diff -ruN a/js/board/board.js b/js/board/board.js
+--- a/js/board/board.js	2026-11-29 22:58:16.670993026 +0800
++++ b/js/board/board.js	2026-11-29 22:58:16.670481819 +0800
+@@ -193,7 +193,7 @@
+       h('div', { class: 'bp-pill bp-pill-home' },
+         win ? null : h('a', { class: 'bp-icon', href: '#/', 'aria-label': 'Back to the Space', 'data-tip': kbd('Space (Ctrl+Esc)'), 'data-tip-pos': 'bottom' }, icon('back', 18)),
+         win?.onAll ? h('button', { class: 'bp-icon bp-allbp', type: 'button', 'aria-label': 'All Blueprints', 'data-tip': 'All Blueprints', 'data-tip-pos': 'bottom', onclick: () => win.onAll() }, icon('back', 18), h('span', {}, 'All Blueprints')) : null,
+-        h('span', { class: 'bp-mark', 'aria-hidden': 'true' }, 'Blueprint'),
++        // Nov 29f: no generic BLUEPRINT label — the board's own name starts the header.
+         title,
+         status),
+       // Nov 28: one compact pill — Timer + Reactions, camera, monitor, your avatar ⌄. Collaborators show as small
+@@ -201,7 +201,7 @@
+       // Nov 29e: just Call, Present Board and your profile, in that order — Reactions, Timer and the presence
+       // faces are gone. Each button is the left toolbar's square size.
+       space ? h('div', { class: 'bp-pill bp-pill-live is-29e' },
+-        live.camBtn, live.presentBtn,
++        live.camBtn, opts.voiceBtn?.() || null, live.presentBtn,
+         live.profileBtn) : h('div', { class: 'bp-pill' },
+         topUndo, topRedo,
+         h('span', { class: 'bp-psep show-sm', 'aria-hidden': 'true' }),
+@@ -621,7 +621,8 @@
+       zoomLabel,
+       h('button', { class: 'bp-icon', type: 'button', 'aria-label': 'Zoom in', 'data-tip': kbd('Zoom in (⌘+)'), 'data-tip-pos': 'top', onclick: () => editor.zoomBy(1.25) }, icon('plus', 18)),
+       h('button', { class: 'bp-icon', type: 'button', 'aria-label': 'Fit everything', 'data-tip': 'Fit all (⇧1)', 'data-tip-pos': 'top', onclick: () => editor.zoomToFit() }, icon('fit', 18)));
+-    page.append(zoomBar);
++    // Nov 29f: the Architect Space has no floating zoom bar (gestures and ⌘+ / ⌘− / ⌘0 / ⇧1 still zoom).
++    if (!space) page.append(zoomBar);
+     const syncZoom = () => { const t = `${Math.round(editor.cam.z * 100)}%`; if (zoomLabel.textContent !== t) zoomLabel.textContent = t; };
+     editor.on('camera', syncZoom);
+     syncZoom();
+diff -ruN a/js/board/editor.js b/js/board/editor.js
+--- a/js/board/editor.js	2026-11-29 22:58:16.685863966 +0800
++++ b/js/board/editor.js	2026-11-29 22:58:16.682820732 +0800
+@@ -882,6 +882,18 @@
+     return null;
+   }
+ 
++  // Nov 29f: the part of an object under the pointer that accepts connectors ([data-sub-host][data-sub]).
++  subAt(cx, cy, not = null) {
++    for (const n of document.elementsFromPoint(cx, cy)) {
++      const s = n.closest?.('[data-sub-host][data-sub]');
++      if (!s) continue;
++      const host = s.dataset.subHost, sub = s.dataset.sub;
++      if (!this.byId.get(host) || (not && not.id === host && not.sub === sub)) return null;
++      return { id: host, sub };
++    }
++    return null;
++  }
++
+   elementAt(p, excludeId) {
+     const pad = 6 / this.cam.z;
+     for (let i = this.els.length - 1; i >= 0; i--) {
+@@ -950,7 +962,9 @@
+       this.beginPan({ cx: e.clientX, cy: e.clientY, pointerId: e.pointerId, lazy: true });
+       return;
+     }
+-    if (e.target.closest('[data-noptr]')) return;
++    // (Nov 29f: a connector may start on a part inside an object — a Moment card — even though the object's
++    // body otherwise keeps the pointer to itself)
++    if (e.target.closest('[data-noptr]') && !(this.tool === 'line' && e.target.closest('[data-sub-host][data-sub]'))) return;
+     if (e.target.closest('[contenteditable="true"]')) return;
+     if (e.target.closest('.is-live .el-media')) return;
+     // The first finger down means no other finger is on the glass: forget any that never said goodbye
+@@ -1529,11 +1543,12 @@
+     const other = which === 'a' ? line.b : line.a;
+     const g = {
+       type: 'endpoint', pointerId: start.pointerId,
+-      onMove: (p) => {
+-        const t = this.bindTarget(p, line.id);
++      onMove: (p, e) => {
++        const sb = e ? this.subAt(e.clientX, e.clientY, other) : null;
++        const t = sb ? null : this.bindTarget(p, line.id);
+         const bindId = t && t.id !== other?.id ? t.id : null;
+-        this.bindHover = bindId;
+-        const end = bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
++        this.bindHover = sb ? sb.id : bindId;
++        const end = sb ? { id: sb.id, sub: sb.sub, x: p.x, y: p.y } : bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
+         this.setEls(this.els.map((el) => (el.id === line.id ? { ...el, [which]: end } : el)), { commit: false });
+       },
+       onUp: () => { this.bindHover = null; this.commitFrom(before); this.emit('selection'); },
+@@ -1605,7 +1620,8 @@
+     const line = this.makeEl('line');
+     delete line.x; delete line.y; delete line.w; delete line.h;
+     line.endCap = this.opts.line === 'line' ? 'none' : (line.endCap && line.endCap !== 'none' ? line.endCap : 'arrow');
+-    line.a = t0 ? { id: t0.id, x: start.p.x, y: start.p.y } : { x: start.p.x, y: start.p.y };
++    const s0 = this.subAt(start.cx, start.cy);
++    line.a = s0 ? { id: s0.id, sub: s0.sub, x: start.p.x, y: start.p.y } : t0 ? { id: t0.id, x: start.p.x, y: start.p.y } : { x: start.p.x, y: start.p.y };
+     line.b = { x: start.p.x, y: start.p.y };
+     let added = false;
+     const g = {
+@@ -1616,10 +1632,11 @@
+           added = true;
+           this.setEls([...this.els, line], { commit: false });
+         }
+-        const t = this.bindTarget(p, line.id);
++        const sb = this.subAt(e.clientX, e.clientY, line.a);
++        const t = sb ? null : this.bindTarget(p, line.id);
+         const bindId = t && t.id !== line.a.id ? t.id : null;
+-        this.bindHover = bindId;
+-        const b = bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
++        this.bindHover = sb ? sb.id : bindId;
++        const b = sb ? { id: sb.id, sub: sb.sub, x: p.x, y: p.y } : bindId ? { id: bindId, x: p.x, y: p.y, side: nearestSide(this.byId.get(bindId), p) } : { x: p.x, y: p.y };
+         this.setEls(this.els.map((el) => (el.id === line.id ? { ...el, b } : el)), { commit: false });
+       },
+       onUp: () => {
+diff -ruN a/js/board/geometry.js b/js/board/geometry.js
+--- a/js/board/geometry.js	2026-11-29 22:58:16.695246767 +0800
++++ b/js/board/geometry.js	2026-11-29 22:58:16.693838533 +0800
+@@ -131,9 +131,22 @@
+ }
+ 
+ // Resolve a connector: endpoints (bound or free), path data and tangents.
++// Nov 29f — an end can attach to a part of an object (a Moment card inside Fleeting Moments): { id, sub }.
++// The object registers how to find that part's box in board coordinates; if the part isn't showing (another
++// day), the end falls back to where it was last drawn. Connections to a part never re-route around the
++// object that holds it, and stay separate from anything the object draws itself (a Moment's timeline link).
++const SUB_ANCHORS = new Map(); // object id → (subId) => { x, y, w, h } | null
++export function registerSubAnchors(id, fn) { if (fn) SUB_ANCHORS.set(id, fn); else SUB_ANCHORS.delete(id); }
++function endTarget(end, byId) {
++  const t = end?.id ? byId?.get(end.id) : null;
++  if (!t || !end.sub) return t;
++  let r = null;
++  try { r = SUB_ANCHORS.get(end.id)?.(end.sub) || null; } catch { r = null; }
++  return r ? { ...t, id: `${t.id}#${end.sub}`, x: r.x, y: r.y, w: r.w, h: r.h, rot: 0 } : null;
++}
+ export function lineGeom(line, byId) {
+-  const ta = line.a?.id ? byId?.get(line.a.id) : null;
+-  const tb = line.b?.id ? byId?.get(line.b.id) : null;
++  const ta = endTarget(line.a, byId);
++  const tb = endTarget(line.b, byId);
+   const ra = ta && ta.type !== 'line' ? { x: ta.x, y: ta.y, w: ta.w, h: ta.h } : null;
+   const rb = tb && tb.type !== 'line' ? { x: tb.x, y: tb.y, w: tb.w, h: tb.h } : null;
+   const ca = ra ? center(ra) : { x: line.a.x, y: line.a.y };
+@@ -177,7 +190,7 @@
+   // Nov 27 — by default a connector between two objects goes around anything in its way (recomputed whenever
+   // either end or another object moves; only the connector changes). "Allow intersections" (line.through)
+   // lets it pass straight through on purpose.
+-  if (ra && rb && !line.through && byId) {
++  if (ra && rb && !line.through && byId && !line.a?.sub && !line.b?.sub) {
+     const detour = routeAround(line, ta, tb, a, sa, b, sb, pts, byId);
+     if (detour) {
+       pts = detour;
+diff -ruN a/js/board/live27.js b/js/board/live27.js
+--- a/js/board/live27.js	2026-11-29 22:58:16.706056759 +0800
++++ b/js/board/live27.js	2026-11-29 22:58:16.704320801 +0800
+@@ -350,9 +350,44 @@
+   const known = new Map(); // calls on this board: id → { id, at, host, members:Set }
+   const FEEDS = 'architect.call.feeds29e';
+   const float = h('div', { class: 'lv-float', 'aria-label': 'Call cameras' });
+-  const ctlBar = h('div', { class: 'lv-callbar', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
++  // Nov 29f: no fixed call bar and no badge on the video. Hovering a camera shows a compact call menu right under
++  // it (mute state lives only there); it stays while the pointer moves onto it and follows the camera — floating
++  // or attached to the canvas — until the pointer has left both.
++  const ctlBar = h('div', { class: 'lv-hov', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
+   page.append(float, ctlBar);
+-  offs.push(() => { float.remove(); ctlBar.remove(); });
++  offs.push(() => { float.remove(); ctlBar.remove(); hovStop(); });
++  let hovFeed = null, hovT = 0, hovRaf = 0;
++  function hovPlace() {
++    if (!hovFeed?.isConnected || !call) { hovHide(true); return; }
++    const pr = page.getBoundingClientRect(), fr = hovFeed.getBoundingClientRect();
++    const w = ctlBar.offsetWidth || 200, hgt = ctlBar.offsetHeight || 44;
++    let x = fr.left - pr.left + fr.width / 2 - w / 2, y = fr.bottom - pr.top + 6;
++    if (y + hgt > pr.height - 6) y = fr.top - pr.top - hgt - 6; // no room below: just above it
++    x = Math.max(6, Math.min(pr.width - w - 6, x));
++    ctlBar.style.left = `${Math.round(x)}px`; ctlBar.style.top = `${Math.round(y)}px`;
++    hovRaf = requestAnimationFrame(hovPlace);
++  }
++  function hovStop() { cancelAnimationFrame(hovRaf); hovRaf = 0; clearTimeout(hovT); }
++  function hovShow(n) {
++    clearTimeout(hovT);
++    if (!call) return;
++    hovFeed = n;
++    paintCtl();
++    ctlBar.hidden = false;
++    if (!hovRaf) hovPlace();
++  }
++  function hovHide(now = false) {
++    clearTimeout(hovT);
++    const go = () => { if (ctlBar.matches(':hover') || hovFeed?.matches(':hover') || hovFeed?.classList.contains('is-dragging')) return; ctlBar.hidden = true; hovFeed = null; hovStop(); };
++    if (now) { ctlBar.hidden = true; hovFeed = null; hovStop(); } else hovT = setTimeout(go, 220);
++  }
++  ctlBar.addEventListener('pointerenter', () => clearTimeout(hovT));
++  ctlBar.addEventListener('pointerleave', () => hovHide());
++  ctlBar.addEventListener('pointerdown', (e) => e.stopPropagation());
++  const wireHover = (n) => {
++    n.addEventListener('pointerenter', () => hovShow(n));
++    n.addEventListener('pointerleave', () => hovHide());
++  };
+   const vids = new Map();   // feed key → its <video>, kept so repainting never restarts a stream
+   let attached = {};        // feed key → { x, y, d } in board coordinates (this call only)
+   let selFeed = null;
+@@ -422,15 +457,12 @@
+     const v = videoFor(f.key, f.stream, f.mine);
+     if (v.parentNode !== n) n.replaceChildren(v);
+     n.classList.toggle('is-me', f.mine);
+-    n.classList.toggle('is-muted', f.muted);
+     n.title = f.mine ? 'You' : f.name;
+-    n.setAttribute('aria-label', `${f.mine ? 'Your camera' : `${f.name}’s camera`}${f.muted ? ' (muted)' : ''} — drag to move, right-click for options`);
+-    let badge = n.querySelector('.lv-feed-mute');
+-    if (f.muted && !badge) n.append(h('span', { class: 'lv-feed-mute', 'aria-hidden': 'true' }, icon('micOff', 12)));
+-    else if (!f.muted) badge?.remove();
++    n.setAttribute('aria-label', `${f.mine ? 'Your camera' : `${f.name}’s camera`} — hover for call controls, drag to move, right-click for options`);
+   }
+   // Floating: drag anywhere in the workspace viewport; the spot (and size) is remembered per circle.
+   function wireFloat(n, key) {
++    wireHover(n);
+     n.addEventListener('pointerdown', (e) => {
+       if (e.button !== 0) return;
+       e.preventDefault(); e.stopPropagation();
+@@ -492,6 +524,7 @@
+     if (!n.querySelector('.lv-fh')) n.append(...['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `lv-fh is-${d}`, 'data-d': d })));
+   }
+   function wireAttached(n, key) {
++    wireHover(n);
+     n.addEventListener('pointerdown', (e) => {
+       if (e.button !== 0) return;
+       e.preventDefault(); e.stopPropagation();
+@@ -549,14 +582,12 @@
+   }
+   function setView(view) { if (!call) return; call.view = view; store.set('architect.call.view', view); paintCalls(); }
+   function paintCtl() {
+-    ctlBar.hidden = !call;
+-    if (!call) { ctlBar.replaceChildren(); return; }
++    if (!call) { ctlBar.hidden = true; ctlBar.replaceChildren(); hovStop(); return; }
++    if (ctlBar.hidden && !hovFeed) return; // painted when a camera is hovered
+     const v = call.local.getVideoTracks()[0];
+-    const b = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cb', cls, on === false && 'is-off'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'top', 'aria-pressed': on == null ? null : String(!!on), onclick: fn }, ic);
++    const b = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cb', cls, on === false && 'is-off'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'bottom', 'aria-pressed': on == null ? null : String(!!on), onclick: fn }, ic);
+     const mic = micOn();
+     ctlBar.replaceChildren(
+-      h('span', { class: 'lv-livedot', 'aria-hidden': 'true' }),
+-      h('span', { class: 'lv-cb-n', title: 'People in this call' }, String(call.pcs.size + 1)),
+       b(mic, icon(mic ? 'mic' : 'micOff', 15), mic ? 'Mute' : 'Unmute', () => setMic(!mic)),
+       b(v ? v.enabled : false, svgIcon(IC.camera, 15), v?.enabled ? 'Turn camera off' : 'Turn camera on', () => setCam(!(v && v.enabled))),
+       b(null, icon(call.view === 'both' ? 'user' : 'users', 15), call.view === 'both' ? 'Show the other person only' : 'Show both of us', () => setView(call.view === 'both' ? 'other' : 'both')),
+diff -ruN a/js/data/offline.js b/js/data/offline.js
+--- a/js/data/offline.js	2026-11-29 22:58:16.717261590 +0800
++++ b/js/data/offline.js	2026-11-29 22:58:16.715413433 +0800
+@@ -133,6 +133,36 @@
+     return fn();
+   }
+ 
++  // Nov 29f — one failed request isn't "offline". Before the whole app says so, check whether Supabase answers
++  // at all: if it does, that was a slow request or a single service failing — the read falls back to this
++  // device's copy (or the error goes to that one feature) and everything else keeps working; queued edits are
++  // retried quietly in the background. Only when the check fails too (or the browser says there's no network)
++  // does Architect go offline, and the first request that works again brings it back and flushes the queue.
++  let probing = null, lastProbe = 0, lastProbeOk = true, retryT = 0, retryN = 0;
++  function probe() {
++    if (down()) return Promise.resolve(false);
++    if (Date.now() - lastProbe < 4000) return Promise.resolve(lastProbeOk);
++    probing ||= (async () => {
++      const cfg = window.ARCHITECT_CONFIG || {};
++      if (!cfg.supabaseUrl) return true;
++      const ctl = new AbortController();
++      const stop = setTimeout(() => ctl.abort(), 5000);
++      try {
++        const res = await fetch(`${String(cfg.supabaseUrl).replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: cfg.supabaseKey || '' }, signal: ctl.signal, cache: 'no-store' });
++        return res.status < 500;
++      } catch { return false; } finally { clearTimeout(stop); }
++    })().then((ok) => { lastProbe = Date.now(); lastProbeOk = ok; probing = null; return ok; });
++    return probing;
++  }
++  async function failed(e) {
++    if (!isNetwork(e)) return;
++    const reachable = await probe();
++    if (!reachable) { if (state.online) emit({ online: false }); return; }
++    // reachable: stay online; try the queue again shortly (5 s → 60 s)
++    clearTimeout(retryT);
++    retryT = setTimeout(() => { if (pendingOps.length) flush(); }, Math.min(60_000, 5000 * 2 ** retryN++));
++  }
++
+   const key = (...a) => JSON.stringify(a);
+   const uidNow = () => api.auth.current()?.user?.id || null;
+ 
+@@ -145,7 +175,7 @@
+       return pendingOps.some((o) => o.table === table) ? shape(out, pendingOps) : out;
+     } catch (e) {
+       if (!isNetwork(e)) throw e;
+-      if (state.online) emit({ online: false });
++      failed(e);
+       const hit = await cacheGet(cacheKey);
+       if (!hit) throw e;
+       return shape(hit.out, pendingOps);
+@@ -166,7 +196,7 @@
+       if (seq != null) op.seq = seq;
+       pendingOps.push(op);
+     }
+-    emit({ pending: pendingOps.length, online: false });
++    emit({ pending: pendingOps.length });
+   }
+ 
+   async function write(table, kind, run, op) {
+@@ -181,6 +211,7 @@
+     try { return await run(); } catch (e) {
+       if (!isNetwork(e)) throw e;
+       await enqueue(await op());
++      failed(e);
+       return null;
+     }
+   }
+@@ -236,12 +267,13 @@
+           await replay(op);
+           await drop(op);
+         } catch (e) {
+-          if (isNetwork(e)) { emit({ online: false, syncing: false }); return; }
++          if (isNetwork(e)) { emit({ syncing: false }); failed(e); return; }
+           console.warn('Offline edit could not be applied and was skipped', op, e);
+           emit({ lastError: e?.message || String(e) });
+           await drop(op);
+         }
+       }
++      retryN = 0;
+       emit({ online: true, syncing: false, pending: pendingOps.length });
+       window.dispatchEvent(new CustomEvent('architect:offline-synced'));
+       window.dispatchEvent(new CustomEvent('architect:paths-changed', { detail: { owner: uidNow(), from: 'offline' } }));
+diff -ruN a/js/data/supabase.js b/js/data/supabase.js
+--- a/js/data/supabase.js	2026-11-29 22:58:16.729729463 +0800
++++ b/js/data/supabase.js	2026-11-29 22:58:16.726993029 +0800
+@@ -95,11 +95,15 @@
+       payload = JSON.stringify(body);
+     }
+     let res;
++    // Nov 29f: a request that hangs is given up after a while (reads 20 s, writes 45 s) instead of holding
++    // whatever waits on it forever; the offline layer then decides whether Supabase is really unreachable.
++    const ctl = keepalive || payload instanceof Blob ? null : new AbortController();
++    const stop = ctl ? setTimeout(() => ctl.abort(), method === 'GET' ? 20_000 : 45_000) : 0;
+     try {
+-      res = await fetch(url, { method, headers: hdr, body: payload, keepalive });
++      res = await fetch(url, { method, headers: hdr, body: payload, keepalive, ...(ctl ? { signal: ctl.signal } : {}) });
+     } catch {
+-      throw new AppError('Can’t reach Supabase. Check your connection.', 'network');
+-    }
++      throw new AppError(ctl?.signal.aborted ? 'Supabase is taking too long to answer.' : 'Can’t reach Supabase. Check your connection.', 'network');
++    } finally { clearTimeout(stop); }
+     if (res.status === 401 && auth && retry) {
+       const ok = await refresh();
+       if (ok) return call(url, { method, body, headers, auth, retry: false, keepalive });
+diff -ruN a/js/space/dock.js b/js/space/dock.js
+--- a/js/space/dock.js	2026-11-29 22:58:16.743546681 +0800
++++ b/js/space/dock.js	2026-11-29 22:58:16.740912192 +0800
+@@ -19,7 +19,7 @@
+   if (!rail.isConnected) { rails.delete(rail); return; }
+   const ok = innerWidth > 720
+     && rail.closest('.space-host')
+-    && rail.closest('.bp-page.is-world, .bp-page.is-inline-bp, .sbv')
++    && rail.closest('.bp-page.is-world, .bp-page.is-inline-bp, .sbv, .bpc-layer.is-inline')
+     && !rail.closest('.bp-window, .sbv-mapmini');
+   const sb = ok ? document.querySelector('.space-host .sb-rail') : null;
+   const more = sb?.querySelector('.sb-more');
+diff -ruN a/js/space/fleeting.js b/js/space/fleeting.js
+--- a/js/space/fleeting.js	2026-11-29 22:58:16.754993031 +0800
++++ b/js/space/fleeting.js	2026-11-29 22:58:16.752759293 +0800
+@@ -24,6 +24,7 @@
+ import { getPref, setPref } from '../data/prefs.js';
+ import { loadMyVars, myVars, setMyVars, onMyVars } from '../data/myvars.js';
+ import { registerPool, poolReady, poolIdeas, setPoolIdeas, onPool, poolField, patchPool } from '../data/ideapool.js';
++import { registerSubAnchors } from '../board/geometry.js';
+ 
+ /* Who wrote a Story event: name + face, looked up once per person. */
+ const whoNames = new Map(), whoFaces = new Map();
+@@ -1000,7 +1001,8 @@
+       // Nov 29e: the line in four glass segments, one per Set-Point, each in its label's colour (shown on the board)
+       ...SETPOINTS.map((s, i) => h('i', { class: 'fi-seg', 'data-sp': s.id, 'aria-hidden': 'true', style: { top: `${yOf(s.from)}px`, height: `${(i < SETPOINTS.length - 1 ? yOf(SETPOINTS[i + 1].from) : PT + TH) - yOf(s.from)}px`, '--sp': s.color } })),
+       h('i', { class: 'fi-tick is-gm', 'data-sp': SETPOINTS[0].id, style: { top: `${yOf(0)}px`, '--sp': SETPOINTS[0].color }, 'aria-hidden': 'true' }),
+-      h('span', { class: 'fi-mark is-top fi-splabel', 'data-sp': SETPOINTS[0].id, style: { top: `${PT - 34}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
++      // Nov 29f: GM sits right of its gold marker, like the other Set-Point names
++      h('span', { class: 'fi-splabel is-gm', 'data-sp': SETPOINTS[0].id, style: { top: `${yOf(0)}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
+       ...SETPOINTS.slice(1).map((s) => h('i', { class: 'fi-tick', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color }, title: `${s.label} · ${clockOf(s.from)}` })),
+       // Set-Point names beside their marks, large in Doto (Nov 25).
+       ...SETPOINTS.slice(1).map((s) => h('span', { class: 'fi-splabel', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color } }, s.label)),
+@@ -1020,7 +1022,7 @@
+     stage.replaceChildren(tl);
+     stage.scrollTop = keep;
+     stage.scrollLeft = extL + (keepLeft ?? 0);
+-    requestAnimationFrame(() => tl?.querySelectorAll('.fi-frag').forEach(connect));
++    requestAnimationFrame(() => { tl?.querySelectorAll('.fi-frag').forEach(connect); syncLinks(); });
+   }
+ 
+   // A mark every hour (every half hour once there's room); a new or moved moment snaps to the nearest one.
+@@ -1074,7 +1076,11 @@
+         h('span', { class: 'fi-vid-meta' }, h('span', { class: 'fi-frag-text' }, f.text || (f.name || 'video').replace(/\.\w+$/, '')), f.dur ? h('small', {}, fmtDur(f.dur)) : null)];
+     } else content = [h('span', { class: 'fi-frag-text' }, f.text)];
+     const more = h('button', { class: 'fi-frag-more', type: 'button', 'aria-label': 'Fragment options', onclick: (e) => { e.stopPropagation(); fragMenu(e.currentTarget, f); } }, icon('more', 14));
+-    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading'], 'data-sp': sp.id, style: { '--sp': sp.color } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more);
++    // Nov 29f: on the board a Moment works with the canvas toolbar — connectors attach to it (data-sub-*), and
++    // with Select its corner handles resize it (f.cw / f.ch) without touching its time.
++    const sized = Number(f.cw) > 0 ? { width: `${Math.round(f.cw)}px`, maxWidth: 'none', ...(Number(f.ch) > 0 ? { height: `${Math.round(f.ch)}px` } : {}) } : {};
++    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading', Number(f.cw) > 0 && 'is-sized'], 'data-sp': sp.id, 'data-sub-host': el.id, 'data-sub': f.id, style: { '--sp': sp.color, ...sized } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more,
++      ...(f.uploading ? [] : ['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `fi-rh is-${d}`, 'data-rh': d, 'aria-hidden': 'true' }))));
+     const x = f.x ?? 0.5;
+     const far = x < 0.1 || x > 0.9; // pulled out into the open space: it sits a touch askew, like a loose note
+     if (far) card.style.rotate = `${(glassOf(f.id).tilt * 0.55).toFixed(2)}deg`;
+@@ -1112,6 +1118,9 @@
+   function bindFrag(node, card, label, f) {
+     card.addEventListener('pointerdown', (e) => {
+       if (e.button !== 0 || e.target.closest('button, [contenteditable="true"]')) return;
++      const bt = boardTool();
++      if (bt && bt !== 'select') return; // the board's own tool (a connector, a pen…) handles it
++      if (e.target.closest('[data-rh]')) { resizeFrag(e, node, card, f); return; }
+       e.preventDefault();
+       // Ctrl/⌘-click: add to (or take out of) the selection, without moving anything.
+       if (e.ctrlKey || e.metaKey) {
+@@ -1152,6 +1161,7 @@
+         const target = snapM(Math.round(Math.min(1439, Math.max(0, m0 + (dy / TH) * 1440))), ev.altKey);
+         dm = Math.max(-lo, Math.min(1439 - hi, target - m0));
+         place();
++        syncLinks();
+         showGuide(m0 + dm, x0 + dxf);
+       };
+       const end = () => {
+@@ -1182,6 +1192,15 @@
+         }
+         release();
+         if (moved) { refresh(); return; }
++        // On the board a click selects the Moment (its resize handles show); a click on an already selected
++        // photo or video opens it.
++        if (onBoard()) {
++          const was = selFr.has(f.id) && selFr.size === 1;
++          selFr.clear(); selFr.add(f.id);
++          tl?.querySelectorAll('.fi-frag.is-sel').forEach((n) => n.classList.remove('is-sel'));
++          node.classList.add('is-sel');
++          if (!was) return;
++        }
+         // Single click opens the photo/video; a double click edits the caption instead.
+         if (f.kind === 'photo' || f.kind === 'video') { clearTimeout(card._open); card._open = setTimeout(() => lightbox(f), 240); }
+       };
+@@ -1348,12 +1367,60 @@
+   function mediaBtn() {
+     return h('button', { class: 'fi-nav fi-media', type: 'button', title: 'Add photos or videos', 'aria-label': 'Add photos or videos', onclick: () => pickMedia().then((f) => addMediaToStory(f)) }, icon('image', 15));
+   }
++  /* Nov 29f — Moments and the board's toolbar */
++  const edNow = () => { try { return w?.host?.editor?.() || null; } catch { return null; } };
++  function boardTool() { return onBoard() ? edNow()?.tool || null : null; }
++  function resizeFrag(e, node, card, f) {
++    e.preventDefault(); e.stopPropagation();
++    const d = e.target.dataset.rh;
++    const tr = tl.getBoundingClientRect();
++    const scale = tr.width / (tl.clientWidth || 1);
++    const w0 = card.offsetWidth, h0 = card.offsetHeight, sx = e.clientX, sy = e.clientY;
++    const k = node.classList.contains('is-tl') ? 1 : 2; // a centred card grows on both sides
++    const signX = d.includes('e') ? 1 : -1, signY = d.includes('s') ? 1 : -1;
++    let w1 = w0, h1 = h0;
++    hold++;
++    card.setPointerCapture(e.pointerId);
++    card.classList.add('is-sized');
++    const mv = (ev) => {
++      w1 = Math.round(Math.max(120, Math.min(900, w0 + ((ev.clientX - sx) / scale) * signX * k)));
++      h1 = Math.round(Math.max(44, Math.min(900, h0 + ((ev.clientY - sy) / scale) * signY * k)));
++      Object.assign(card.style, { width: `${w1}px`, height: `${h1}px`, maxWidth: 'none' });
++      syncLinks();
++    };
++    const up = () => {
++      card.removeEventListener('pointermove', mv); card.removeEventListener('pointerup', up); card.removeEventListener('pointercancel', up);
++      release();
++      if (w1 !== w0 || h1 !== h0) setStory(day, story().map((q) => (q.id === f.id ? { ...q, cw: w1, ch: h1 } : q)));
++    };
++    card.addEventListener('pointermove', mv); card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
++  }
++  // Connectors on the board find a Moment's card here (board coordinates); repaint them when cards move.
++  registerSubAnchors(el.id, (sub) => {
++    const ed = edNow();
++    const c = tl?.querySelector(`.fi-frag[data-id="${CSS.escape(sub)}"] .fi-card`);
++    if (!ed || !c || !c.getClientRects().length || !onBoard()) return null;
++    const r = c.getBoundingClientRect();
++    const a = ed.toWorld(r.left, r.top), b = ed.toWorld(r.right, r.bottom);
++    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
++  });
++  let linkRaf = 0;
++  function syncLinks() {
++    if (linkRaf) return;
++    linkRaf = requestAnimationFrame(() => {
++      linkRaf = 0;
++      const ed = edNow();
++      if (ed && ed.els.some((x) => x.type === 'line' && ((x.a?.sub && x.a.id === el.id) || (x.b?.sub && x.b.id === el.id)))) ed.sync();
++    });
++  }
++
+   // Click to Story: a left click on open line births a card right there — the time is where you
+   // clicked, and so is the side. Empty when you leave it? It goes away again.
+   let downAt = null;
+   stage.addEventListener('pointerdown', (e) => { downAt = e.button === 0 && !stage.querySelector('[contenteditable="true"]') ? { x: e.clientX, y: e.clientY } : null; }, true);
+   stage.addEventListener('click', (e) => {
+     if (view() !== 'story' || !tl || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
++    { const bt = boardTool(); if (bt && bt !== 'select') return; }
+     if (e.target.closest('.fi-frag, button, a, input, [contenteditable="true"], .fi-story-empty button')) return;
+     const r = tl.getBoundingClientRect();
+     const TH = Number(tl.dataset.th);
+@@ -2153,6 +2220,7 @@
+       if (changed) refresh();
+     },
+     destroy() {
++      registerSubAnchors(el.id, null); cancelAnimationFrame(linkRaf);
+       fmOff?.();
+       if (full) setFull(false);
+       window.removeEventListener('resize', onWinResize);
+diff -ruN a/js/space/freeview.js b/js/space/freeview.js
+--- a/js/space/freeview.js	2026-11-29 22:58:16.769010252 +0800
++++ b/js/space/freeview.js	2026-11-29 22:58:16.766913760 +0800
+@@ -85,6 +85,10 @@
+   const hist = histMem.get(x.id) || { undo: [], redo: [] };
+   histMem.set(x.id, hist);
+   const stage = h('div', { class: ['vr-fv-stage', o.stageClass, railOff && 'is-rail-off'] }, scroller, tools, railTab, selbar);
++  tools.addEventListener('contextmenu', (e) => {
++    e.preventDefault(); e.stopPropagation();
++    menu({ x: e.clientX, y: e.clientY }, [{ label: 'Hide toolbar', icon: 'chevronLeft', onSelect: () => setRail(false) }]);
++  });
+   // Nov 29e: in the sidebar's Variables view the rail is bottom-aligned with the sidebar's ⋮ (space/dock.js
+   // decides per layout; elsewhere it keeps its spot).
+   const undock = o.preview ? null : dockRail(tools);
+@@ -566,7 +570,8 @@
+       btn('shape', 'shapesGroup', 'Shapes (S)', () => flyFrom('shape', 'Shapes (S)', shapeFly), { fly: true, on: tool === 'shape' }),
+       btn(null, 'plus', 'Insert', (a) => insertFly(a, resetB), { fly: true })].filter(Boolean);
+     void shapeIc; void sep;
+-    tools.replaceChildren(h('div', { class: 'vr-fv-pill' }, ...mainTools), h('div', { class: 'vr-fv-pill is-hist' }, undoB, redoB, btn(null, 'chevronLeft', 'Hide tools', () => setRail(false))));
++    // Nov 29f: no hide arrow under Undo / Redo — right-click the toolbar → Hide toolbar (the tab brings it back).
++    tools.replaceChildren(h('div', { class: 'vr-fv-pill' }, ...mainTools), h('div', { class: 'vr-fv-pill is-hist' }, undoB, redoB));
+     paintSelbar();
+   }
+   function insertFly(anchor, resetB) {
+diff -ruN a/js/space/nov27.js b/js/space/nov27.js
+--- a/js/space/nov27.js	2026-11-29 22:58:16.779802490 +0800
++++ b/js/space/nov27.js	2026-11-29 22:58:16.777956578 +0800
+@@ -10,6 +10,7 @@
+ import { uid, store } from '../core/util.js';
+ import { mountBoard } from '../board/board.js';
+ import { setSurface, getSurface } from '../board/editor.js';
++import { dockRail } from './dock.js';
+ 
+ /* ---------------- app shortcuts (Settings → Shortcuts) ---------------- */
+ // Each action has one key (or none). Tab used to be hardwired to Personal Space; now it's only the default,
+@@ -130,7 +131,16 @@
+     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit', title: 'Fit', onclick: () => fit() }, icon('fit', 16)),
+     host ? null : h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, icon('close', 16)));
+   const boardHost = h('div', { class: 'bpc-board', 'data-surface': 'bpc-board', hidden: true });
++  // Nov 29f: the picker has the canvas toolbar too, docked beside the sidebar's ⋮ like every canvas — Select,
++  // New blueprint and Fit (Undo / Redo stay in place, greyed: the picker has nothing to undo). Opening a
++  // Blueprint swaps it for that board's own toolbar, so there's only ever one.
++  const rb = (ic, label, fn, on = false, dis = false) => h('button', { type: 'button', class: ['bp-tool', on && 'is-on'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'right', 'aria-pressed': on ? 'true' : null, disabled: dis, onclick: fn }, icon(ic, 20));
++  const pickRail = host ? h('div', { class: 'bp-rail bpc-rail' },
++    h('div', { class: 'bp-tools' }, rb('pointerFill', 'Select', () => {}, true), rb('plus', 'New blueprint', () => create()), rb('fit', 'Fit', () => fit())),
++    h('div', { class: 'bp-tools bp-history' }, rb('undo', 'Undo', () => {}, false, true), rb('redo', 'Redo', () => {}, false, true))) : null;
+   layer.append(vp, corner, boardHost);
++  if (pickRail) layer.append(pickRail);
++  const undockPick = pickRail ? dockRail(pickRail) : null;
+   (host || document.body).append(layer);
+   // Esc closes the picker only when it floats over the page; in place, Esc belongs to the board.
+   const onKey = (e) => { if (!host && e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+@@ -140,6 +150,7 @@
+   function close() {
+     window.removeEventListener('keydown', onKey, true); window.removeEventListener('architect:blueprints-changed', load);
+     unmountInPlace();
++    undockPick?.();
+     layer.remove();
+   }
+   function unmountInPlace() {
+@@ -153,6 +164,7 @@
+     unmountInPlace();
+     store.set(BPC_OPEN, id);
+     vp.hidden = true; corner.hidden = true; boardHost.hidden = false;
++    if (pickRail) pickRail.hidden = true;
+     layer.classList.add('has-board');
+     const board = mountBoard(boardHost, id, { windowed: { surface: 'bpc-board', inline: true, onAll: () => showPicker() } });
+     inPlace = { id, board };
+@@ -163,6 +175,7 @@
+     unmountInPlace();
+     store.set(BPC_OPEN, null);
+     vp.hidden = false; corner.hidden = false;
++    if (pickRail) { pickRail.hidden = false; requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); }
+     layer.classList.remove('has-board');
+     if (cam) apply(); else requestAnimationFrame(fit);
+   }
+diff -ruN a/js/space/saycomposer.js b/js/space/saycomposer.js
+--- a/js/space/saycomposer.js	2026-11-29 22:58:16.792699902 +0800
++++ b/js/space/saycomposer.js	2026-11-29 22:58:16.790926537 +0800
+@@ -27,6 +27,9 @@
+   return [...chats].filter((c) => visible(c.root) && (c.isOpen?.() ?? true)).sort((a, b) => b.last - a.last)[0] || null;
+ }
+ 
++/** The Variables chat open on screen right now (the one used last), or null — Global Voice Chat routes here. */
++export function currentVarChat() { return openVarChat(); }
++
+ /* ---------------- the composer ---------------- */
+ let bar = null;
+ 
+diff -ruN a/js/space/sidebar.js b/js/space/sidebar.js
+--- a/js/space/sidebar.js	2026-11-29 22:58:16.805573650 +0800
++++ b/js/space/sidebar.js	2026-11-29 22:58:16.803501395 +0800
+@@ -48,7 +48,13 @@
+ const ORBIT = [0, 60, 120].map((a) => `<ellipse cx="12" cy="12" rx="8.6" ry="3.3" transform="rotate(${a} 12 12)"/>`).join('') + '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>';
+ const NEEDLE = '<path d="M18.6 5.4 13.6 13.6 10.4 10.4z" fill="currentColor"/><path d="M5.4 18.6 10.4 10.4 13.6 13.6z"/>';
+ const SHEET = '<path d="M6 3.5h8.5l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7H18"/><path d="M8.6 10.2h4.6v3.4H10.4v4.2M13.2 13.6h2.4"/>';
++// Nov 29f — Path is a pencil and Blueprints a folded map (three panels, the middle one set back), same 24 grid
++// and 1.25 stroke as the rest of the rail.
++const PENCIL = '<path d="M15.6 4.9a2.05 2.05 0 0 1 2.9 2.9L8.4 17.9 4.6 19.4l1.5-3.8z"/><path d="M13.9 6.6l3.5 3.5"/><path d="M6.1 15.6l2.3 2.3"/>';
++const FOLDMAP = '<path d="M3.8 6.4 9 4.6l6 1.9 5.2-1.8v12.9L15 19.4l-6-1.9-5.2 1.8z"/><path d="M9 4.6v12.9M15 6.5v12.9"/>';
+ const RAIL_ICONS = {
++  pencil: PENCIL,
++  foldmap: FOLDMAP,
+   orbit: ORBIT,
+   needle: NEEDLE,
+   sheet: SHEET,
+@@ -153,10 +159,10 @@
+     rail.replaceChildren(
+       item('space', 'logo', 'Overview', () => show('space')),
+       item('variables', 'orbit', 'Variables', () => show('variables')),
+-      item('path', 'needle', 'Path', () => show('path')),
++      item('path', 'pencil', 'Path', () => show('path')),
+       // Nov 27 — Blueprints opens the Blueprint view (a library-style canvas); Personal Space switches to your
+       // personal space (it replaces the action removed from the canvas menu).
+-      item('blueprints', 'sheet', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
++      item('blueprints', 'foldmap', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
+       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
+         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
+       })),
+@@ -171,8 +177,8 @@
+   const railSpec = () => [
+     { id: 'space', svg: railIcon('logo'), label: 'Overview' },
+     { id: 'variables', svg: railIcon('orbit'), label: 'Variables' },
+-    { id: 'path', svg: railIcon('needle'), label: 'Path' },
+-    { id: 'blueprints', svg: railIcon('sheet'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
++    { id: 'path', svg: railIcon('pencil'), label: 'Path' },
++    { id: 'blueprints', svg: railIcon('foldmap'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
+     ...views().map((v) => ({ id: `custom:${v.id}`, svg: railIcon('square'), label: v.name || 'My view' })),
+     { id: 'more', svg: railIcon('dots'), label: 'More', bottom: true },
+   ];
+@@ -193,6 +199,7 @@
+       { label: 'Settings', icon: 'settings', onSelect: () => ctx.openSettings('general') },
+       { label: 'Profile', icon: 'user', onSelect: () => ctx.openSettings('profile') },
+       { label: 'Custom', icon: 'layers', onSelect: () => newView() },
++      { label: 'Voice Chat', icon: 'speaker', kbd: 'Ctrl+Shift+V', onSelect: () => window.dispatchEvent(new CustomEvent('architect:voice-chat', { detail: { from: cur || 'space' } })) },
+       ...(views().length ? ['-', { header: 'Your views' }, ...views().map((v) => ({ label: v.name, icon: 'board', onSelect: () => show(`custom:${v.id}`) }))] : []),
+       '-',
+       { label: personalLabel(), icon: 'repeat', onSelect: () => goPersonal() },
+@@ -381,11 +388,9 @@
+     return pathSplit(v);
+   }
+   function customizePath(blank = false) {
+-    const ratio = Math.min(0.8, Math.max(0.25, Number(getPref('sbSplit', 0.59)) || 0.59));
+     const prev = pathLayout() || {};
+-    const items = blank ? [] : (prev.items?.length ? prev.items : [
+-      { id: uid(), kind: 'path', box: { x: 0.008, y: 0.012, w: ratio - 0.016, h: 0.976 } },
+-      { id: uid(), kind: 'fleeting', box: { x: ratio + 0.008, y: 0.012, w: 1 - ratio - 0.016, h: 0.976 } },
++    const items = blank ? [] : (prev.items?.filter((x) => x.kind !== 'fleeting').length ? prev.items.filter((x) => x.kind !== 'fleeting') : [
++      { id: uid(), kind: 'path', box: { x: 0.008, y: 0.012, w: 0.984, h: 0.976 } },
+     ]);
+     savePathLayout({ ...prev, on: true, items, locked: false }).then(() => { if (cur === 'path') { active?.destroy(); active = null; cur = ''; show('path'); } });
+   }
+@@ -402,43 +407,22 @@
+         { label: 'Back to the standard layout', icon: 'collapse', onSelect: () => savePathLayout({ ...state, on: false }).then(() => { active?.destroy(); active = null; cur = ''; show('path'); }) },
+       ],
+     };
+-    return customView(v, { id: 'path', name: 'Path', items: lay.items || [], locked: !!lay.locked }, io);
++    // (a Fleeting Moments panel saved in an older Path layout isn't shown here any more)
++    return customView(v, { id: 'path', name: 'Path', items: (lay.items || []).filter((x) => x.kind !== 'fleeting'), locked: !!lay.locked }, io);
+   }
++  // Nov 29f — Path is just Path: no Fleeting Moments panel, header, timeline or split divider. The Set-Point grid
++  // takes the full width. Fleeting Moments stays on the Architect Space canvas and every Moment is kept.
+   function pathSplit(v) {
+     const left = objectPanel('path', { zoomKey: 'path:path' });
+-    const right = objectPanel('fleeting', { zoomKey: 'path:fleeting' });
+-    v.classList.add('sbv-split');
+-    // The split itself: drag the gutter to give either side more room (remembered on your account).
+-    let ratio = Math.min(0.8, Math.max(0.25, Number(getPref('sbSplit', 0.59)) || 0.59));
+-    const a = h('div', { class: 'sbv-col', style: { flex: `${ratio} 1 0` } }, left.el);
+-    const b = h('div', { class: 'sbv-col', style: { flex: `${1 - ratio} 1 0` } }, right.el);
+-    const gutter = h('button', { type: 'button', class: 'sbv-gutter', 'aria-label': 'Resize Path and Fleeting Moments', title: 'Drag to resize · double-click to reset' }, h('i'));
+-    const row = h('div', { class: 'sbv-cols' }, a, gutter, b);
+-    const setRatio = (r, save) => {
+-      ratio = Math.min(0.8, Math.max(0.25, r));
+-      a.style.flex = `${ratio} 1 0`; b.style.flex = `${1 - ratio} 1 0`;
+-      if (save) setPref('sbSplit', Math.round(ratio * 1000) / 1000).catch(() => {});
+-      window.dispatchEvent(new Event('resize'));
+-    };
+-    gutter.addEventListener('pointerdown', (e) => {
+-      e.preventDefault();
+-      gutter.classList.add('is-drag');
+-      const r = row.getBoundingClientRect();
+-      const move = (ev) => setRatio((ev.clientX - r.left) / r.width, false);
+-      const up = () => { gutter.classList.remove('is-drag'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setRatio(ratio, true); };
+-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+-    });
+-    gutter.addEventListener('dblclick', () => setRatio(0.59, true));
+-    gutter.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setRatio(ratio + (e.key === 'ArrowLeft' ? -0.03 : 0.03), true); } });
+-    v.append(row);
+-    // The way into Customize My View: a quiet control in the corner, and a right-click on the gutter.
++    v.classList.add('sbv-split', 'sbv-path-only');
++    v.append(h('div', { class: 'sbv-cols' }, h('div', { class: 'sbv-col', style: { flex: '1 1 0' } }, left.el)));
++    // The way into Customize My View: a quiet control in the corner.
+     v.append(h('button', { type: 'button', class: 'sbv-customize', title: 'Customize My View', 'aria-label': 'Customize My View', onclick: (e) => menu(e.currentTarget, [
+       { header: 'Customize My View' },
+       { label: 'Edit this layout', icon: 'layers', onSelect: () => customizePath(false) },
+       { label: 'New blank layout', icon: 'grid', onSelect: () => customizePath(true) },
+     ], { align: 'end' }) }, icon('layers', 14)));
+-    gutter.addEventListener('contextmenu', (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [{ label: 'Customize My View…', icon: 'layers', onSelect: () => customizePath(false) }]); });
+-    return { destroy() { left.destroy(); right.destroy(); } };
++    return { destroy() { left.destroy(); } };
+   }
+ 
+   /* ================= VARIABLES ================= */
+@@ -463,7 +447,8 @@
+     // Nov 29e — Sidebar icon size: entry logos and avatars (profile pictures in Network too) from the compact
+     // 20 px up to 48 px; rows grow with them. Saved on your account.
+     const IC_MIN = 20, IC_MAX = 48;
+-    const icSize = () => Math.min(IC_MAX, Math.max(IC_MIN, Number(getPref('sbvIconSize', IC_MIN)) || IC_MIN));
++    // Nov 29f: saved per Variables space (prefs.sbvIconSizes = { spaceId: px }); a space without one uses 20 px.
++    const icSize = () => Math.min(IC_MAX, Math.max(IC_MIN, Number((getPref('sbvIconSizes', {}) || {})[cat]) || IC_MIN));
+     const applyIc = (px = icSize()) => v.style.setProperty('--sbv-ic', `${px}px`);
+     applyIc();
+     function iconSizer(anchor) {
+@@ -474,11 +459,12 @@
+         const px = Number(inp.value);
+         val.textContent = `${px} px`;
+         applyIc(px); // live in the list
+-        clearTimeout(t); t = setTimeout(() => setPref('sbvIconSize', px).catch(() => {}), 400);
++        const forSpace = cat;
++        clearTimeout(t); t = setTimeout(() => setPref('sbvIconSizes', { ...(getPref('sbvIconSizes', {}) || {}), [forSpace]: px }).catch(() => {}), 400);
+       });
+       inp.addEventListener('keydown', (e) => e.stopPropagation());
+       popover(anchor, h('div', { class: 'pop sbv-icsz' },
+-        h('div', { class: 'sbv-icsz-head' }, h('span', { class: 'pop-label' }, 'Sidebar icon size'), val),
++        h('div', { class: 'sbv-icsz-head' }, h('span', { class: 'pop-label' }, 'Icon size · this space'), val),
+         inp,
+         h('div', { class: 'sbv-icsz-ends', 'aria-hidden': 'true' }, h('span', {}, 'Compact'), h('span', {}, `${IC_MAX} px`))), { side: 'right', align: 'start', gap: 10 });
+     }
+@@ -634,6 +620,7 @@
+     }, icon('sidebar', 17));
+ 
+     function paintSide() {
++      applyIc(); // this space's own icon size
+       v.classList.toggle('is-side-hidden', sideHidden);
+       const sp = curSpace();
+       const name = isForeign() ? (foreignItem()?.data?.name || 'Shared') : (sp?.name || 'Variables');
+diff -ruN a/js/space/variables.js b/js/space/variables.js
+--- a/js/space/variables.js	2026-11-29 22:58:16.818993035 +0800
++++ b/js/space/variables.js	2026-11-29 22:58:16.816129889 +0800
+@@ -206,7 +206,8 @@
+   let busy = false;
+   let pending = false;
+   let draft = '';
+-  let sending = false;
++  let sending = false; // (kept for the composer's look; uploads no longer block anything)
++  const upLocal = new Map(); // entry id → photos / videos uploading from this device (Nov 29f)
+   let dragging = false;
+   let free = null; // Free View of the open chat, when it's on
+   let gfree = null; // Free View of the grid (object level), when it's on
+@@ -846,8 +847,22 @@
+       rows.push(bubble(x, m, prev && prev.by === m.by && m.ts - prev.ts < CHAT_GROUP_MS));
+       prev = m;
+     }
++    // Nov 29f: photos and videos you just added show here at once (from this device) while they upload.
++    for (const u of (upLocal.get(x.id) || [])) rows.push(localUpRow(x, u));
+     return rows.length ? rows : (x.notes?.length ? [] : [h('p', { class: 'sc-empty' }, `Notes on ${x.name}. Reflect, keep track, see how things change.`)]);
+   }
++  function localUpRow(x, u) {
++    const media = u.items.map((it) => (it.kind === 'video'
++      ? h('video', { class: 'vr-up-media', src: it.url, muted: true, playsinline: true, preload: 'metadata' })
++      : h('img', { class: 'vr-up-media', src: it.url, alt: it.name || '', draggable: false })));
++    return h('div', { class: ['sc-msg', 'vr-up', u.failed && 'is-failed'], 'data-local': u.id },
++      h('div', { class: 'vr-up-grid' }, ...media),
++      u.failed
++        ? h('span', { class: 'vr-outbox', role: 'status' }, 'Not sent',
++          h('button', { type: 'button', class: 'vr-retry', onclick: (e) => { e.stopPropagation(); runUpload(x.id, u); } }, 'Retry'),
++          h('button', { type: 'button', class: 'vr-retry', onclick: (e) => { e.stopPropagation(); dropLocal(x.id, u); } }, 'Remove'))
++        : h('span', { class: 'vr-up-bar', 'aria-label': 'Uploading' }, h('i')));
++  }
+ 
+   /* ---------------- reorder (default view) ---------------- */
+   // Drag a message's handle up or down to change where it sits in the conversation. The order is the
+@@ -1340,7 +1355,8 @@
+       row.classList.toggle('is-pending', st === 'pending');
+       row.classList.toggle('is-failed', st === 'failed');
+       row.querySelector(':scope > .vr-outbox')?.remove();
+-      if (st) row.append(h('span', { class: 'vr-outbox', role: 'status' }, st === 'pending' ? 'Sending…' : 'Not sent',
++      // Nov 29f: nothing is shown while a message is on its way — only a failure gets a mark (Not sent · Retry).
++      if (st === 'failed') row.append(h('span', { class: 'vr-outbox', role: 'status' }, 'Not sent',
+         st === 'failed' ? h('button', { type: 'button', class: 'vr-retry', onclick: (e) => { e.stopPropagation(); for (const [k, v] of outbox) if (v === 'failed') { outbox.set(k, 'pending'); outAt.set(k, Date.now()); } markOutbox(); flushMyVars(); } }, 'Retry') : null));
+     }
+   }
+@@ -1378,18 +1394,38 @@
+     pushNote(id, note({ text }));
+   }
+ 
++  // Nov 29f: an added photo or video shows in the thread straight away (a preview from this device) and
++  // uploads in the background — typing and sending text, or editing, never waits for it. When it's up, the
++  // preview turns into the real message; if it fails, it says Not sent with Retry / Remove (never sent twice).
+   async function sendFiles(id, fs) {
+-    if (sending) return;
+-    sending = true; render();
+-    const files = [];
+-    for (const f of fs) {
+-      try { const up = await uploadMedia(f); files.push({ kind: up.kind, path: up.path, name: up.name, dur: up.dur }); }
+-      catch (e) { toast(e?.message || friendlyError(e), { tone: 'error', ms: 5000 }); }
+-    }
+-    sending = false;
+-    if (files.length) pushNote(id, note({ files }));
++    const u = { id: uid(), files: [...fs], items: [...fs].map((f) => ({ kind: /^video\//.test(f.type) ? 'video' : 'image', url: URL.createObjectURL(f), name: f.name })), failed: false, busy: false };
++    upLocal.set(id, [...(upLocal.get(id) || []), u]);
++    render();
++    runUpload(id, u);
++  }
++  function dropLocal(id, u) {
++    u.items.forEach((it) => { try { URL.revokeObjectURL(it.url); } catch {} });
++    upLocal.set(id, (upLocal.get(id) || []).filter((q) => q !== u));
+     render();
+   }
++  async function runUpload(id, u) {
++    if (u.busy) return;
++    u.busy = true; u.failed = false; render();
++    try {
++      u.done ||= [];
++      for (let i = u.done.length; i < u.files.length; i++) { // already-uploaded files aren't sent again on Retry
++        const up = await uploadMedia(u.files[i]);
++        u.done.push({ kind: up.kind, path: up.path, name: up.name, dur: up.dur });
++      }
++      u.busy = false;
++      if (!u.sent) { u.sent = true; pushNote(id, note({ files: u.done })); }
++      dropLocal(id, u);
++    } catch (e) {
++      u.busy = false; u.failed = true;
++      console.warn('Upload failed', e);
++      render();
++    }
++  }
+ 
+   function grow(ta) { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, ta.scrollHeight)}px`; }
+ 
+diff -ruN a/js/space/voicechat.js b/js/space/voicechat.js
+--- a/js/space/voicechat.js	1970-01-01 07:30:00.000000000 +0730
++++ b/js/space/voicechat.js	2026-11-29 22:58:16.830833093 +0800
+@@ -0,0 +1,149 @@
++// ARCHITECT — Global Voice Chat (Nov 29f).
++// A right-side panel you can open from anywhere in Architect — the waveform button between Call and Present on
++// the Space, More → Voice Chat in the sidebar, or Ctrl/⌘ + Shift + V — without starting a video call or leaving
++// what's on screen. ROUTE TO says where new messages go: it starts at the place you opened it from (the
++// Architect Space, Variables or Path) and you can pick another. Changing it only affects new messages: what you
++// already said stays where it went, and the view on screen doesn't change.
++//   · Architect Space / Path → the Space's Voice chat (read out loud for everyone there, as before).
++//   · Variables → the Variables chat that's open on screen (if none is, it says so instead of sending).
++import { h } from '../core/dom.js';
++import { icon } from '../core/icons.js';
++import { toast } from '../core/ui.js';
++import { store } from '../core/util.js';
++import { speak } from './chat.js';
++
++const DESTS = [
++  { id: 'space', label: 'Architect Space' },
++  { id: 'variables', label: 'Variables' },
++  { id: 'path', label: 'Path' },
++];
++const NS = 'http://www.w3.org/2000/svg';
++/** The waveform mark (five rounded bars). */
++export function waveIcon(size = 18) {
++  const s = document.createElementNS(NS, 'svg');
++  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', String(size)); s.setAttribute('height', String(size));
++  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.6');
++  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('aria-hidden', 'true');
++  s.innerHTML = '<path d="M4 10.5v3M8 7.5v9M12 4.5v15M16 7.5v9M20 10.5v3"/>';
++  return s;
++}
++
++/**
++ * mountVoicePanel({ host, me, spaceChat, varChat, viewNow })
++ *   spaceChat(): { send(text) } for the Space's Voice chat (made on demand)
++ *   varChat():   the open Variables chat { name(), send(text) } or null
++ *   viewNow():   'space' | 'variables' | 'path' | anything else (→ space) — where it's opened from
++ */
++export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
++  const logKey = `architect.vc.log.${me?.id || 'me'}`;
++  let dest = 'space';
++  let open = false;
++  const log = () => (store.get(logKey, []) || []).slice(-200);
++  const destLabel = (id) => {
++    if (id === 'variables') { const v = varChat?.(); return v ? `Variables · ${v.name?.() || 'chat'}` : 'Variables'; }
++    return DESTS.find((d) => d.id === id)?.label || 'Architect Space';
++  };
++
++  const routeBtn = h('button', { type: 'button', class: 'vc-route', 'aria-haspopup': 'listbox', 'aria-label': 'Route to' });
++  const list = h('div', { class: 'vc-log', role: 'log', 'aria-live': 'polite' });
++  const input = h('input', { class: 'vc-input', type: 'text', maxlength: 2000, placeholder: 'Say something…', 'aria-label': 'Say something', autocomplete: 'off' });
++  const sendB = h('button', { type: 'button', class: 'vc-send', 'aria-label': 'Send', title: 'Send (Enter)' }, icon('send', 14));
++  const box = h('div', { class: 'vc-box' }, h('span', { class: 'vc-box-ic' }, waveIcon(15)), h('span', { class: 'vc-chip' }, 'VOICE CHAT'), input, sendB);
++  const pick = h('div', { class: 'vc-pick', role: 'listbox', hidden: true });
++  const panel = h('aside', { class: 'vc-panel', role: 'dialog', 'aria-label': 'Voice Chat', hidden: true },
++    h('header', { class: 'vc-head' },
++      h('span', { class: 'vc-title' }, waveIcon(16), h('b', {}, 'Voice Chat'), h('span', { class: 'vc-tag' }, 'GLOBAL')),
++      h('button', { type: 'button', class: 'vc-x', 'aria-label': 'Close Voice Chat', title: 'Close', onclick: () => setOpen(false) }, icon('close', 15))),
++    h('div', { class: 'vc-routerow' }, h('span', { class: 'vc-routelab' }, 'ROUTE TO'), h('div', { class: 'vc-routewrap' }, routeBtn, pick)),
++    list,
++    h('div', { class: 'vc-foot' }, box));
++  host.append(panel);
++
++  function paintRoute() {
++    routeBtn.replaceChildren(icon('share', 13), h('span', {}, destLabel(dest)), icon('chevronDown', 13));
++    routeBtn.title = `New messages go to ${destLabel(dest)}`;
++    input.setAttribute('aria-label', `Say something to ${destLabel(dest)}`);
++  }
++  function paintPick() {
++    pick.replaceChildren(h('div', { class: 'vc-pick-head' }, 'CHOOSE A SPACE'),
++      ...DESTS.map((d) => h('button', {
++        type: 'button', role: 'option', class: ['vc-opt', d.id === dest && 'is-on'], 'aria-selected': String(d.id === dest),
++        onclick: () => { dest = d.id; pick.hidden = true; paintRoute(); input.focus(); },
++      }, h('span', {}, d.label), d.id === dest ? icon('check', 13) : null)));
++  }
++  routeBtn.addEventListener('click', () => { paintPick(); pick.hidden = !pick.hidden; });
++  panel.addEventListener('pointerdown', (e) => { if (!pick.hidden && !pick.contains(e.target) && !routeBtn.contains(e.target)) pick.hidden = true; });
++
++  function paintLog() {
++    const items = log();
++    if (!items.length) {
++      list.replaceChildren(h('div', { class: 'vc-empty' }, waveIcon(22), h('b', {}, 'Voice Chat is ready'), h('span', {}, 'Use the box below to start.')));
++      return;
++    }
++    list.replaceChildren(...items.map((m) => h('div', { class: 'vc-msg' },
++      h('div', { class: 'vc-meta' }, h('span', { class: 'vc-to' }, `→ ${m.toLabel || destLabel(m.dest)}`), h('time', {}, new Date(m.ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }))),
++      h('div', { class: 'vc-bubble' }, m.text))));
++    list.scrollTop = list.scrollHeight;
++  }
++
++  function submit() {
++    const text = input.value.trim();
++    if (!text) return;
++    const toLabel = destLabel(dest);
++    try {
++      if (dest === 'variables') {
++        const v = varChat?.();
++        if (!v) { toast('No Variables chat is open — open one, or pick another space.', { tone: 'error', ms: 3200 }); return; }
++        v.send(text);
++        speak({ id: `vc-${Date.now()}`, text }, { force: true });
++      } else {
++        const vc = spaceChat?.();
++        if (!vc) { toast('There’s no Voice chat here yet.', { tone: 'error' }); return; }
++        vc.send(text);
++      }
++    } catch (e) { toast(e?.message || 'That didn’t send.', { tone: 'error' }); return; }
++    input.value = '';
++    store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest, toLabel }].slice(-200));
++    paintLog();
++  }
++  input.addEventListener('keydown', (e) => {
++    e.stopPropagation();
++    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); }
++    else if (e.key === 'Escape') { e.preventDefault(); if (!pick.hidden) pick.hidden = true; else setOpen(false); }
++  });
++  input.addEventListener('keyup', (e) => e.stopPropagation());
++  sendB.addEventListener('click', submit);
++  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target !== input) { e.stopPropagation(); setOpen(false); } });
++
++  const syncButtons = () => document.querySelectorAll('.vc-btn').forEach((b) => { b.classList.toggle('is-on', open); b.setAttribute('aria-pressed', String(open)); b.setAttribute('data-tip', open ? 'Close Voice Chat' : 'Voice Chat'); });
++  function setOpen(on) {
++    open = !!on;
++    if (open) {
++      const v = viewNow?.();
++      dest = v === 'variables' || v === 'path' ? v : 'space';
++      paintRoute(); paintLog(); pick.hidden = true;
++    }
++    panel.hidden = !open;
++    panel.classList.toggle('is-in', open);
++    syncButtons();
++    if (open) requestAnimationFrame(() => input.focus({ preventScroll: true }));
++  }
++  const onKey = (e) => {
++    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === 'V' || e.key === 'v')) { e.preventDefault(); e.stopPropagation(); setOpen(!open); }
++  };
++  window.addEventListener('keydown', onKey, true);
++
++  return {
++    toggle: () => setOpen(!open),
++    open: () => setOpen(true),
++    close: () => setOpen(false),
++    isOpen: () => open,
++    /** A waveform button for a toolbar (the Space's top bar makes one per canvas). */
++    button() {
++      const b = h('button', { type: 'button', class: 'bp-icon vc-btn', 'aria-label': 'Voice Chat', 'aria-pressed': String(open), 'data-tip': 'Voice Chat', 'data-tip-pos': 'bottom', onclick: (e) => { e.stopPropagation(); setOpen(!open); } }, waveIcon(20));
++      b.classList.toggle('is-on', open);
++      return b;
++    },
++    destroy() { window.removeEventListener('keydown', onKey, true); panel.remove(); },
++  };
++}
+diff -ruN a/js/views/shell.js b/js/views/shell.js
+--- a/js/views/shell.js	2026-11-29 22:58:16.843320923 +0800
++++ b/js/views/shell.js	2026-11-29 22:58:16.841423696 +0800
+@@ -93,7 +93,8 @@
+   const paintSync = (st) => {
+     const n = st.pending || 0;
+     const off = !st.online;
+-    syncChip.hidden = !off && !n && !st.syncing;
++    // Nov 29f: no routine "Syncing…" — the chip appears only when you're really offline.
++    syncChip.hidden = !off;
+     syncChip.classList.toggle('is-offline', off);
+     syncChip.classList.toggle('is-syncing', !off && (st.syncing || n > 0));
+     syncChip.querySelector('span').textContent = off
+diff -ruN a/js/views/space.js b/js/views/space.js
+--- a/js/views/space.js	2026-11-29 22:58:16.854993037 +0800
++++ b/js/views/space.js	2026-11-29 22:58:16.853760080 +0800
+@@ -29,7 +29,8 @@
+ import { pickTask, taskEl } from '../board/taskcard.js';
+ import { myTasks } from '../data/tasks.js';
+ import { bgOf, paintBg, moveBg } from '../space/backgrounds.js';
+-import { openSayComposer, enterOpensComposer } from '../space/saycomposer.js';
++import { openSayComposer, enterOpensComposer, currentVarChat } from '../space/saycomposer.js';
++import { mountVoicePanel } from '../space/voicechat.js';
+ 
+ export function mountSpace(root) {
+   const me = api.auth.current()?.user;
+@@ -56,6 +57,10 @@
+   let switching = false;
+ 
+   /* ---------------- find (or make) your Space ---------------- */
++  // Nov 29f: the list of Spaces is fetched while your preferences load (both are needed, neither waits for
++  // the other) — one round trip less before the workspace opens.
++  let spacesAhead = api.db.select('blueprints', { columns: 'id,user_id,name,kind,created_at', filters: { kind: 'space' }, order: 'created_at.asc' });
++  spacesAhead.catch(() => {});
+   (async () => {
+     try {
+       await loadPrefs();
+@@ -101,6 +106,7 @@
+     slot.host = { editor: () => slot.t?.editor || null, spaceId: id, personal: m === 'personal', me, openBoard, snapBack, detach, detachTicketCol, snapTicketCol, popTicket, snapTicket, expandTicket, poppedTickets, openMenuFor, reveal, addPortal, register, registerTts, warmShared };
+     slot.board = mountBoard(page, id, {
+       space: true,
++      voiceBtn: () => voice.button(), // Nov 29f: the waveform button between Call and Present
+       mountWidget: createWidgetHost(slot.host),
+       extendMenu,
+       onInvite: () => settings('members'),
+@@ -171,7 +177,8 @@
+   async function resolveSpace() {
+     let rows;
+     try {
+-      rows = await api.db.select('blueprints', { columns: 'id,user_id,name,kind,created_at', filters: { kind: 'space' }, order: 'created_at.asc' });
++      const ahead = spacesAhead; spacesAhead = null;
++      rows = await (ahead || api.db.select('blueprints', { columns: 'id,user_id,name,kind,created_at', filters: { kind: 'space' }, order: 'created_at.asc' }));
+     } catch (e) {
+       const err = new Error('The Space needs one more database update. Run supabase/space.sql in the Supabase SQL editor, then reload.');
+       err.cause = e;
+@@ -794,6 +801,26 @@
+   /* ---------------- Voice chat: Enter to talk from any view (Nov 24) ----------------
+      A small composer over whatever's on screen (the canvas or a sidebar view): typed messages are read out
+      loud, the mic sends your voice. An open Variables chat is the destination when there is one. */
++  // Nov 29f — Global Voice Chat: a right-side panel, from anywhere, routed to a space you pick.
++  function spaceVoice() {
++    const ed = editor();
++    const ctl = [...ttsCtl.entries()].find(([wid]) => ed?.byId.get(wid) && !ed.isHidden(ed.byId.get(wid)))?.[1];
++    if (ctl) return ctl;
++    if (!ed) return null;
++    const el = addWidget('tts', ed.viewCenter());
++    toast('Voice chat added to the Space.', { ms: 2200 });
++    return { send: (txt, files) => setTimeout(() => ttsCtl.get(el.id)?.send(txt, files), 80) };
++  }
++  const sbView = () => {
++    const on = page.querySelector('.sb-rail .sb-item[aria-current="page"]')?.dataset.v;
++    return on || 'space';
++  };
++  const voice = mountVoicePanel({ host: page, me, spaceChat: spaceVoice, varChat: () => currentVarChat(), viewNow: sbView });
++  offs.push(() => voice.destroy());
++  const onVoiceEvt = () => voice.toggle();
++  window.addEventListener('architect:voice-chat', onVoiceEvt);
++  offs.push(() => window.removeEventListener('architect:voice-chat', onVoiceEvt));
++
+   function sayBar() {
+     openSayComposer({
+       host: page,
+@@ -1102,7 +1129,9 @@
+     const big = el.type === 'widget' && FILL.has(el.kind);
+     const cam = big ? fitCam(ed, rectOf(el, ed.byId), { pad: innerWidth < 720 ? 6 : 24, maxZ: 2.5, floor: 0 }) : readableCam(ed, el);
+     ed.setCamera(cam, { animate: true });
+-    spotlight(ed, el, cam);
++    // Nov 29f: a shortcut just brings the target into view — no shade over the rest of the workspace, no Focus
++    // Mode, and the target's lock state is left alone. (spotlight() stays for anything that asks for it.)
++    void spotlight;
+     return true;
+   }
+ 
+diff -ruN a/sw.js b/sw.js
+--- a/sw.js	2026-11-29 22:58:16.868909790 +0800
++++ b/sw.js	2026-11-29 22:58:16.867026670 +0800
+@@ -2,7 +2,7 @@
+ // Network first (you always get the newest deploy when online), the cached copy when offline or when the
+ // network hangs for more than 6 seconds. Supabase, R2 and other APIs are never touched here — your data's
+ // offline copy lives in js/data/offline.js.
+-const VERSION = 'architect-shell-2026-11-29e';
++const VERSION = 'architect-shell-2026-11-29f';
+ const SHELL = [
+   "./",
+   "assets/favicon.svg",
+@@ -82,6 +82,7 @@
+   "js/space/timer.js",
+   "js/space/tracker.js",
+   "js/space/variables.js",
++  "js/space/voicechat.js",
+   "js/space/zones.js",
+   "js/space/widgets.js",
+   "js/space/window.js",

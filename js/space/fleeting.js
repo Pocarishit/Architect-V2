@@ -24,6 +24,7 @@ import { avatarsFor } from '../data/profile.js';
 import { getPref, setPref } from '../data/prefs.js';
 import { loadMyVars, myVars, setMyVars, onMyVars } from '../data/myvars.js';
 import { registerPool, poolReady, poolIdeas, setPoolIdeas, onPool, poolField, patchPool } from '../data/ideapool.js';
+import { registerSubAnchors } from '../board/geometry.js';
 
 /* Who wrote a Story event: name + face, looked up once per person. */
 const whoNames = new Map(), whoFaces = new Map();
@@ -1000,7 +1001,8 @@ export function mountFleeting(root, el0, w, opts = {}) {
       // Nov 29e: the line in four glass segments, one per Set-Point, each in its label's colour (shown on the board)
       ...SETPOINTS.map((s, i) => h('i', { class: 'fi-seg', 'data-sp': s.id, 'aria-hidden': 'true', style: { top: `${yOf(s.from)}px`, height: `${(i < SETPOINTS.length - 1 ? yOf(SETPOINTS[i + 1].from) : PT + TH) - yOf(s.from)}px`, '--sp': s.color } })),
       h('i', { class: 'fi-tick is-gm', 'data-sp': SETPOINTS[0].id, style: { top: `${yOf(0)}px`, '--sp': SETPOINTS[0].color }, 'aria-hidden': 'true' }),
-      h('span', { class: 'fi-mark is-top fi-splabel', 'data-sp': SETPOINTS[0].id, style: { top: `${PT - 34}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
+      // Nov 29f: GM sits right of its gold marker, like the other Set-Point names
+      h('span', { class: 'fi-splabel is-gm', 'data-sp': SETPOINTS[0].id, style: { top: `${yOf(0)}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
       ...SETPOINTS.slice(1).map((s) => h('i', { class: 'fi-tick', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color }, title: `${s.label} · ${clockOf(s.from)}` })),
       // Set-Point names beside their marks, large in Doto (Nov 25).
       ...SETPOINTS.slice(1).map((s) => h('span', { class: 'fi-splabel', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color } }, s.label)),
@@ -1020,7 +1022,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     stage.replaceChildren(tl);
     stage.scrollTop = keep;
     stage.scrollLeft = extL + (keepLeft ?? 0);
-    requestAnimationFrame(() => tl?.querySelectorAll('.fi-frag').forEach(connect));
+    requestAnimationFrame(() => { tl?.querySelectorAll('.fi-frag').forEach(connect); syncLinks(); });
   }
 
   // A mark every hour (every half hour once there's room); a new or moved moment snaps to the nearest one.
@@ -1074,7 +1076,11 @@ export function mountFleeting(root, el0, w, opts = {}) {
         h('span', { class: 'fi-vid-meta' }, h('span', { class: 'fi-frag-text' }, f.text || (f.name || 'video').replace(/\.\w+$/, '')), f.dur ? h('small', {}, fmtDur(f.dur)) : null)];
     } else content = [h('span', { class: 'fi-frag-text' }, f.text)];
     const more = h('button', { class: 'fi-frag-more', type: 'button', 'aria-label': 'Fragment options', onclick: (e) => { e.stopPropagation(); fragMenu(e.currentTarget, f); } }, icon('more', 14));
-    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading'], 'data-sp': sp.id, style: { '--sp': sp.color } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more);
+    // Nov 29f: on the board a Moment works with the canvas toolbar — connectors attach to it (data-sub-*), and
+    // with Select its corner handles resize it (f.cw / f.ch) without touching its time.
+    const sized = Number(f.cw) > 0 ? { width: `${Math.round(f.cw)}px`, maxWidth: 'none', ...(Number(f.ch) > 0 ? { height: `${Math.round(f.ch)}px` } : {}) } : {};
+    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading', Number(f.cw) > 0 && 'is-sized'], 'data-sp': sp.id, 'data-sub-host': el.id, 'data-sub': f.id, style: { '--sp': sp.color, ...sized } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more,
+      ...(f.uploading ? [] : ['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `fi-rh is-${d}`, 'data-rh': d, 'aria-hidden': 'true' }))));
     const x = f.x ?? 0.5;
     const far = x < 0.1 || x > 0.9; // pulled out into the open space: it sits a touch askew, like a loose note
     if (far) card.style.rotate = `${(glassOf(f.id).tilt * 0.55).toFixed(2)}deg`;
@@ -1112,6 +1118,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
   function bindFrag(node, card, label, f) {
     card.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, [contenteditable="true"]')) return;
+      const bt = boardTool();
+      if (bt && bt !== 'select') return; // the board's own tool (a connector, a pen…) handles it
+      if (e.target.closest('[data-rh]')) { resizeFrag(e, node, card, f); return; }
       e.preventDefault();
       // Ctrl/⌘-click: add to (or take out of) the selection, without moving anything.
       if (e.ctrlKey || e.metaKey) {
@@ -1152,6 +1161,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
         const target = snapM(Math.round(Math.min(1439, Math.max(0, m0 + (dy / TH) * 1440))), ev.altKey);
         dm = Math.max(-lo, Math.min(1439 - hi, target - m0));
         place();
+        syncLinks();
         showGuide(m0 + dm, x0 + dxf);
       };
       const end = () => {
@@ -1182,6 +1192,15 @@ export function mountFleeting(root, el0, w, opts = {}) {
         }
         release();
         if (moved) { refresh(); return; }
+        // On the board a click selects the Moment (its resize handles show); a click on an already selected
+        // photo or video opens it.
+        if (onBoard()) {
+          const was = selFr.has(f.id) && selFr.size === 1;
+          selFr.clear(); selFr.add(f.id);
+          tl?.querySelectorAll('.fi-frag.is-sel').forEach((n) => n.classList.remove('is-sel'));
+          node.classList.add('is-sel');
+          if (!was) return;
+        }
         // Single click opens the photo/video; a double click edits the caption instead.
         if (f.kind === 'photo' || f.kind === 'video') { clearTimeout(card._open); card._open = setTimeout(() => lightbox(f), 240); }
       };
@@ -1348,12 +1367,60 @@ export function mountFleeting(root, el0, w, opts = {}) {
   function mediaBtn() {
     return h('button', { class: 'fi-nav fi-media', type: 'button', title: 'Add photos or videos', 'aria-label': 'Add photos or videos', onclick: () => pickMedia().then((f) => addMediaToStory(f)) }, icon('image', 15));
   }
+  /* Nov 29f — Moments and the board's toolbar */
+  const edNow = () => { try { return w?.host?.editor?.() || null; } catch { return null; } };
+  function boardTool() { return onBoard() ? edNow()?.tool || null : null; }
+  function resizeFrag(e, node, card, f) {
+    e.preventDefault(); e.stopPropagation();
+    const d = e.target.dataset.rh;
+    const tr = tl.getBoundingClientRect();
+    const scale = tr.width / (tl.clientWidth || 1);
+    const w0 = card.offsetWidth, h0 = card.offsetHeight, sx = e.clientX, sy = e.clientY;
+    const k = node.classList.contains('is-tl') ? 1 : 2; // a centred card grows on both sides
+    const signX = d.includes('e') ? 1 : -1, signY = d.includes('s') ? 1 : -1;
+    let w1 = w0, h1 = h0;
+    hold++;
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('is-sized');
+    const mv = (ev) => {
+      w1 = Math.round(Math.max(120, Math.min(900, w0 + ((ev.clientX - sx) / scale) * signX * k)));
+      h1 = Math.round(Math.max(44, Math.min(900, h0 + ((ev.clientY - sy) / scale) * signY * k)));
+      Object.assign(card.style, { width: `${w1}px`, height: `${h1}px`, maxWidth: 'none' });
+      syncLinks();
+    };
+    const up = () => {
+      card.removeEventListener('pointermove', mv); card.removeEventListener('pointerup', up); card.removeEventListener('pointercancel', up);
+      release();
+      if (w1 !== w0 || h1 !== h0) setStory(day, story().map((q) => (q.id === f.id ? { ...q, cw: w1, ch: h1 } : q)));
+    };
+    card.addEventListener('pointermove', mv); card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
+  }
+  // Connectors on the board find a Moment's card here (board coordinates); repaint them when cards move.
+  registerSubAnchors(el.id, (sub) => {
+    const ed = edNow();
+    const c = tl?.querySelector(`.fi-frag[data-id="${CSS.escape(sub)}"] .fi-card`);
+    if (!ed || !c || !c.getClientRects().length || !onBoard()) return null;
+    const r = c.getBoundingClientRect();
+    const a = ed.toWorld(r.left, r.top), b = ed.toWorld(r.right, r.bottom);
+    return { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
+  });
+  let linkRaf = 0;
+  function syncLinks() {
+    if (linkRaf) return;
+    linkRaf = requestAnimationFrame(() => {
+      linkRaf = 0;
+      const ed = edNow();
+      if (ed && ed.els.some((x) => x.type === 'line' && ((x.a?.sub && x.a.id === el.id) || (x.b?.sub && x.b.id === el.id)))) ed.sync();
+    });
+  }
+
   // Click to Story: a left click on open line births a card right there — the time is where you
   // clicked, and so is the side. Empty when you leave it? It goes away again.
   let downAt = null;
   stage.addEventListener('pointerdown', (e) => { downAt = e.button === 0 && !stage.querySelector('[contenteditable="true"]') ? { x: e.clientX, y: e.clientY } : null; }, true);
   stage.addEventListener('click', (e) => {
     if (view() !== 'story' || !tl || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
+    { const bt = boardTool(); if (bt && bt !== 'select') return; }
     if (e.target.closest('.fi-frag, button, a, input, [contenteditable="true"], .fi-story-empty button')) return;
     const r = tl.getBoundingClientRect();
     const TH = Number(tl.dataset.th);
@@ -2153,6 +2220,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
       if (changed) refresh();
     },
     destroy() {
+      registerSubAnchors(el.id, null); cancelAnimationFrame(linkRaf);
       fmOff?.();
       if (full) setFull(false);
       window.removeEventListener('resize', onWinResize);

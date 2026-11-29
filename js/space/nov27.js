@@ -10,6 +10,7 @@ import { previewSvg } from '../board/preview.js';
 import { uid, store } from '../core/util.js';
 import { mountBoard } from '../board/board.js';
 import { setSurface, getSurface } from '../board/editor.js';
+import { dockRail } from './dock.js';
 
 /* ---------------- app shortcuts (Settings → Shortcuts) ---------------- */
 // Each action has one key (or none). Tab used to be hardwired to Personal Space; now it's only the default,
@@ -130,7 +131,16 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit', title: 'Fit', onclick: () => fit() }, icon('fit', 16)),
     host ? null : h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, icon('close', 16)));
   const boardHost = h('div', { class: 'bpc-board', 'data-surface': 'bpc-board', hidden: true });
+  // Nov 29f: the picker has the canvas toolbar too, docked beside the sidebar's ⋮ like every canvas — Select,
+  // New blueprint and Fit (Undo / Redo stay in place, greyed: the picker has nothing to undo). Opening a
+  // Blueprint swaps it for that board's own toolbar, so there's only ever one.
+  const rb = (ic, label, fn, on = false, dis = false) => h('button', { type: 'button', class: ['bp-tool', on && 'is-on'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'right', 'aria-pressed': on ? 'true' : null, disabled: dis, onclick: fn }, icon(ic, 20));
+  const pickRail = host ? h('div', { class: 'bp-rail bpc-rail' },
+    h('div', { class: 'bp-tools' }, rb('pointerFill', 'Select', () => {}, true), rb('plus', 'New blueprint', () => create()), rb('fit', 'Fit', () => fit())),
+    h('div', { class: 'bp-tools bp-history' }, rb('undo', 'Undo', () => {}, false, true), rb('redo', 'Redo', () => {}, false, true))) : null;
   layer.append(vp, corner, boardHost);
+  if (pickRail) layer.append(pickRail);
+  const undockPick = pickRail ? dockRail(pickRail) : null;
   (host || document.body).append(layer);
   // Esc closes the picker only when it floats over the page; in place, Esc belongs to the board.
   const onKey = (e) => { if (!host && e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
@@ -140,6 +150,7 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
   function close() {
     window.removeEventListener('keydown', onKey, true); window.removeEventListener('architect:blueprints-changed', load);
     unmountInPlace();
+    undockPick?.();
     layer.remove();
   }
   function unmountInPlace() {
@@ -153,6 +164,7 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
     unmountInPlace();
     store.set(BPC_OPEN, id);
     vp.hidden = true; corner.hidden = true; boardHost.hidden = false;
+    if (pickRail) pickRail.hidden = true;
     layer.classList.add('has-board');
     const board = mountBoard(boardHost, id, { windowed: { surface: 'bpc-board', inline: true, onAll: () => showPicker() } });
     inPlace = { id, board };
@@ -163,6 +175,7 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
     unmountInPlace();
     store.set(BPC_OPEN, null);
     vp.hidden = false; corner.hidden = false;
+    if (pickRail) { pickRail.hidden = false; requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); }
     layer.classList.remove('has-board');
     if (cam) apply(); else requestAnimationFrame(fit);
   }

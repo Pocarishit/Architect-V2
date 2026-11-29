@@ -29,7 +29,8 @@ import { startBench } from '../board/bench.js';
 import { pickTask, taskEl } from '../board/taskcard.js';
 import { myTasks } from '../data/tasks.js';
 import { bgOf, paintBg, moveBg } from '../space/backgrounds.js';
-import { openSayComposer, enterOpensComposer } from '../space/saycomposer.js';
+import { openSayComposer, enterOpensComposer, currentVarChat } from '../space/saycomposer.js';
+import { mountVoicePanel } from '../space/voicechat.js';
 
 export function mountSpace(root) {
   const me = api.auth.current()?.user;
@@ -56,6 +57,10 @@ export function mountSpace(root) {
   let switching = false;
 
   /* ---------------- find (or make) your Space ---------------- */
+  // Nov 29f: the list of Spaces is fetched while your preferences load (both are needed, neither waits for
+  // the other) — one round trip less before the workspace opens.
+  let spacesAhead = api.db.select('blueprints', { columns: 'id,user_id,name,kind,created_at', filters: { kind: 'space' }, order: 'created_at.asc' });
+  spacesAhead.catch(() => {});
   (async () => {
     try {
       await loadPrefs();
@@ -101,6 +106,7 @@ export function mountSpace(root) {
     slot.host = { editor: () => slot.t?.editor || null, spaceId: id, personal: m === 'personal', me, openBoard, snapBack, detach, detachTicketCol, snapTicketCol, popTicket, snapTicket, expandTicket, poppedTickets, openMenuFor, reveal, addPortal, register, registerTts, warmShared };
     slot.board = mountBoard(page, id, {
       space: true,
+      voiceBtn: () => voice.button(), // Nov 29f: the waveform button between Call and Present
       mountWidget: createWidgetHost(slot.host),
       extendMenu,
       onInvite: () => settings('members'),
@@ -171,7 +177,8 @@ export function mountSpace(root) {
   async function resolveSpace() {
     let rows;
     try {
-      rows = await api.db.select('blueprints', { columns: 'id,user_id,name,kind,created_at', filters: { kind: 'space' }, order: 'created_at.asc' });
+      const ahead = spacesAhead; spacesAhead = null;
+      rows = await (ahead || api.db.select('blueprints', { columns: 'id,user_id,name,kind,created_at', filters: { kind: 'space' }, order: 'created_at.asc' }));
     } catch (e) {
       const err = new Error('The Space needs one more database update. Run supabase/space.sql in the Supabase SQL editor, then reload.');
       err.cause = e;
@@ -794,6 +801,26 @@ export function mountSpace(root) {
   /* ---------------- Voice chat: Enter to talk from any view (Nov 24) ----------------
      A small composer over whatever's on screen (the canvas or a sidebar view): typed messages are read out
      loud, the mic sends your voice. An open Variables chat is the destination when there is one. */
+  // Nov 29f — Global Voice Chat: a right-side panel, from anywhere, routed to a space you pick.
+  function spaceVoice() {
+    const ed = editor();
+    const ctl = [...ttsCtl.entries()].find(([wid]) => ed?.byId.get(wid) && !ed.isHidden(ed.byId.get(wid)))?.[1];
+    if (ctl) return ctl;
+    if (!ed) return null;
+    const el = addWidget('tts', ed.viewCenter());
+    toast('Voice chat added to the Space.', { ms: 2200 });
+    return { send: (txt, files) => setTimeout(() => ttsCtl.get(el.id)?.send(txt, files), 80) };
+  }
+  const sbView = () => {
+    const on = page.querySelector('.sb-rail .sb-item[aria-current="page"]')?.dataset.v;
+    return on || 'space';
+  };
+  const voice = mountVoicePanel({ host: page, me, spaceChat: spaceVoice, varChat: () => currentVarChat(), viewNow: sbView });
+  offs.push(() => voice.destroy());
+  const onVoiceEvt = () => voice.toggle();
+  window.addEventListener('architect:voice-chat', onVoiceEvt);
+  offs.push(() => window.removeEventListener('architect:voice-chat', onVoiceEvt));
+
   function sayBar() {
     openSayComposer({
       host: page,
@@ -1102,7 +1129,9 @@ export function mountSpace(root) {
     const big = el.type === 'widget' && FILL.has(el.kind);
     const cam = big ? fitCam(ed, rectOf(el, ed.byId), { pad: innerWidth < 720 ? 6 : 24, maxZ: 2.5, floor: 0 }) : readableCam(ed, el);
     ed.setCamera(cam, { animate: true });
-    spotlight(ed, el, cam);
+    // Nov 29f: a shortcut just brings the target into view — no shade over the rest of the workspace, no Focus
+    // Mode, and the target's lock state is left alone. (spotlight() stays for anything that asks for it.)
+    void spotlight;
     return true;
   }
 

@@ -131,9 +131,22 @@ function cubicAt(a, c1, c2, b, t) {
 }
 
 // Resolve a connector: endpoints (bound or free), path data and tangents.
+// Nov 29f — an end can attach to a part of an object (a Moment card inside Fleeting Moments): { id, sub }.
+// The object registers how to find that part's box in board coordinates; if the part isn't showing (another
+// day), the end falls back to where it was last drawn. Connections to a part never re-route around the
+// object that holds it, and stay separate from anything the object draws itself (a Moment's timeline link).
+const SUB_ANCHORS = new Map(); // object id → (subId) => { x, y, w, h } | null
+export function registerSubAnchors(id, fn) { if (fn) SUB_ANCHORS.set(id, fn); else SUB_ANCHORS.delete(id); }
+function endTarget(end, byId) {
+  const t = end?.id ? byId?.get(end.id) : null;
+  if (!t || !end.sub) return t;
+  let r = null;
+  try { r = SUB_ANCHORS.get(end.id)?.(end.sub) || null; } catch { r = null; }
+  return r ? { ...t, id: `${t.id}#${end.sub}`, x: r.x, y: r.y, w: r.w, h: r.h, rot: 0 } : null;
+}
 export function lineGeom(line, byId) {
-  const ta = line.a?.id ? byId?.get(line.a.id) : null;
-  const tb = line.b?.id ? byId?.get(line.b.id) : null;
+  const ta = endTarget(line.a, byId);
+  const tb = endTarget(line.b, byId);
   const ra = ta && ta.type !== 'line' ? { x: ta.x, y: ta.y, w: ta.w, h: ta.h } : null;
   const rb = tb && tb.type !== 'line' ? { x: tb.x, y: tb.y, w: tb.w, h: tb.h } : null;
   const ca = ra ? center(ra) : { x: line.a.x, y: line.a.y };
@@ -177,7 +190,7 @@ export function lineGeom(line, byId) {
   // Nov 27 — by default a connector between two objects goes around anything in its way (recomputed whenever
   // either end or another object moves; only the connector changes). "Allow intersections" (line.through)
   // lets it pass straight through on purpose.
-  if (ra && rb && !line.through && byId) {
+  if (ra && rb && !line.through && byId && !line.a?.sub && !line.b?.sub) {
     const detour = routeAround(line, ta, tb, a, sa, b, sb, pts, byId);
     if (detour) {
       pts = detour;

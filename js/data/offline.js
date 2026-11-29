@@ -133,6 +133,36 @@ export function withOffline(api) {
     return fn();
   }
 
+  // Nov 29f — one failed request isn't "offline". Before the whole app says so, check whether Supabase answers
+  // at all: if it does, that was a slow request or a single service failing — the read falls back to this
+  // device's copy (or the error goes to that one feature) and everything else keeps working; queued edits are
+  // retried quietly in the background. Only when the check fails too (or the browser says there's no network)
+  // does Architect go offline, and the first request that works again brings it back and flushes the queue.
+  let probing = null, lastProbe = 0, lastProbeOk = true, retryT = 0, retryN = 0;
+  function probe() {
+    if (down()) return Promise.resolve(false);
+    if (Date.now() - lastProbe < 4000) return Promise.resolve(lastProbeOk);
+    probing ||= (async () => {
+      const cfg = window.ARCHITECT_CONFIG || {};
+      if (!cfg.supabaseUrl) return true;
+      const ctl = new AbortController();
+      const stop = setTimeout(() => ctl.abort(), 5000);
+      try {
+        const res = await fetch(`${String(cfg.supabaseUrl).replace(/\/$/, '')}/auth/v1/health`, { headers: { apikey: cfg.supabaseKey || '' }, signal: ctl.signal, cache: 'no-store' });
+        return res.status < 500;
+      } catch { return false; } finally { clearTimeout(stop); }
+    })().then((ok) => { lastProbe = Date.now(); lastProbeOk = ok; probing = null; return ok; });
+    return probing;
+  }
+  async function failed(e) {
+    if (!isNetwork(e)) return;
+    const reachable = await probe();
+    if (!reachable) { if (state.online) emit({ online: false }); return; }
+    // reachable: stay online; try the queue again shortly (5 s → 60 s)
+    clearTimeout(retryT);
+    retryT = setTimeout(() => { if (pendingOps.length) flush(); }, Math.min(60_000, 5000 * 2 ** retryN++));
+  }
+
   const key = (...a) => JSON.stringify(a);
   const uidNow = () => api.auth.current()?.user?.id || null;
 
@@ -145,7 +175,7 @@ export function withOffline(api) {
       return pendingOps.some((o) => o.table === table) ? shape(out, pendingOps) : out;
     } catch (e) {
       if (!isNetwork(e)) throw e;
-      if (state.online) emit({ online: false });
+      failed(e);
       const hit = await cacheGet(cacheKey);
       if (!hit) throw e;
       return shape(hit.out, pendingOps);
@@ -166,7 +196,7 @@ export function withOffline(api) {
       if (seq != null) op.seq = seq;
       pendingOps.push(op);
     }
-    emit({ pending: pendingOps.length, online: false });
+    emit({ pending: pendingOps.length });
   }
 
   async function write(table, kind, run, op) {
@@ -181,6 +211,7 @@ export function withOffline(api) {
     try { return await run(); } catch (e) {
       if (!isNetwork(e)) throw e;
       await enqueue(await op());
+      failed(e);
       return null;
     }
   }
@@ -236,12 +267,13 @@ export function withOffline(api) {
           await replay(op);
           await drop(op);
         } catch (e) {
-          if (isNetwork(e)) { emit({ online: false, syncing: false }); return; }
+          if (isNetwork(e)) { emit({ syncing: false }); failed(e); return; }
           console.warn('Offline edit could not be applied and was skipped', op, e);
           emit({ lastError: e?.message || String(e) });
           await drop(op);
         }
       }
+      retryN = 0;
       emit({ online: true, syncing: false, pending: pendingOps.length });
       window.dispatchEvent(new CustomEvent('architect:offline-synced'));
       window.dispatchEvent(new CustomEvent('architect:paths-changed', { detail: { owner: uidNow(), from: 'offline' } }));

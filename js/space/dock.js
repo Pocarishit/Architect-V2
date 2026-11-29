@@ -19,7 +19,7 @@ function place(rail) {
   if (!rail.isConnected) { rails.delete(rail); return; }
   const ok = innerWidth > 720
     && rail.closest('.space-host')
-    && rail.closest('.bp-page.is-world, .bp-page.is-inline-bp, .sbv')
+    && rail.closest('.bp-page.is-world, .bp-page.is-inline-bp, .sbv, .bpc-layer.is-inline')
     && !rail.closest('.bp-window, .sbv-mapmini');
   const sb = ok ? document.querySelector('.space-host .sb-rail') : null;
   const more = sb?.querySelector('.sb-more');

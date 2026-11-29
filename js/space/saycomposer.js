@@ -27,6 +27,9 @@ function openVarChat() {
   return [...chats].filter((c) => visible(c.root) && (c.isOpen?.() ?? true)).sort((a, b) => b.last - a.last)[0] || null;
 }
 
+/** The Variables chat open on screen right now (the one used last), or null — Global Voice Chat routes here. */
+export function currentVarChat() { return openVarChat(); }
+
 /* ---------------- the composer ---------------- */
 let bar = null;
 

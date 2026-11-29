@@ -350,9 +350,44 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   const known = new Map(); // calls on this board: id → { id, at, host, members:Set }
   const FEEDS = 'architect.call.feeds29e';
   const float = h('div', { class: 'lv-float', 'aria-label': 'Call cameras' });
-  const ctlBar = h('div', { class: 'lv-callbar', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
+  // Nov 29f: no fixed call bar and no badge on the video. Hovering a camera shows a compact call menu right under
+  // it (mute state lives only there); it stays while the pointer moves onto it and follows the camera — floating
+  // or attached to the canvas — until the pointer has left both.
+  const ctlBar = h('div', { class: 'lv-hov', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
   page.append(float, ctlBar);
-  offs.push(() => { float.remove(); ctlBar.remove(); });
+  offs.push(() => { float.remove(); ctlBar.remove(); hovStop(); });
+  let hovFeed = null, hovT = 0, hovRaf = 0;
+  function hovPlace() {
+    if (!hovFeed?.isConnected || !call) { hovHide(true); return; }
+    const pr = page.getBoundingClientRect(), fr = hovFeed.getBoundingClientRect();
+    const w = ctlBar.offsetWidth || 200, hgt = ctlBar.offsetHeight || 44;
+    let x = fr.left - pr.left + fr.width / 2 - w / 2, y = fr.bottom - pr.top + 6;
+    if (y + hgt > pr.height - 6) y = fr.top - pr.top - hgt - 6; // no room below: just above it
+    x = Math.max(6, Math.min(pr.width - w - 6, x));
+    ctlBar.style.left = `${Math.round(x)}px`; ctlBar.style.top = `${Math.round(y)}px`;
+    hovRaf = requestAnimationFrame(hovPlace);
+  }
+  function hovStop() { cancelAnimationFrame(hovRaf); hovRaf = 0; clearTimeout(hovT); }
+  function hovShow(n) {
+    clearTimeout(hovT);
+    if (!call) return;
+    hovFeed = n;
+    paintCtl();
+    ctlBar.hidden = false;
+    if (!hovRaf) hovPlace();
+  }
+  function hovHide(now = false) {
+    clearTimeout(hovT);
+    const go = () => { if (ctlBar.matches(':hover') || hovFeed?.matches(':hover') || hovFeed?.classList.contains('is-dragging')) return; ctlBar.hidden = true; hovFeed = null; hovStop(); };
+    if (now) { ctlBar.hidden = true; hovFeed = null; hovStop(); } else hovT = setTimeout(go, 220);
+  }
+  ctlBar.addEventListener('pointerenter', () => clearTimeout(hovT));
+  ctlBar.addEventListener('pointerleave', () => hovHide());
+  ctlBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+  const wireHover = (n) => {
+    n.addEventListener('pointerenter', () => hovShow(n));
+    n.addEventListener('pointerleave', () => hovHide());
+  };
   const vids = new Map();   // feed key → its <video>, kept so repainting never restarts a stream
   let attached = {};        // feed key → { x, y, d } in board coordinates (this call only)
   let selFeed = null;
@@ -422,15 +457,12 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     const v = videoFor(f.key, f.stream, f.mine);
     if (v.parentNode !== n) n.replaceChildren(v);
     n.classList.toggle('is-me', f.mine);
-    n.classList.toggle('is-muted', f.muted);
     n.title = f.mine ? 'You' : f.name;
-    n.setAttribute('aria-label', `${f.mine ? 'Your camera' : `${f.name}’s camera`}${f.muted ? ' (muted)' : ''} — drag to move, right-click for options`);
-    let badge = n.querySelector('.lv-feed-mute');
-    if (f.muted && !badge) n.append(h('span', { class: 'lv-feed-mute', 'aria-hidden': 'true' }, icon('micOff', 12)));
-    else if (!f.muted) badge?.remove();
+    n.setAttribute('aria-label', `${f.mine ? 'Your camera' : `${f.name}’s camera`} — hover for call controls, drag to move, right-click for options`);
   }
   // Floating: drag anywhere in the workspace viewport; the spot (and size) is remembered per circle.
   function wireFloat(n, key) {
+    wireHover(n);
     n.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
@@ -492,6 +524,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     if (!n.querySelector('.lv-fh')) n.append(...['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `lv-fh is-${d}`, 'data-d': d })));
   }
   function wireAttached(n, key) {
+    wireHover(n);
     n.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
@@ -549,14 +582,12 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   }
   function setView(view) { if (!call) return; call.view = view; store.set('architect.call.view', view); paintCalls(); }
   function paintCtl() {
-    ctlBar.hidden = !call;
-    if (!call) { ctlBar.replaceChildren(); return; }
+    if (!call) { ctlBar.hidden = true; ctlBar.replaceChildren(); hovStop(); return; }
+    if (ctlBar.hidden && !hovFeed) return; // painted when a camera is hovered
     const v = call.local.getVideoTracks()[0];
-    const b = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cb', cls, on === false && 'is-off'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'top', 'aria-pressed': on == null ? null : String(!!on), onclick: fn }, ic);
+    const b = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cb', cls, on === false && 'is-off'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'bottom', 'aria-pressed': on == null ? null : String(!!on), onclick: fn }, ic);
     const mic = micOn();
     ctlBar.replaceChildren(
-      h('span', { class: 'lv-livedot', 'aria-hidden': 'true' }),
-      h('span', { class: 'lv-cb-n', title: 'People in this call' }, String(call.pcs.size + 1)),
       b(mic, icon(mic ? 'mic' : 'micOff', 15), mic ? 'Mute' : 'Unmute', () => setMic(!mic)),
       b(v ? v.enabled : false, svgIcon(IC.camera, 15), v?.enabled ? 'Turn camera off' : 'Turn camera on', () => setCam(!(v && v.enabled))),
       b(null, icon(call.view === 'both' ? 'user' : 'users', 15), call.view === 'both' ? 'Show the other person only' : 'Show both of us', () => setView(call.view === 'both' ? 'other' : 'both')),

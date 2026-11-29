@@ -95,11 +95,15 @@ export function createSupabaseBackend(cfg) {
       payload = JSON.stringify(body);
     }
     let res;
+    // Nov 29f: a request that hangs is given up after a while (reads 20 s, writes 45 s) instead of holding
+    // whatever waits on it forever; the offline layer then decides whether Supabase is really unreachable.
+    const ctl = keepalive || payload instanceof Blob ? null : new AbortController();
+    const stop = ctl ? setTimeout(() => ctl.abort(), method === 'GET' ? 20_000 : 45_000) : 0;
     try {
-      res = await fetch(url, { method, headers: hdr, body: payload, keepalive });
+      res = await fetch(url, { method, headers: hdr, body: payload, keepalive, ...(ctl ? { signal: ctl.signal } : {}) });
     } catch {
-      throw new AppError('Can’t reach Supabase. Check your connection.', 'network');
-    }
+      throw new AppError(ctl?.signal.aborted ? 'Supabase is taking too long to answer.' : 'Can’t reach Supabase. Check your connection.', 'network');
+    } finally { clearTimeout(stop); }
     if (res.status === 401 && auth && retry) {
       const ok = await refresh();
       if (ok) return call(url, { method, body, headers, auth, retry: false, keepalive });

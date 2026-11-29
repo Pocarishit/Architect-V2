@@ -193,7 +193,7 @@ export function mountBoard(root, boardId, opts = {}) {
       h('div', { class: 'bp-pill bp-pill-home' },
         win ? null : h('a', { class: 'bp-icon', href: '#/', 'aria-label': 'Back to the Space', 'data-tip': kbd('Space (Ctrl+Esc)'), 'data-tip-pos': 'bottom' }, icon('back', 18)),
         win?.onAll ? h('button', { class: 'bp-icon bp-allbp', type: 'button', 'aria-label': 'All Blueprints', 'data-tip': 'All Blueprints', 'data-tip-pos': 'bottom', onclick: () => win.onAll() }, icon('back', 18), h('span', {}, 'All Blueprints')) : null,
-        h('span', { class: 'bp-mark', 'aria-hidden': 'true' }, 'Blueprint'),
+        // Nov 29f: no generic BLUEPRINT label — the board's own name starts the header.
         title,
         status),
       // Nov 28: one compact pill — Timer + Reactions, camera, monitor, your avatar ⌄. Collaborators show as small
@@ -201,7 +201,7 @@ export function mountBoard(root, boardId, opts = {}) {
       // Nov 29e: just Call, Present Board and your profile, in that order — Reactions, Timer and the presence
       // faces are gone. Each button is the left toolbar's square size.
       space ? h('div', { class: 'bp-pill bp-pill-live is-29e' },
-        live.camBtn, live.presentBtn,
+        live.camBtn, opts.voiceBtn?.() || null, live.presentBtn,
         live.profileBtn) : h('div', { class: 'bp-pill' },
         topUndo, topRedo,
         h('span', { class: 'bp-psep show-sm', 'aria-hidden': 'true' }),
@@ -621,7 +621,8 @@ export function mountBoard(root, boardId, opts = {}) {
       zoomLabel,
       h('button', { class: 'bp-icon', type: 'button', 'aria-label': 'Zoom in', 'data-tip': kbd('Zoom in (⌘+)'), 'data-tip-pos': 'top', onclick: () => editor.zoomBy(1.25) }, icon('plus', 18)),
       h('button', { class: 'bp-icon', type: 'button', 'aria-label': 'Fit everything', 'data-tip': 'Fit all (⇧1)', 'data-tip-pos': 'top', onclick: () => editor.zoomToFit() }, icon('fit', 18)));
-    page.append(zoomBar);
+    // Nov 29f: the Architect Space has no floating zoom bar (gestures and ⌘+ / ⌘− / ⌘0 / ⇧1 still zoom).
+    if (!space) page.append(zoomBar);
     const syncZoom = () => { const t = `${Math.round(editor.cam.z * 100)}%`; if (zoomLabel.textContent !== t) zoomLabel.textContent = t; };
     editor.on('camera', syncZoom);
     syncZoom();

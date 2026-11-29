@@ -48,7 +48,13 @@ const ATOM = (() => {
 const ORBIT = [0, 60, 120].map((a) => `<ellipse cx="12" cy="12" rx="8.6" ry="3.3" transform="rotate(${a} 12 12)"/>`).join('') + '<circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>';
 const NEEDLE = '<path d="M18.6 5.4 13.6 13.6 10.4 10.4z" fill="currentColor"/><path d="M5.4 18.6 10.4 10.4 13.6 13.6z"/>';
 const SHEET = '<path d="M6 3.5h8.5l3.5 3.5v13.5H6z"/><path d="M14.5 3.5V7H18"/><path d="M8.6 10.2h4.6v3.4H10.4v4.2M13.2 13.6h2.4"/>';
+// Nov 29f — Path is a pencil and Blueprints a folded map (three panels, the middle one set back), same 24 grid
+// and 1.25 stroke as the rest of the rail.
+const PENCIL = '<path d="M15.6 4.9a2.05 2.05 0 0 1 2.9 2.9L8.4 17.9 4.6 19.4l1.5-3.8z"/><path d="M13.9 6.6l3.5 3.5"/><path d="M6.1 15.6l2.3 2.3"/>';
+const FOLDMAP = '<path d="M3.8 6.4 9 4.6l6 1.9 5.2-1.8v12.9L15 19.4l-6-1.9-5.2 1.8z"/><path d="M9 4.6v12.9M15 6.5v12.9"/>';
 const RAIL_ICONS = {
+  pencil: PENCIL,
+  foldmap: FOLDMAP,
   orbit: ORBIT,
   needle: NEEDLE,
   sheet: SHEET,
@@ -153,10 +159,10 @@ export function mountSidebar(ctx) {
     rail.replaceChildren(
       item('space', 'logo', 'Overview', () => show('space')),
       item('variables', 'orbit', 'Variables', () => show('variables')),
-      item('path', 'needle', 'Path', () => show('path')),
+      item('path', 'pencil', 'Path', () => show('path')),
       // Nov 27 — Blueprints opens the Blueprint view (a library-style canvas); Personal Space switches to your
       // personal space (it replaces the action removed from the canvas menu).
-      item('blueprints', 'sheet', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
+      item('blueprints', 'foldmap', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
       })),
@@ -171,8 +177,8 @@ export function mountSidebar(ctx) {
   const railSpec = () => [
     { id: 'space', svg: railIcon('logo'), label: 'Overview' },
     { id: 'variables', svg: railIcon('orbit'), label: 'Variables' },
-    { id: 'path', svg: railIcon('needle'), label: 'Path' },
-    { id: 'blueprints', svg: railIcon('sheet'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
+    { id: 'path', svg: railIcon('pencil'), label: 'Path' },
+    { id: 'blueprints', svg: railIcon('foldmap'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
     ...views().map((v) => ({ id: `custom:${v.id}`, svg: railIcon('square'), label: v.name || 'My view' })),
     { id: 'more', svg: railIcon('dots'), label: 'More', bottom: true },
   ];
@@ -193,6 +199,7 @@ export function mountSidebar(ctx) {
       { label: 'Settings', icon: 'settings', onSelect: () => ctx.openSettings('general') },
       { label: 'Profile', icon: 'user', onSelect: () => ctx.openSettings('profile') },
       { label: 'Custom', icon: 'layers', onSelect: () => newView() },
+      { label: 'Voice Chat', icon: 'speaker', kbd: 'Ctrl+Shift+V', onSelect: () => window.dispatchEvent(new CustomEvent('architect:voice-chat', { detail: { from: cur || 'space' } })) },
       ...(views().length ? ['-', { header: 'Your views' }, ...views().map((v) => ({ label: v.name, icon: 'board', onSelect: () => show(`custom:${v.id}`) }))] : []),
       '-',
       { label: personalLabel(), icon: 'repeat', onSelect: () => goPersonal() },
@@ -381,11 +388,9 @@ export function mountSidebar(ctx) {
     return pathSplit(v);
   }
   function customizePath(blank = false) {
-    const ratio = Math.min(0.8, Math.max(0.25, Number(getPref('sbSplit', 0.59)) || 0.59));
     const prev = pathLayout() || {};
-    const items = blank ? [] : (prev.items?.length ? prev.items : [
-      { id: uid(), kind: 'path', box: { x: 0.008, y: 0.012, w: ratio - 0.016, h: 0.976 } },
-      { id: uid(), kind: 'fleeting', box: { x: ratio + 0.008, y: 0.012, w: 1 - ratio - 0.016, h: 0.976 } },
+    const items = blank ? [] : (prev.items?.filter((x) => x.kind !== 'fleeting').length ? prev.items.filter((x) => x.kind !== 'fleeting') : [
+      { id: uid(), kind: 'path', box: { x: 0.008, y: 0.012, w: 0.984, h: 0.976 } },
     ]);
     savePathLayout({ ...prev, on: true, items, locked: false }).then(() => { if (cur === 'path') { active?.destroy(); active = null; cur = ''; show('path'); } });
   }
@@ -402,43 +407,22 @@ export function mountSidebar(ctx) {
         { label: 'Back to the standard layout', icon: 'collapse', onSelect: () => savePathLayout({ ...state, on: false }).then(() => { active?.destroy(); active = null; cur = ''; show('path'); }) },
       ],
     };
-    return customView(v, { id: 'path', name: 'Path', items: lay.items || [], locked: !!lay.locked }, io);
+    // (a Fleeting Moments panel saved in an older Path layout isn't shown here any more)
+    return customView(v, { id: 'path', name: 'Path', items: (lay.items || []).filter((x) => x.kind !== 'fleeting'), locked: !!lay.locked }, io);
   }
+  // Nov 29f — Path is just Path: no Fleeting Moments panel, header, timeline or split divider. The Set-Point grid
+  // takes the full width. Fleeting Moments stays on the Architect Space canvas and every Moment is kept.
   function pathSplit(v) {
     const left = objectPanel('path', { zoomKey: 'path:path' });
-    const right = objectPanel('fleeting', { zoomKey: 'path:fleeting' });
-    v.classList.add('sbv-split');
-    // The split itself: drag the gutter to give either side more room (remembered on your account).
-    let ratio = Math.min(0.8, Math.max(0.25, Number(getPref('sbSplit', 0.59)) || 0.59));
-    const a = h('div', { class: 'sbv-col', style: { flex: `${ratio} 1 0` } }, left.el);
-    const b = h('div', { class: 'sbv-col', style: { flex: `${1 - ratio} 1 0` } }, right.el);
-    const gutter = h('button', { type: 'button', class: 'sbv-gutter', 'aria-label': 'Resize Path and Fleeting Moments', title: 'Drag to resize · double-click to reset' }, h('i'));
-    const row = h('div', { class: 'sbv-cols' }, a, gutter, b);
-    const setRatio = (r, save) => {
-      ratio = Math.min(0.8, Math.max(0.25, r));
-      a.style.flex = `${ratio} 1 0`; b.style.flex = `${1 - ratio} 1 0`;
-      if (save) setPref('sbSplit', Math.round(ratio * 1000) / 1000).catch(() => {});
-      window.dispatchEvent(new Event('resize'));
-    };
-    gutter.addEventListener('pointerdown', (e) => {
-      e.preventDefault();
-      gutter.classList.add('is-drag');
-      const r = row.getBoundingClientRect();
-      const move = (ev) => setRatio((ev.clientX - r.left) / r.width, false);
-      const up = () => { gutter.classList.remove('is-drag'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); setRatio(ratio, true); };
-      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
-    });
-    gutter.addEventListener('dblclick', () => setRatio(0.59, true));
-    gutter.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); setRatio(ratio + (e.key === 'ArrowLeft' ? -0.03 : 0.03), true); } });
-    v.append(row);
-    // The way into Customize My View: a quiet control in the corner, and a right-click on the gutter.
+    v.classList.add('sbv-split', 'sbv-path-only');
+    v.append(h('div', { class: 'sbv-cols' }, h('div', { class: 'sbv-col', style: { flex: '1 1 0' } }, left.el)));
+    // The way into Customize My View: a quiet control in the corner.
     v.append(h('button', { type: 'button', class: 'sbv-customize', title: 'Customize My View', 'aria-label': 'Customize My View', onclick: (e) => menu(e.currentTarget, [
       { header: 'Customize My View' },
       { label: 'Edit this layout', icon: 'layers', onSelect: () => customizePath(false) },
       { label: 'New blank layout', icon: 'grid', onSelect: () => customizePath(true) },
     ], { align: 'end' }) }, icon('layers', 14)));
-    gutter.addEventListener('contextmenu', (e) => { e.preventDefault(); menu({ x: e.clientX, y: e.clientY }, [{ label: 'Customize My View…', icon: 'layers', onSelect: () => customizePath(false) }]); });
-    return { destroy() { left.destroy(); right.destroy(); } };
+    return { destroy() { left.destroy(); } };
   }
 
   /* ================= VARIABLES ================= */
@@ -463,7 +447,8 @@ export function mountSidebar(ctx) {
     // Nov 29e — Sidebar icon size: entry logos and avatars (profile pictures in Network too) from the compact
     // 20 px up to 48 px; rows grow with them. Saved on your account.
     const IC_MIN = 20, IC_MAX = 48;
-    const icSize = () => Math.min(IC_MAX, Math.max(IC_MIN, Number(getPref('sbvIconSize', IC_MIN)) || IC_MIN));
+    // Nov 29f: saved per Variables space (prefs.sbvIconSizes = { spaceId: px }); a space without one uses 20 px.
+    const icSize = () => Math.min(IC_MAX, Math.max(IC_MIN, Number((getPref('sbvIconSizes', {}) || {})[cat]) || IC_MIN));
     const applyIc = (px = icSize()) => v.style.setProperty('--sbv-ic', `${px}px`);
     applyIc();
     function iconSizer(anchor) {
@@ -474,11 +459,12 @@ export function mountSidebar(ctx) {
         const px = Number(inp.value);
         val.textContent = `${px} px`;
         applyIc(px); // live in the list
-        clearTimeout(t); t = setTimeout(() => setPref('sbvIconSize', px).catch(() => {}), 400);
+        const forSpace = cat;
+        clearTimeout(t); t = setTimeout(() => setPref('sbvIconSizes', { ...(getPref('sbvIconSizes', {}) || {}), [forSpace]: px }).catch(() => {}), 400);
       });
       inp.addEventListener('keydown', (e) => e.stopPropagation());
       popover(anchor, h('div', { class: 'pop sbv-icsz' },
-        h('div', { class: 'sbv-icsz-head' }, h('span', { class: 'pop-label' }, 'Sidebar icon size'), val),
+        h('div', { class: 'sbv-icsz-head' }, h('span', { class: 'pop-label' }, 'Icon size · this space'), val),
         inp,
         h('div', { class: 'sbv-icsz-ends', 'aria-hidden': 'true' }, h('span', {}, 'Compact'), h('span', {}, `${IC_MAX} px`))), { side: 'right', align: 'start', gap: 10 });
     }
@@ -634,6 +620,7 @@ export function mountSidebar(ctx) {
     }, icon('sidebar', 17));
 
     function paintSide() {
+      applyIc(); // this space's own icon size
       v.classList.toggle('is-side-hidden', sideHidden);
       const sp = curSpace();
       const name = isForeign() ? (foreignItem()?.data?.name || 'Shared') : (sp?.name || 'Variables');

@@ -93,7 +93,8 @@ export function mountShell(root, { session }) {
   const paintSync = (st) => {
     const n = st.pending || 0;
     const off = !st.online;
-    syncChip.hidden = !off && !n && !st.syncing;
+    // Nov 29f: no routine "Syncing…" — the chip appears only when you're really offline.
+    syncChip.hidden = !off;
     syncChip.classList.toggle('is-offline', off);
     syncChip.classList.toggle('is-syncing', !off && (st.syncing || n > 0));
     syncChip.querySelector('span').textContent = off

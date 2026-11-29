@@ -206,7 +206,8 @@ export function mountVariables(root, el0, w) {
   let busy = false;
   let pending = false;
   let draft = '';
-  let sending = false;
+  let sending = false; // (kept for the composer's look; uploads no longer block anything)
+  const upLocal = new Map(); // entry id → photos / videos uploading from this device (Nov 29f)
   let dragging = false;
   let free = null; // Free View of the open chat, when it's on
   let gfree = null; // Free View of the grid (object level), when it's on
@@ -846,7 +847,21 @@ export function mountVariables(root, el0, w) {
       rows.push(bubble(x, m, prev && prev.by === m.by && m.ts - prev.ts < CHAT_GROUP_MS));
       prev = m;
     }
+    // Nov 29f: photos and videos you just added show here at once (from this device) while they upload.
+    for (const u of (upLocal.get(x.id) || [])) rows.push(localUpRow(x, u));
     return rows.length ? rows : (x.notes?.length ? [] : [h('p', { class: 'sc-empty' }, `Notes on ${x.name}. Reflect, keep track, see how things change.`)]);
+  }
+  function localUpRow(x, u) {
+    const media = u.items.map((it) => (it.kind === 'video'
+      ? h('video', { class: 'vr-up-media', src: it.url, muted: true, playsinline: true, preload: 'metadata' })
+      : h('img', { class: 'vr-up-media', src: it.url, alt: it.name || '', draggable: false })));
+    return h('div', { class: ['sc-msg', 'vr-up', u.failed && 'is-failed'], 'data-local': u.id },
+      h('div', { class: 'vr-up-grid' }, ...media),
+      u.failed
+        ? h('span', { class: 'vr-outbox', role: 'status' }, 'Not sent',
+          h('button', { type: 'button', class: 'vr-retry', onclick: (e) => { e.stopPropagation(); runUpload(x.id, u); } }, 'Retry'),
+          h('button', { type: 'button', class: 'vr-retry', onclick: (e) => { e.stopPropagation(); dropLocal(x.id, u); } }, 'Remove'))
+        : h('span', { class: 'vr-up-bar', 'aria-label': 'Uploading' }, h('i')));
   }
 
   /* ---------------- reorder (default view) ---------------- */
@@ -1340,7 +1355,8 @@ export function mountVariables(root, el0, w) {
       row.classList.toggle('is-pending', st === 'pending');
       row.classList.toggle('is-failed', st === 'failed');
       row.querySelector(':scope > .vr-outbox')?.remove();
-      if (st) row.append(h('span', { class: 'vr-outbox', role: 'status' }, st === 'pending' ? 'Sending…' : 'Not sent',
+      // Nov 29f: nothing is shown while a message is on its way — only a failure gets a mark (Not sent · Retry).
+      if (st === 'failed') row.append(h('span', { class: 'vr-outbox', role: 'status' }, 'Not sent',
         st === 'failed' ? h('button', { type: 'button', class: 'vr-retry', onclick: (e) => { e.stopPropagation(); for (const [k, v] of outbox) if (v === 'failed') { outbox.set(k, 'pending'); outAt.set(k, Date.now()); } markOutbox(); flushMyVars(); } }, 'Retry') : null));
     }
   }
@@ -1378,17 +1394,37 @@ export function mountVariables(root, el0, w) {
     pushNote(id, note({ text }));
   }
 
+  // Nov 29f: an added photo or video shows in the thread straight away (a preview from this device) and
+  // uploads in the background — typing and sending text, or editing, never waits for it. When it's up, the
+  // preview turns into the real message; if it fails, it says Not sent with Retry / Remove (never sent twice).
   async function sendFiles(id, fs) {
-    if (sending) return;
-    sending = true; render();
-    const files = [];
-    for (const f of fs) {
-      try { const up = await uploadMedia(f); files.push({ kind: up.kind, path: up.path, name: up.name, dur: up.dur }); }
-      catch (e) { toast(e?.message || friendlyError(e), { tone: 'error', ms: 5000 }); }
-    }
-    sending = false;
-    if (files.length) pushNote(id, note({ files }));
+    const u = { id: uid(), files: [...fs], items: [...fs].map((f) => ({ kind: /^video\//.test(f.type) ? 'video' : 'image', url: URL.createObjectURL(f), name: f.name })), failed: false, busy: false };
+    upLocal.set(id, [...(upLocal.get(id) || []), u]);
     render();
+    runUpload(id, u);
+  }
+  function dropLocal(id, u) {
+    u.items.forEach((it) => { try { URL.revokeObjectURL(it.url); } catch {} });
+    upLocal.set(id, (upLocal.get(id) || []).filter((q) => q !== u));
+    render();
+  }
+  async function runUpload(id, u) {
+    if (u.busy) return;
+    u.busy = true; u.failed = false; render();
+    try {
+      u.done ||= [];
+      for (let i = u.done.length; i < u.files.length; i++) { // already-uploaded files aren't sent again on Retry
+        const up = await uploadMedia(u.files[i]);
+        u.done.push({ kind: up.kind, path: up.path, name: up.name, dur: up.dur });
+      }
+      u.busy = false;
+      if (!u.sent) { u.sent = true; pushNote(id, note({ files: u.done })); }
+      dropLocal(id, u);
+    } catch (e) {
+      u.busy = false; u.failed = true;
+      console.warn('Upload failed', e);
+      render();
+    }
   }
 
   function grow(ta) { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, ta.scrollHeight)}px`; }

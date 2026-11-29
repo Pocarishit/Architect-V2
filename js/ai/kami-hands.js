@@ -7,7 +7,7 @@ import { api } from '../data/api.js';
 import { uid } from '../core/util.js';
 import { myVars, myVarsSource, loadMyVars } from '../data/myvars.js';
 import { foreignCats, sharedSource } from '../data/varshare.js';
-import { invalidateKnowledge } from './kami-brain.js';
+import { invalidateKnowledge, getSettings, saveSettings } from './kami-brain.js';
 
 /* ---------------- the protocol, for the system prompt ---------------- */
 export const ACTIONS_PROMPT = `# Your hands
@@ -27,6 +27,7 @@ Actions (use the exact names you see in Architect; leave out fields you don't ne
 - timer {op:"set"|"start"|"pause"|"reset"|"add"|"stopwatch"|"setpoint", minutes?|seconds?|hours?} — the Space's Timer ("start" with a length sets and starts it)
 - theme {name:"dark"|"light"|"blueprint"|"clyde"|"graphite"}
 - go {view:"space"|"personal"|"variables"|"path"|"blueprints"} — switch what's on screen
+- remember {text} — archive something vital about the user or their world (kept across conversations) · forget {text} — erase an archived memory that is obsolete or wrong
 - open {place} — take the user there
 Only act when asked or clearly implied. Never claim you did something without the block. Deleting asks the user to confirm.`;
 
@@ -256,6 +257,22 @@ const HANDLERS = {
     }
     const r = await addToBoard(target, { title: a.title, checklist: a.checklist || [], notes: a.notes || [] });
     return { label: `Added to ${name}`, go: target === 'space' ? { kind: 'space' } : { kind: 'board', id: target }, undo: r.undo };
+  },
+  async remember(a) {
+    const text = String(a.text || '').trim().slice(0, 400);
+    if (!text) throw new Error('Nothing to remember.');
+    const mem = getSettings().memory || [];
+    if (mem.some((m) => norm(m.text) === norm(text))) return { label: 'Already archived' };
+    const item = { id: uid(), text, at: Date.now() };
+    saveSettings({ memory: [...mem, item].slice(-200) });
+    return { label: `Archived: ${text}`, undo: () => saveSettings({ memory: (getSettings().memory || []).filter((m) => m.id !== item.id) }) };
+  },
+  async forget(a) {
+    const mem = getSettings().memory || [];
+    const hit = best(mem, a.text, (m) => m.text);
+    if (!hit) throw new Error(`Nothing archived like “${a.text}”.`);
+    saveSettings({ memory: mem.filter((m) => m.id !== hit.id) });
+    return { label: `Erased: ${hit.text}`, undo: () => saveSettings({ memory: [...(getSettings().memory || []), hit] }) };
   },
   async open(a) {
     return { label: `Opening ${a.place}`, open: a.place };

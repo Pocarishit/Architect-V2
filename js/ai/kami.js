@@ -91,7 +91,8 @@ export function mountKami({ me } = {}) {
 
   const panel = el('aside', { class: 'km-panel', role: 'dialog', 'aria-label': 'Kami', hidden: true },
     el('header', { class: 'km-head' }, closeBtn, gearBtn),
-    el('div', { class: 'km-eyewrap' }, eyeCanvas, status, engineChip),
+    // Nov 30: nothing written over the eye — its motion shows what Kami is doing (the status stays for screen readers)
+    el('div', { class: 'km-eyewrap' }, eyeCanvas, status),
     chatView, settingsView);
 
   document.body.append(fab, panel);
@@ -286,7 +287,7 @@ export function mountKami({ me } = {}) {
       onPartial: (t) => { input.value = t; fit(); },
       onFinal: (t) => { setState('idle'); send(t, { spoken: true }); },
       onEnd: () => { stopEars = null; if (state === 'listening') setState('idle'); },
-      onError: (m) => { setState('idle', m); setTimeout(() => { if (state === 'idle') status.textContent = ''; }, 3500); },
+      onError: (m) => { setState('idle'); add({ role: 'error', content: m }); },
     });
   });
 
@@ -402,6 +403,7 @@ export function mountKami({ me } = {}) {
         el('h3', { text: 'VOICE' }),
         toggleRow('Speak replies', 'Kami reads each answer aloud. Voice questions are always answered aloud.', s.speak, (v) => { save({ speak: v }); if (!v) stopSpeaking(); }),
         select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Groq (fastest), then Gemini, then browser'], ['groq', 'Groq voice (fastest)'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
+        select('Depth', String(s.voicePitch ?? -3), [['-3', 'Deep (default)'], ['-4', 'Deeper'], ['-5', 'Deepest'], ['-2', 'A little deeper'], ['0', 'Natural']], (v) => save({ voicePitch: Number(v) })),
         select('Groq voice', s.groqVoice || 'troy', [['troy', 'Troy — deep, steady'], ['daniel', 'Daniel — calm'], ['austin', 'Austin — warm'], ['autumn', 'Autumn'], ['diana', 'Diana'], ['hannah', 'Hannah']], (v) => save({ groqVoice: v })),
         geminiBox,
         studioBox,
@@ -425,6 +427,19 @@ export function mountKami({ me } = {}) {
         })(),
         select('Model', s.sttModel || 'whisper-large-v3-turbo', [['whisper-large-v3-turbo', 'Whisper Large v3 Turbo — fastest'], ['whisper-large-v3', 'Whisper Large v3 — most accurate']], (v) => save({ sttModel: v })),
         select('Language', s.sttLang ?? 'en', [['en', 'English'], ['', 'Detect automatically'], ['tl', 'Filipino'], ['ja', 'Japanese'], ['es', 'Spanish']], (v) => save({ sttLang: v }))),
+      el('section', { class: 'km-sec' },
+        el('h3', { text: 'WHAT KAMI REMEMBERS' }),
+        (() => {
+          const box = el('div', { class: 'km-mem' });
+          const paintMem = () => {
+            const mem = getSettings().memory || [];
+            box.replaceChildren(...(mem.length ? mem.slice().reverse().map((m) => el('div', { class: 'km-memrow' }, el('span', { text: m.text }),
+              el('button', { type: 'button', class: 'km-ibtn', 'aria-label': 'Forget this', title: 'Forget', onclick: () => { save({ memory: (getSettings().memory || []).filter((x) => x.id !== m.id) }); paintMem(); } }, ic('close', 12))))
+              : [el('p', { class: 'km-note', text: 'Nothing yet. Tell Kami "remember …" and it stays here, on your account.' })]));
+          };
+          paintMem();
+          return box;
+        })()),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'PRIVACY' }),
         toggleRow('Include private Organs', 'Off: Organs are left out of every search.', s.organs, (v) => { save({ organs: v }); invalidateKnowledge(); }),

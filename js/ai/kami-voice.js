@@ -181,7 +181,7 @@ async function geminiClip(text, signal) {
     const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
     if (!part) { last = new Error('Gemini sent no audio'); continue; }
     const rate = Number(String(part.inlineData.mimeType || '').match(/rate=(\d+)/)?.[1]) || 24000;
-    return URL.createObjectURL(pcmToWav(part.inlineData.data, rate));
+    return deepen(URL.createObjectURL(pcmToWav(part.inlineData.data, rate)));
   }
   throw last || new Error('Gemini voice failed');
 }
@@ -220,6 +220,69 @@ async function groqError(res) {
   if (/terms|accept/i.test(m)) m = `${m} — accept the model's terms once in the Groq console (Playground).`;
   return new Error(`Groq: ${m}`);
 }
+/* ── Nov 30: Kami's register ──────────────────────────────────────────────────────────────────────────────────
+   Each clip is lowered a few semitones (and given a little more chest) without slowing it down: it's resampled
+   lower, then put back to its original speed with WSOLA (overlap-add that lines up each slice of the waveform with
+   the last), so the voice sounds deep, not slowed. Settings → Voice → Depth. */
+const pitchSemis = () => { const v = Number(getSettings().voicePitch); return Number.isFinite(v) ? Math.max(-7, Math.min(0, v)) : -3; };
+function wsola(x, alpha, sr) {
+  const N = Math.round(0.032 * sr) & ~1, Hs = N >> 1, Ha = Hs * alpha, tol = Math.round(0.009 * sr);
+  const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+  const outLen = Math.ceil(x.length / alpha) + N;
+  const out = new Float32Array(outLen), wsum = new Float32Array(outLen);
+  let prev = 0;
+  for (let k = 0; ; k++) {
+    const nominal = Math.round(k * Ha);
+    if (nominal + N + tol >= x.length) break;
+    let pick = nominal;
+    if (k > 0) {
+      const target = prev + Hs;
+      let bestC = -Infinity;
+      for (let d = -tol; d <= tol; d += 2) {
+        const c0 = nominal + d;
+        if (c0 < 0 || c0 + N >= x.length || target + N >= x.length) continue;
+        let c = 0; for (let i = 0; i < N; i += 4) c += x[target + i] * x[c0 + i];
+        if (c > bestC) { bestC = c; pick = c0; }
+      }
+    }
+    const o = k * Hs;
+    for (let i = 0; i < N && o + i < outLen; i++) { out[o + i] += x[pick + i] * win[i]; wsum[o + i] += win[i]; }
+    prev = pick;
+  }
+  let end = outLen; while (end > 0 && wsum[end - 1] < 1e-3) end--;
+  const y = new Float32Array(end);
+  for (let i = 0; i < end; i++) y[i] = wsum[i] > 1e-3 ? out[i] / wsum[i] : 0;
+  return y;
+}
+function wavOf(f32, sr) {
+  const n = f32.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+  let peak = 0; for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(f32[i]));
+  const g = peak > 0.98 ? 0.98 / peak : 1;
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i] * g)) * 0x7fff, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+export async function deepen(url) {
+  const semis = pitchSemis();
+  if (!semis || typeof OfflineAudioContext === 'undefined') return url;
+  try {
+    const bytes = await (await fetch(url)).arrayBuffer();
+    const src0 = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes);
+    const sr = src0.sampleRate, r = 2 ** (semis / 12); // r < 1: lower and longer
+    const off = new OfflineAudioContext(1, Math.ceil(src0.length / r) + 64, sr);
+    const node = off.createBufferSource(); node.buffer = src0; node.playbackRate.value = r;
+    const chest = off.createBiquadFilter(); chest.type = 'lowshelf'; chest.frequency.value = 200; chest.gain.value = 3.5;
+    const air = off.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 6500; air.gain.value = -2;
+    node.connect(chest).connect(air).connect(off.destination); node.start();
+    const low = await off.startRendering();
+    const y = wsola(low.getChannelData(0), 1 / r, sr); // back to the original speed
+    URL.revokeObjectURL(url);
+    return URL.createObjectURL(wavOf(y, sr));
+  } catch { return url; }
+}
+
 async function groqClip(text, signal) {
   const key = groqKey();
   if (!key) throw new Error('No Groq key for the voice');
@@ -230,7 +293,7 @@ async function groqClip(text, signal) {
     body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: getSettings().groqVoice || 'troy', input: `${GROQ_TONE} ${text}`.slice(0, 200), response_format: 'wav' }),
   });
   if (!res.ok) throw await groqError(res);
-  return URL.createObjectURL(await res.blob());
+  return deepen(URL.createObjectURL(await res.blob()));
 }
 
 function enginesFor() {

@@ -61,3 +61,10 @@ Ask in plain words ("plan my launch", "tick off the voiceover", "add a checklist
 - Kami calls you by your nickname (Kami → Settings → You; empty = your username). Never "child".
 - Controls everywhere: Radio (play, pause, next, previous, a song by name, volume, shuffle, loop, what's playing), Timer (set/start "25 minute timer", pause, reset, add, stopwatch), theme, and switching views. Plain commands like "pause the radio", "next song", "volume 40", "start a 25 minute timer", "switch to light theme" happen instantly without the AI.
 - Groq voice: fixed long sentences (Orpheus takes 200 characters a request, so speech is split at commas) and delivered "authoritatively".
+
+## Nov 30h — Kami
+- No outlines: the panel fades into the page; the chat box and buttons have no borders.
+- Nothing written over the eye (its motion shows what Kami is doing; mic errors appear in the chat).
+- Voice in character: every clip is lowered (default 3 semitones, with more chest) without slowing it down. Settings → Voice → Depth (Natural … Deepest). Works with the Groq and Gemini voices.
+- Kami's nature: self-correction, relentless inquiry, synthesis, autonomous execution (an end state becomes steps he carries out), recalibration, pacification, preservation, memory curation, targeted erasure, world modeling, vigilance.
+- Memory: "remember …" archives it on your account; "forget …" erases it. Settings → What Kami remembers lists everything, with × to remove.

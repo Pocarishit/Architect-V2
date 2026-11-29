@@ -20,7 +20,6 @@ import { myAvatar } from '../data/profile.js';
 import { mountLive } from './live27.js';
 import { dockRail } from '../space/dock.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
-import { mergeElements } from '../data/offline.js';
 import { benchOnReady } from './bench.js';
 import { pickTask } from './taskcard.js';
 import { myTasks } from '../data/tasks.js';
@@ -44,38 +43,20 @@ export function mountBoard(root, boardId, opts = {}) {
   const cleanups = [];
   const media = new Map(); // storage path → signed URL
 
-  // Nov 30 — loading never blocks behind a spinner for long:
-  //   · if the server is slow and this device has the board, the last copy opens after a moment (saves wait
-  //     until the server's copy arrives, then your edits are merged into it — nothing is overwritten);
-  //   · with no copy here, after a while it says so and offers Retry (no reload);
-  //   · edits that never reached the server (a reload or tab switch mid-save) are recovered on the next open.
-  let fresh = null;        // set by setup(): takes the server's copy when it lands after the last copy
-  let early = undefined;   // the server's copy, if it lands before setup() has run
-  let started = false, attempt = 0;
-  const draftKey = `architect.bp.draft.${boardId}`;
-  async function load() {
-    const n = ++attempt;
-    let board, stale = false, failedLive = false;
+  (async () => {
+    let board;
     try {
-      if (api.db.getFast) {
-        const res = await api.db.getFast('blueprints', boardId, {
-          staleAfter: 3500,
-          onFresh: (row) => { if (fresh) fresh(row); else early = row; },
-          onFail: () => { if (fresh) fresh(null); else early = null; },
-        });
-        board = res.row; stale = !!res.stale; failedLive = !!res.failed;
-      } else board = await api.db.get('blueprints', boardId);
+      board = await api.db.get('blueprints', boardId);
     } catch (e) {
-      if (!destroyed && !started && n === attempt) showProblem(friendlyError(e), true);
+      if (!destroyed) showProblem(friendlyError(e));
       return;
     }
-    if (destroyed || started) return;
+    if (destroyed) return;
     if (!board) { showProblem('This board doesn’t exist anymore.'); return; }
-    started = true;
     try { await loadPrefs(); } catch {}
     if (destroyed) return;
     page.replaceChildren();
-    setup(board, { stale: stale && !failedLive, offline: failedLive });
+    setup(board);
     const paths = (board.data?.elements || []).map((e) => e.path).filter(Boolean);
     if (paths.length) {
       try {
@@ -86,31 +67,15 @@ export function mountBoard(root, boardId, opts = {}) {
         toast(`Media didn’t load — ${friendlyError(e)}`, { tone: 'error', ms: 5000 });
       }
     }
-  }
-  load();
-  // still nothing after a while (and no copy on this device): say so, with Retry
-  const stallT = setTimeout(() => {
-    const ld = page.querySelector(':scope > .bp-loading');
-    if (!ld || started || destroyed) return;
-    ld.append(h('p', { class: 'bp-stall' }, 'Taking longer than usual…'),
-      h('button', { type: 'button', class: 'btn sm', onclick: (e) => { e.currentTarget.disabled = true; api.offline?.retry?.(); load(); setTimeout(() => { e.target.disabled = false; }, 3000); } }, icon('repeat', 14), 'Retry'));
-  }, 8000);
-  cleanups.push(() => clearTimeout(stallT));
-  const onRetry = () => { if (!started && !destroyed) load(); };
-  window.addEventListener('architect:retry', onRetry);
-  cleanups.push(() => window.removeEventListener('architect:retry', onRetry));
+  })();
 
-  function showProblem(msg, canRetry = false) {
+  function showProblem(msg) {
     page.replaceChildren(h('div', { class: 'bp-problem' },
       h('p', { class: 'empty-text' }, msg),
-      canRetry ? h('button', { type: 'button', class: 'btn', onclick: () => {
-        page.replaceChildren(h('div', { class: 'bp-loading' }, h('span', { class: 'dots-loader' }, h('i'), h('i'), h('i'))));
-        api.offline?.retry?.(); load();
-      } }, icon('repeat', 16), 'Retry') : null,
-      win ? null : h('a', { class: 'btn', href: '#/' }, icon('back', 16), 'Back to the Space')));
+      h('a', { class: 'btn', href: '#/' }, icon('back', 16), 'Back to the Space')));
   }
 
-  function setup(board, { stale = false, offline = false } = {}) {
+  function setup(board) {
     if (!win) document.title = `${board.name} — Architect`;
     win?.onName?.(board.name);
     const canvas = h('div', { class: 'bp-canvas' });
@@ -127,99 +92,39 @@ export function mountBoard(root, boardId, opts = {}) {
     if (/[?&]debug\b/.test(location.search)) window.__editor = editor;
 
     /* ---------- autosave ---------- */
-    // Nov 30: Saved only once the server has confirmed the write. Saved on this device = queued offline (it syncs
-    // by itself). While the board shows its last copy, saves wait for the server's copy and then merge into it.
-    let dirty = false, saving = false, again = false, failTimer = null, fails = 0;
-    let waitFresh = stale;          // showing the last copy; the server's copy is on its way
-    let confirmed = board.data?.elements || []; // what the server has, as far as we know (the merge base)
-    const status = h('button', { type: 'button', class: 'bp-status', role: 'status', 'aria-live': 'polite', onclick: () => {
-      if (status.dataset.state === 'error') { fails = 0; dirty = true; save(); }
-      else if (status.dataset.state === 'queued' || status.dataset.state === 'stale') api.offline?.retry?.();
-    } }, h('i'), h('span', {}, 'Saved'));
-    const LABEL = { saved: 'Saved', saving: 'Saving…', dirty: 'Unsaved', error: 'Couldn’t save · Retry', retrying: 'Retrying…', queued: 'Saved on this device', stale: 'Last copy · reconnecting', waiting: 'Unsaved · reconnecting' };
-    const TIP = { error: 'Your changes are kept here. Click to try again.', queued: 'Saved on this device — it syncs when the connection is back. Click to try now.', stale: 'Showing the copy on this device while the server answers. Click to retry.', waiting: 'Kept on this device — saved as soon as the server answers.' };
+    let dirty = false, saving = false, again = false, failTimer = null;
+    const status = h('span', { class: 'bp-status', role: 'status' }, h('i'), h('span', {}, 'Saved'));
     const setStatus = (state) => {
       status.dataset.state = state;
-      status.lastChild.textContent = LABEL[state];
-      status.title = TIP[state] || '';
-      status.disabled = !['error', 'queued', 'stale'].includes(state);
+      status.lastChild.textContent = { saved: 'Saved', saving: 'Saving', dirty: 'Unsaved', error: 'Not saved — retrying' }[state];
     };
-    setStatus(stale ? 'stale' : 'saved');
-    void offline;
-    // a draft of unconfirmed edits, so a reload never loses them (small boards; big ones rely on the offline queue)
-    const putDraft = () => { if (editor.els.length > 1500) return; try { const j = JSON.stringify({ base: confirmed, mine: editor.els, at: Date.now() }); if (j.length < 1_500_000) localStorage.setItem(draftKey, j); } catch {} };
-    const dropDraft = () => { try { localStorage.removeItem(draftKey); } catch {} };
+    setStatus('saved');
     async function save() {
       if (saving) { again = true; return; }
       if (!dirty) return;
-      if (waitFresh) { setStatus('waiting'); putDraft(); return; } // fresh() saves once the server's copy is merged
       saving = true;
       dirty = false;
-      const slow = setTimeout(() => setStatus(fails ? 'retrying' : 'saving'), 700);
+      setStatus('saving');
       const els = editor.els;
       try {
-        const res = await api.db.update('blueprints', boardId, { data: { v: 1, elements: els }, preview: makePreview(els, editor.byId) });
-        fails = 0;
-        if (res === 'queued') setStatus(dirty ? 'dirty' : 'queued');
-        else { confirmed = els; setStatus(dirty ? 'dirty' : 'saved'); }
-        if (!dirty) dropDraft();
+        await api.db.update('blueprints', boardId, { data: { v: 1, elements: els }, preview: makePreview(els, editor.byId) });
+        setStatus(dirty ? 'dirty' : 'saved');
       } catch (e) {
-        dirty = true; fails += 1;
-        putDraft();
-        setStatus(fails >= 3 ? 'error' : 'retrying');
+        dirty = true;
+        setStatus('error');
         clearTimeout(failTimer);
-        failTimer = setTimeout(save, Math.min(30_000, 4000 * 2 ** Math.min(fails - 1, 3)));
-        if (fails === 3) toast(`Board not saved yet — ${friendlyError(e)} Your changes are kept on this device.`, { tone: 'error', ms: 6000 });
+        failTimer = setTimeout(save, 5000);
+        if (!save._warned) { save._warned = true; toast(`Board not saved — ${friendlyError(e)}`, { tone: 'error', ms: 6000 }); }
       } finally {
-        clearTimeout(slow);
         saving = false;
         if (again) { again = false; save(); }
       }
     }
     const scheduleSave = debounce(save, 800);
-    const draftSoon = debounce(putDraft, 300);
     editor.on('change', (d) => {
       if (d?.remote) { ensureMedia(); return; } // whoever made a change saves it
-      dirty = true; setStatus(waitFresh ? 'waiting' : 'dirty'); draftSoon(); scheduleSave();
+      dirty = true; setStatus('dirty'); scheduleSave();
     });
-    // The queue synced: anything shown as "Saved on this device" is now on the server.
-    const onSynced = () => { if (status.dataset.state === 'queued' && !dirty && !saving) { confirmed = editor.els; setStatus('saved'); } };
-    window.addEventListener('architect:offline-synced', onSynced);
-    cleanups.push(() => window.removeEventListener('architect:offline-synced', onSynced));
-    // The server's copy arrived after the last copy was shown: take it, keeping anything you changed meanwhile.
-    const lastCopy = board.data?.elements || [];
-    fresh = (row) => {
-      if (!waitFresh || destroyed) return;
-      waitFresh = false;
-      if (!row) { setStatus(dirty ? 'dirty' : 'saved'); if (dirty) save(); return; } // never came: saves queue as offline edits
-      const theirs = row.data?.elements || [];
-      confirmed = theirs;
-      const touched = JSON.stringify(editor.els) !== JSON.stringify(lastCopy);
-      const next = touched ? mergeElements(lastCopy, editor.els, theirs) : theirs;
-      if (JSON.stringify(next) !== JSON.stringify(editor.els)) editor.applyRemote({ up: next }, { replaceAll: true });
-      if (touched && JSON.stringify(next) !== JSON.stringify(theirs)) { dirty = true; save(); }
-      else { setStatus('saved'); dropDraft(); }
-    };
-    if (early !== undefined) setTimeout(() => fresh(early), 0);
-    // if the server never answers, stop waiting: edits then save (or queue) as usual
-    if (stale) { const giveUp = setTimeout(() => fresh(null), 30_000); cleanups.push(() => clearTimeout(giveUp)); }
-    // Edits from last time that the server never confirmed (a reload mid-save): merge them back in.
-    if (!stale) {
-      let draft = null;
-      try { draft = JSON.parse(localStorage.getItem(draftKey) || 'null'); } catch {}
-      if (draft?.mine && Date.now() - (draft.at || 0) < 14 * 864e5) {
-        const theirs = board.data?.elements || [];
-        const merged = mergeElements(draft.base || theirs, draft.mine, theirs);
-        if (JSON.stringify(merged) !== JSON.stringify(theirs)) {
-          requestAnimationFrame(() => {
-            if (destroyed) return;
-            editor.applyRemote({ up: merged }, { replaceAll: true });
-            dirty = true; save();
-            toast('Recovered changes that hadn’t saved yet.', { ms: 3200 });
-          });
-        } else dropDraft();
-      }
-    }
 
     // Images added by someone else need their own signed links here.
     const signing = new Set();
@@ -235,17 +140,14 @@ export function mountBoard(root, boardId, opts = {}) {
     }
     const saveCam = debounce(() => store.set(`architect.cam.${boardId}`, editor.cam), 400);
     editor.on('camera', saveCam);
-    const beforeUnload = (e) => { if (dirty || saving) { putDraft(); e.preventDefault(); e.returnValue = ''; } };
-    const onHide = () => { if (dirty || saving) putDraft(); };
-    window.addEventListener('pagehide', onHide);
-    cleanups.push(() => window.removeEventListener('pagehide', onHide));
+    const beforeUnload = (e) => { if (dirty || saving) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', beforeUnload);
     cleanups.push(() => {
       window.removeEventListener('beforeunload', beforeUnload);
       clearTimeout(failTimer);
       saveCam.flush();
-      scheduleSave.cancel(); draftSoon.cancel?.();
-      if (dirty) { putDraft(); save(); } // finish in the background (the draft covers it if it doesn't land)
+      scheduleSave.cancel();
+      if (dirty) save(); // finish in the background
     });
 
     /* ---------- top bar ---------- */
@@ -287,6 +189,22 @@ export function mountBoard(root, boardId, opts = {}) {
       addFiles: (files, at) => addFiles(files, at),
     }) : null;
     if (live) cleanups.push(() => live.destroy());
+    // Nov 30 — Kami adds things to this board through its own editor while it's open (so nothing is overwritten
+    // by the board's next save). target 'space' means whichever Space is on screen.
+    const onKamiBoard = (e) => {
+      const d = e.detail || {};
+      if (d.handled || !editor) return;
+      const mine = d.boardId ? String(d.boardId) === String(boardId) : d.target === 'space' && space && page.offsetParent !== null;
+      if (!mine) return;
+      d.handled = true;
+      if (d.removeIds) { editor.removeEls(d.removeIds); d.done?.([]); return; }
+      const c = editor.viewCenter();
+      const els = (d.build ? d.build(c) : d.els) || [];
+      if (els.length) editor.addEls(els, { select: false });
+      d.done?.(els.map((x) => x.id));
+    };
+    window.addEventListener('architect:kami-board', onKamiBoard);
+    cleanups.push(() => window.removeEventListener('architect:kami-board', onKamiBoard));
     const top = h('div', { class: ['bp-top', space && 'is-space-top'] },
       h('div', { class: 'bp-pill bp-pill-home' },
         win ? null : h('a', { class: 'bp-icon', href: '#/', 'aria-label': 'Back to the Space', 'data-tip': kbd('Space (Ctrl+Esc)'), 'data-tip-pos': 'bottom' }, icon('back', 18)),
@@ -551,24 +469,6 @@ export function mountBoard(root, boardId, opts = {}) {
     void lineBtn; void sep;
     const rail = h('div', { class: 'bp-rail' }, toolbar, history);
     page.append(rail);
-    // Nov 30: right-click the canvas → Show Toolbar hides or brings back the whole rail (tools + Undo / Redo).
-    // Saved on your account; the sidebar showing or hiding never changes it.
-    let railOn = getPref('canvasToolbar', true) !== false;
-    const applyRail = (on) => {
-      railOn = on;
-      rail.classList.toggle('is-user-hidden', !on);
-      if (on) requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); // re-dock it
-    };
-    applyRail(railOn);
-    loadPrefs().then(() => applyRail(getPref('canvasToolbar', true) !== false)).catch(() => {});
-    const onRailPref = (e) => applyRail(!!e.detail?.on);
-    window.addEventListener('architect:canvas-toolbar', onRailPref);
-    cleanups.push(() => window.removeEventListener('architect:canvas-toolbar', onRailPref));
-    const toolbarItem = () => ({ label: 'Show Toolbar', icon: 'pointerFill', checked: railOn, onSelect: () => {
-      const on = !railOn;
-      window.dispatchEvent(new CustomEvent('architect:canvas-toolbar', { detail: { on } })); // every open canvas
-      setPref('canvasToolbar', on).catch(() => {});
-    } });
     // Nov 29e: on the Architect Space and in the Blueprints view the rail docks beside the sidebar's ⋮ button.
     if (space || win?.inline) cleanups.push(dockRail(rail));
     if (window.ResizeObserver) {
@@ -1109,8 +1009,7 @@ export function mountBoard(root, boardId, opts = {}) {
         { label: 'Select all', kbd: '⌘A', onSelect: () => editor.selectAll() },
         { label: 'Zoom to fit', icon: 'fit', kbd: '⇧1', onSelect: () => editor.zoomToFit() },
       ];
-      const list = opts.extendMenu ? opts.extendMenu(items, { onElement, world, sel }) : items;
-      menu(at, onElement ? list : [...list, '-', toolbarItem()]);
+      menu(at, opts.extendMenu ? opts.extendMenu(items, { onElement, world, sel }) : items);
     }
 
     async function pasteAt(world) {

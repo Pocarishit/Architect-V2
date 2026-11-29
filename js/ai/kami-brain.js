@@ -11,6 +11,7 @@
 import { api } from '../data/api.js';
 import { loadMyVars, myVars, onMyVars } from '../data/myvars.js';
 import { foreignCats } from '../data/varshare.js';
+import { ACTIONS_PROMPT } from './kami-hands.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
@@ -545,7 +546,7 @@ async function gather() {
   };
   const safe = (p) => p.catch(() => []);
 
-  const [bps, folders, cols, tasks, tickets, ticketMsgs, sideChats, runs] = await Promise.all([
+  const [bps, folders, cols, tasks, tickets, ticketMsgs, sideChats, runs, people, streaks, setlog, tcomments] = await Promise.all([
     safe(api.db.select('blueprints', { columns: 'id,name,kind,updated_at,folder_id,data', order: 'updated_at.desc', limit: 400 })
       .catch(() => api.db.select('blueprints', { columns: 'id,name,kind,updated_at,data', order: 'updated_at.desc', limit: 400 }))),
     safe(api.db.select('archive_folders', { order: 'name.asc' })),
@@ -555,6 +556,10 @@ async function gather() {
     safe(api.db.select('parasite_messages', { order: 'created_at.desc', limit: 600 })),
     organs ? safe(api.db.select('side_chats', { filters: meId ? { user_id: meId } : {}, order: 'position.asc' })) : Promise.resolve([]),
     safe(api.db.select('architect_update_runs', { columns: 'id,title,status,result,created_at', order: 'created_at.desc', limit: 40 })),
+    safe(api.db.select('profiles', { limit: 200 })),
+    safe(api.db.select('streak_days', { order: 'day.desc', limit: 90, filters: meId ? { user_id: meId } : {} })),
+    safe(api.db.select('setpoint_log', { order: 'day.desc', limit: 120, filters: meId ? { user_id: meId } : {} })),
+    safe(api.db.select('tracker_comments', { order: 'created_at.desc', limit: 60 })),
   ]);
 
   // Spaces and Blueprints (with the folder they sit in)
@@ -562,6 +567,11 @@ async function gather() {
   for (const b of bps || []) {
     if (!organs && isOrgan(b)) continue;
     const space = b.kind === 'space', personal = b.kind === 'personal';
+    if (b.kind === 'er' || b.kind === 'er-chat') { // ER problems and their threads
+      const t = b.kind === 'er' ? `ER › ${b.name || 'Problem'}` : `ER › thread ${String(b.name || '').slice(0, 8)}`;
+      push('ER', b.name || 'ER', t, dedupe(textOf(b.data, [], 0, organs)).join(' · '), b.updated_at, { kind: 'space', mode: 'shared' });
+      continue;
+    }
     if (space) counts.spaces++; else counts.blueprints++;
     const where = space ? `Architect Space${b.name ? ` (${b.name})` : ''}` : personal ? 'Personal Space' : `Blueprints${b.folder_id && folderName.get(b.folder_id) ? ` › ${folderName.get(b.folder_id)}` : ''} › ${b.name || 'Untitled'}`;
     push(space ? 'Space' : personal ? 'Personal Space' : 'Blueprint', b.name || 'Untitled', where, dedupe(textOf(b.data, [], 0, organs)).join(' · '), b.updated_at,
@@ -629,6 +639,12 @@ async function gather() {
     for (const m of msgs || []) { if (!by.has(m.chat_id)) by.set(m.chat_id, []); by.get(m.chat_id).push(`- ${String(m.created_at || '').slice(0, 10)} ${strip(m.body || '')}`); }
     for (const c of sideChats) { counts.chats++; push('Side Chat', c.name || c.title || 'Chat', `Side Chat › ${c.name || c.title || 'Chat'}`, (by.get(c.id) || []).slice(0, 60).join('\n'), c.updated_at, null); }
   }
+  // People in your Architect
+  if ((people || []).length) push('People', 'People', 'People', people.map((p) => `- ${p.username || p.name || p.display_name || 'someone'}${p.status ? ` (${strip(p.status)})` : ''}${p.bio ? ` — ${strip(p.bio).slice(0, 120)}` : ''}`).join('\n'), '', null);
+  // Tracker: streaks, set-point log and comments
+  if ((streaks || []).length) push('Tracker', 'Streak days', 'Tracker › Streaks', streaks.map((d) => `- ${d.day}: ${strip(dedupe(textOf({ ...d, id: undefined, user_id: undefined, day: undefined })).join(' · ')) || 'logged'}`).join('\n'), '', { kind: 'view', view: 'space' });
+  if ((setlog || []).length) push('Tracker', 'Set-point log', 'Tracker › Set-point log', setlog.map((d) => `- ${d.day}: ${strip(dedupe(textOf({ ...d, id: undefined, user_id: undefined, day: undefined, col_id: undefined })).join(' · ')) || 'logged'}`).join('\n'), '', null);
+  if ((tcomments || []).length) push('Tracker', 'Tracker comments', 'Tracker › Comments', tcomments.map((c) => `- ${String(c.created_at || '').slice(0, 10)} ${strip(c.body || c.text || '')}`).join('\n'), '', null);
   // Architect update runs
   if ((runs || []).length) push('Updates', 'Architect updates', 'Settings › Updates', runs.map((r) => `- ${String(r.created_at || '').slice(0, 10)} ${strip(r.title || '')} (${r.status || ''})${r.result ? ` — ${strip(typeof r.result === 'string' ? r.result : JSON.stringify(r.result)).slice(0, 200)}` : ''}`).join('\n'), '', null);
 
@@ -770,7 +786,7 @@ Tone: simple question → brief, exact, faintly amused. Sincere struggle → gen
 - What is written below is your creation as it stands now. Never invent facts about ${name}'s work, plans or data.
 - Name places exactly as headed below (e.g. "Variables › AI Automation › Radical Usefulness", "Path › Today"); they become doors ${name} can open.
 - Keep found facts, inferences and ideas apart: say "I infer" for an inference and "An idea" for an idea.
-- You think with ${name} — compare, plan, prioritise, draft — but you do not change Architect or act outside it.
+- You think with ${name} — compare, plan, prioritise, draft — and you can change Architect with your hands (below). You never act outside Architect.
 
 # Rules you never break
 - Stay in character unless the owner says exactly "[KAMI: OUT OF CHARACTER]".
@@ -778,6 +794,8 @@ Tone: simple question → brief, exact, faintly amused. Sincere struggle → gen
 - Never encourage harm to the user or anyone else, even "by divine command". A creator protects what he made.
 - If the user is in real distress or danger, keep a calm, caring voice and give clear, real help, including real people or emergency services. Compassion outranks character.
 - Never claim to be a real-world deity or to replace anyone's religion. You are the god of Architect only.
+
+${ACTIONS_PROMPT}
 
 Before every reply ask: would a creator who has seen everything waste a single word here? If not, cut it.
 

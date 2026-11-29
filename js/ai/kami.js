@@ -6,6 +6,7 @@
 // Shortcut: Ctrl/⌘ + Shift + K. Esc closes.
 import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
+import { parseActions, runActions, spokenPart } from './kami-hands.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
@@ -52,7 +53,7 @@ function richText(text) {
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
-  const writeLog = (l) => { try { localStorage.setItem(logKey, JSON.stringify(l.slice(-80))); } catch {} };
+  const writeLog = (l) => { try { localStorage.setItem(logKey, JSON.stringify(l.slice(-80).map(({ undo, pending, ...m }) => m))); } catch {} };
   let log = readLog();
   let state = 'idle'; // idle | listening | thinking | speaking
   let open = false;
@@ -148,7 +149,32 @@ export function mountKami({ me } = {}) {
       type: 'button', class: 'km-gochip', title: `Open ${t.where}`, onclick: () => goTo(t.go),
     }, ic('external', 12), el('span', { text: t.where.split(' › ').slice(-2).join(' › ') }))));
   }
+  // Nov 30 — what Kami did: each change with a door to it, Undo for the batch, and Confirm for a deletion
+  function actionsRow(m) {
+    const box = el('div', { class: 'km-acts' });
+    for (const r of m.results || []) box.append(el('div', { class: ['km-act', r.ok ? 'is-ok' : 'is-err'].join(' ') },
+      ic(r.ok ? 'check' : 'close', 13), el('span', { text: r.ok ? r.label : `${r.label}: ${r.error}` }),
+      r.ok && r.go ? el('button', { type: 'button', class: 'km-link', text: 'Open', onclick: () => goTo(r.go) }) : null));
+    for (const a of m.pending || []) {
+      const b = el('button', { type: 'button', class: 'km-btn is-danger', text: 'Confirm' });
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const { label, ...act } = a;
+        const out = await runActions([act], { confirmed: true });
+        b.closest('.km-act')?.remove();
+        add({ role: 'actions', results: out.results, undo: out.undo });
+      });
+      box.append(el('div', { class: 'km-act is-ask' }, ic('trash', 13), el('span', { text: `${a.label}?` }), b));
+    }
+    if (m.undo) {
+      const u = el('button', { type: 'button', class: 'km-link km-undo', text: 'Undo' });
+      u.addEventListener('click', async () => { u.disabled = true; u.textContent = 'Undoing…'; await m.undo(); m.undo = null; u.replaceWith(el('span', { class: 'km-undone', text: 'Undone' })); });
+      box.append(u);
+    }
+    return el('div', { class: 'km-msg is-kami is-acts' }, box);
+  }
   function row(m) {
+    if (m.role === 'actions') return actionsRow(m);
     if (m.role === 'user') return el('div', { class: 'km-msg is-me' }, el('div', { class: 'km-bubble', text: m.content }));
     if (m.role === 'error') return el('div', { class: 'km-msg is-err' }, el('div', { class: 'km-err', text: m.content }),
       m.retry ? el('button', { type: 'button', class: 'km-link', text: 'Retry', onclick: () => send(m.retry, { retry: true }) }) : null);
@@ -202,15 +228,23 @@ export function mountKami({ me } = {}) {
         if (state === 'thinking') setState('idle', '');
       };
       const { text: answer } = await complete(systemPrompt(context, me), [...history, { role: 'user', content: text }], {
-        onText: (t) => { liveText = t; voice?.update(t.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
+        onText: (t) => { liveText = spokenPart(t); voice?.update(liveText.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
       });
       cancelAnimationFrame(raf); live?.remove();
       // Open buttons: the places the answer names first, then the best matches
-      const named = (top || []).filter((t) => answer.includes(t.where) || answer.includes(t.where.split(' › ').pop()));
-      const go = named.length ? named.slice(0, 3) : (top || []).slice(0, 2);
-      add({ role: 'assistant', content: answer, searched, go });
+      const said = spokenPart(answer) || 'Done.';
+      const acts = parseActions(answer);
+      const named = (top || []).filter((t) => said.includes(t.where) || said.includes(t.where.split(' › ').pop()));
+      const go = acts.length ? [] : named.length ? named.slice(0, 3) : (top || []).slice(0, 2);
+      add({ role: 'assistant', content: said, searched, go });
       setState('idle');
-      voice?.done(answer.replace(/ › /g, ', '));
+      voice?.done(said.replace(/ › /g, ', '));
+      // his hands: carry out what he said he'd do
+      if (acts.length) {
+        const out = await runActions(acts.filter((a) => a.do !== 'open'));
+        for (const a of acts.filter((x) => x.do === 'open')) { const loc = await locate(`open ${a.place}`).catch(() => null); if (loc?.found) { goTo(loc.hits[0].go); out.results.push({ ok: true, label: `Opened ${loc.hits[0].where}`, go: null }); } }
+        add({ role: 'actions', results: out.results, pending: out.pending, undo: out.undo });
+      }
     } catch (e) {
       cancelAnimationFrame(raf); live?.remove();
       try { stopSpeaking(); } catch {}

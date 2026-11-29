@@ -43,3 +43,13 @@ Copy `api/`, `css/`, `js/`, `index.html` and `sw.js` over the repo (same paths),
 - **Hears clearly**: Groq Whisper (Large v3 Turbo) listens. Words appear instantly while you talk and are corrected in place every ~2 s as Whisper re-hears you. It's primed with the names in your Architect (chats, spaces, blueprints) and Kami's last answer, stops by itself after a short pause, and drops the ums/uhs.
 - **Less voice delay**: Groq's Orpheus voice (fastest) is used first when a Groq key is there; Kami starts speaking on the first sentence while the rest is still being written, and each next sentence is made while the current one plays. Voice: Settings → Voice → Groq voice (Troy default).
 - **Persona**: Kami now speaks as the creator and god of Architect (your KAMI system prompt), still grounded only in your Architect data. Say "[KAMI: OUT OF CHARACTER]" to drop the character.
+
+## Nov 30f — Kami's hands (full control inside Architect)
+Ask in plain words ("plan my launch", "tick off the voiceover", "add a checklist to Radical Usefulness", "make a blueprint for next week") and Kami does it, then shows what he did with Open buttons and one **Undo** for the whole batch.
+- Path: add tasks / checklists (also planned for a later day), tick / untick, edit, move between columns, add columns, delete.
+- Variables: write notes and checklist notes into any chat (yours or shared), create, rename, delete chats.
+- Fleeting Ideas: drop ideas in.
+- Blueprints: create a blueprint with a checklist and notes; add checklists/notes to any blueprint or to the Space on screen (goes through the open board's editor, so nothing is overwritten).
+- Open anything.
+- Deleting always asks you to Confirm first.
+- Kami now also reads: ER problems and threads, people, tracker streaks, the set-point log and tracker comments (on top of everything before).

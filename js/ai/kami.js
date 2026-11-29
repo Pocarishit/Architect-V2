@@ -11,7 +11,8 @@ import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
-import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey } from './kami-voice.js';
+import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine } from './kami-voice.js';
+import * as kv from './kami-voice.js';
 
 // css/kami.css, loaded once next to the app's own styles
 (() => {
@@ -192,6 +193,7 @@ export function mountKami({ me } = {}) {
   const add = (m) => { log.push(m); if (m.role !== 'error') writeLog(log.filter((x) => x.role !== 'error')); list.querySelector('.km-empty')?.remove(); list.append(row(m)); list.scrollTop = list.scrollHeight; };
 
   let lastSent = { text: '', at: 0 };
+  let warnedEars = false;
   async function send(text, { retry = false, spoken = false } = {}) {
     text = String(text || '').trim();
     if (!text || busy) return;
@@ -281,6 +283,7 @@ export function mountKami({ me } = {}) {
     if (state === 'listening') { stopEars?.(); return; }
     if (busy) return;
     setState('listening');
+    if (hearingEngine() !== 'groq' && !warnedEars) { warnedEars = true; add({ role: 'error', content: 'I’m hearing you through the browser’s weak recogniser. Paste your Groq key in my settings (Speech to text) and I’ll hear every word.' }); }
     stopEars = listen({
       names: vocabulary(2000).split(', '),
       onPartial: (t) => { input.value = t; fit(); },
@@ -402,13 +405,24 @@ export function mountKami({ me } = {}) {
         el('h3', { text: 'VOICE' }),
         toggleRow('Speak replies', 'Kami reads each answer aloud. Voice questions are always answered aloud.', s.speak, (v) => { save({ speak: v }); if (!v) stopSpeaking(); }),
         select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Groq (fastest), then Gemini, then browser'], ['groq', 'Groq voice (fastest)'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
-        select('Depth', String(s.voicePitch ?? -3), [['-3', 'Deep (default)'], ['-4', 'Deeper'], ['-5', 'Deepest'], ['-2', 'A little deeper'], ['0', 'Natural']], (v) => save({ voicePitch: Number(v) })),
+        select('Depth', String(s.voicePitch ?? -4), [['-4', 'God (default)'], ['-3', 'Deep'], ['-5', 'Deeper'], ['-7', 'Abyss'], ['-2', 'A little deeper'], ['0', 'Natural']], (v) => save({ voicePitch: Number(v) })),
         select('Groq voice', s.groqVoice || 'troy', [['troy', 'Troy — deep, steady'], ['daniel', 'Daniel — calm'], ['austin', 'Austin — warm'], ['autumn', 'Autumn'], ['diana', 'Diana'], ['hannah', 'Hannah']], (v) => save({ groqVoice: v })),
         geminiBox,
         studioBox,
         field('Speed (1 normal · 1.15 default · 1.6 fastest)', s.voiceRate ?? 1.15, (v) => save({ voiceRate: Math.min(1.6, Math.max(0.8, Number(v) || 1.15)) }), { type: 'number', step: '0.05', min: '0.8', max: '1.6' }),
         el('div', { class: 'km-actions' },
-          el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: () => { unlockAudio(); speak('I am Kami. Everything in Architect, I see.'); } }))),
+          el('button', { type: 'button', class: 'km-btn', text: 'Test voice', onclick: (e) => {
+            unlockAudio();
+            const line = e.currentTarget.parentElement.querySelector('.km-result') || e.currentTarget.parentElement.appendChild(el('div', { class: 'km-result', 'aria-live': 'polite' }));
+            line.textContent = 'Speaking…';
+            speak('I am Kami. Everything in Architect, I see.').then(() => {
+              const eng = kv.lastEngine;
+              line.dataset.ok = eng === 'browser' ? '0' : '1';
+              line.textContent = eng === 'groq' ? `Groq voice (${getSettings().groqVoice || 'troy'}) · ${kv.voiceFx.ok === false ? `effect failed: ${kv.voiceFx.why}` : kv.voiceFx.why}`
+                : eng === 'gemini' ? `Gemini voice · ${kv.voiceFx.ok === false ? `effect failed: ${kv.voiceFx.why}` : kv.voiceFx.why}`
+                : `Browser voice — the deep effect can't apply to it${kv.lastReason ? ` (${kv.lastReason})` : ''}. Add a Groq key below for Kami's real voice.`;
+            });
+          } }))),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'SPEECH TO TEXT · GROQ' }),
         el('p', { class: 'km-note', text: 'Your Groq key makes Kami hear clearly (Whisper corrects words while you talk and knows the names in your Architect) and gives him the fastest voice. Saved to your account like the other keys.' }),
@@ -424,6 +438,7 @@ export function mountKami({ me } = {}) {
           const test = el('button', { type: 'button', class: 'km-btn', text: 'Test', onclick: async () => { commit(); res.dataset.ok = ''; res.textContent = 'Testing…'; const r = await testGroqKey(); res.dataset.ok = r.ok ? '1' : '0'; res.textContent = r.message; } });
           return el('div', { class: 'km-sttrow' }, el('div', { class: 'km-sttkey' }, inp, eye, test), res);
         })(),
+        el('div', { class: 'km-result', 'data-ok': hearingEngine() === 'groq' ? '1' : '0', text: hearingEngine() === 'groq' ? 'Hearing with Groq Whisper.' : 'Hearing with the browser’s built-in recogniser (weak). Paste your Groq key above for clear hearing.' }),
         select('Model (final pass)', s.sttModel || 'whisper-large-v3', [['whisper-large-v3', 'Whisper Large v3 — most accurate'], ['whisper-large-v3-turbo', 'Whisper Large v3 Turbo — fastest']], (v) => save({ sttModel: v })),
         select('Language', s.sttLang ?? 'en', [['en', 'English'], ['', 'Detect automatically'], ['tl', 'Filipino'], ['ja', 'Japanese'], ['es', 'Spanish']], (v) => save({ sttLang: v }))),
       el('section', { class: 'km-sec' },

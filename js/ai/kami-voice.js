@@ -14,6 +14,7 @@ let speaking = false;
 let queueId = 0;
 let downUntil = 0; // VoiceStudio marked unreachable until…
 let groqDownUntil = 0; // Groq voice resting after a failure
+export let lastEngine = ''; export let lastReason = '';
 const listeners = new Set();
 export const onVoice = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = (e) => listeners.forEach((fn) => { try { fn(e); } catch {} });
@@ -125,7 +126,7 @@ function speakBrowser(parts, id) {
       if (id !== queueId || i >= parts.length) { clearInterval(synthTimer); synthLevel = 0; resolve(); return; }
       const u = new SpeechSynthesisUtterance(parts[i++]);
       const v = deepestVoice(); if (v) u.voice = v;
-      u.pitch = 0.5; u.rate = Math.min(1.6, voiceRate());
+      u.pitch = 0.1; u.rate = Math.min(1.6, voiceRate()); // the browser's voice can't be processed: its lowest pitch
       u.onboundary = () => { pulse = 0.55; };
       u.onend = next; u.onerror = next;
       speechSynthesis.speak(u);
@@ -224,7 +225,7 @@ async function groqError(res) {
    Each clip is lowered a few semitones (and given a little more chest) without slowing it down: it's resampled
    lower, then put back to its original speed with WSOLA (overlap-add that lines up each slice of the waveform with
    the last), so the voice sounds deep, not slowed. Settings → Voice → Depth. */
-const pitchSemis = () => { const v = Number(getSettings().voicePitch); return Number.isFinite(v) ? Math.max(-7, Math.min(0, v)) : -3; };
+const pitchSemis = () => { const v = Number(getSettings().voicePitch); return Number.isFinite(v) ? Math.max(-8, Math.min(0, v)) : -4; };
 function wsola(x, alpha, sr) {
   const N = Math.round(0.032 * sr) & ~1, Hs = N >> 1, Ha = Hs * alpha, tol = Math.round(0.009 * sr);
   const win = new Float32Array(N); for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
@@ -264,23 +265,56 @@ function wavOf(f32, sr) {
   for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f32[i] * g)) * 0x7fff, true);
   return new Blob([buf], { type: 'audio/wav' });
 }
+// Nov 30 (b): Kami's voice is rebuilt, not just lowered — the main voice a few semitones down, a quiet second
+// voice an octave below it (the "god" chest), less hiss up top, and a short dark room around it.
+export let voiceFx = { ok: null, why: '' }; // what happened to the last clip (shown in Settings → Voice)
+function roomImpulse(ctx, sec = 0.45) {
+  const len = Math.round(ctx.sampleRate * sec), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2) * 0.6; }
+  return ir;
+}
 export async function deepen(url) {
   const semis = pitchSemis();
-  if (!semis || typeof OfflineAudioContext === 'undefined') return url;
+  if (!semis || typeof OfflineAudioContext === 'undefined') { voiceFx = { ok: true, why: 'natural' }; return url; }
   try {
     const bytes = await (await fetch(url)).arrayBuffer();
-    const src0 = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(bytes);
-    const sr = src0.sampleRate, r = 2 ** (semis / 12); // r < 1: lower and longer
-    const off = new OfflineAudioContext(1, Math.ceil(src0.length / r) + 64, sr);
-    const node = off.createBufferSource(); node.buffer = src0; node.playbackRate.value = r;
-    const chest = off.createBiquadFilter(); chest.type = 'lowshelf'; chest.frequency.value = 200; chest.gain.value = 3.5;
-    const air = off.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 6500; air.gain.value = -2;
-    node.connect(chest).connect(air).connect(off.destination); node.start();
-    const low = await off.startRendering();
-    const y = wsola(low.getChannelData(0), 1 / r, sr); // back to the original speed
+    const sr = 24000;
+    const src0 = await new OfflineAudioContext(1, 1, sr).decodeAudioData(bytes);
+    const lower = async (st) => {
+      const r = 2 ** (st / 12);
+      const off = new OfflineAudioContext(1, Math.ceil(src0.length / r) + 64, src0.sampleRate);
+      const node = off.createBufferSource(); node.buffer = src0; node.playbackRate.value = r;
+      node.connect(off.destination); node.start();
+      const low = await off.startRendering();
+      return wsola(low.getChannelData(0), 1 / r, src0.sampleRate); // back to the original speed
+    };
+    const main = await lower(semis);
+    const sub = await lower(semis - 12);
+    const n = main.length, rate = src0.sampleRate;
+    // mix: main voice, the octave-down layer underneath, chest up, hiss down, a dark room
+    const mix = new OfflineAudioContext(1, n + Math.round(rate * 0.3), rate); // a short tail, so sentences don't wait on the echo
+    const bufOf = (arr) => { const b = mix.createBuffer(1, arr.length, rate); b.copyToChannel(arr, 0); return b; };
+    const a = mix.createBufferSource(); a.buffer = bufOf(main);
+    const b = mix.createBufferSource(); b.buffer = bufOf(sub.length > n ? sub.subarray(0, n) : sub);
+    const subLow = mix.createBiquadFilter(); subLow.type = 'lowpass'; subLow.frequency.value = 900;
+    const subGain = mix.createGain(); subGain.gain.value = 0.22;
+    const chest = mix.createBiquadFilter(); chest.type = 'lowshelf'; chest.frequency.value = 220; chest.gain.value = 5;
+    const box = mix.createBiquadFilter(); box.type = 'peaking'; box.frequency.value = 2600; box.Q.value = 0.8; box.gain.value = -3; // less nasal
+    const air = mix.createBiquadFilter(); air.type = 'highshelf'; air.frequency.value = 7000; air.gain.value = -4;
+    const dry = mix.createGain(); dry.gain.value = 0.9;
+    const verb = mix.createConvolver(); verb.buffer = roomImpulse(mix);
+    const wet = mix.createGain(); wet.gain.value = 0.16;
+    const bus = mix.createGain();
+    a.connect(bus); b.connect(subLow).connect(subGain).connect(bus);
+    bus.connect(chest).connect(box).connect(air);
+    air.connect(dry).connect(mix.destination);
+    air.connect(verb).connect(wet).connect(mix.destination);
+    a.start(); b.start();
+    const out = await mix.startRendering();
     URL.revokeObjectURL(url);
-    return URL.createObjectURL(wavOf(y, sr));
-  } catch { return url; }
+    voiceFx = { ok: true, why: `${semis} semitones + octave layer` };
+    return URL.createObjectURL(wavOf(out.getChannelData(0), rate));
+  } catch (e) { voiceFx = { ok: false, why: e?.message || 'the effect failed' }; console.warn('Kami voice effect failed', e); return url; }
 }
 
 async function groqClip(text, signal) {
@@ -351,7 +385,7 @@ export async function speak(text, { rest = null } = {}) {
         if (i + 1 < queue.length) next = fetchPiece(queue[i + 1]);
         else if (!restDone) next = pullRest.then(() => (queue[i + 1] ? fetchPiece(queue[i + 1]) : null));
         next.catch(() => {});
-        if (i === 0) emit({ type: 'engine', engine });
+        if (i === 0) { lastEngine = engine; emit({ type: 'engine', engine }); }
         if (url) await playUrl(url, id);
         played = i + 1;
         if (id !== queueId) break;
@@ -373,6 +407,7 @@ export async function speak(text, { rest = null } = {}) {
       rest = null; // what's left is all in `parts` now
     }
   }
+  lastEngine = 'browser'; lastReason = reason || '';
   emit({ type: 'engine', engine: 'browser', reason: reason || 'Browser voice' });
   if ('speechSynthesis' in window) {
     if (parts.length) await speakBrowser(parts, id);
@@ -527,9 +562,9 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, names = [] }) {
       if (loud) { lastVoice = now; heard = true; }
       // Nov 30: send at the right moment — a short pause ends a finished thought; after "and", "so", "the"…
       // or a trailing comma it waits a little longer, because you're still going
-      const said = (refined || live).trim();
+      const said = (live || refined.replace(/[.!?]+$/, '')).trim(); // Whisper adds full stops of its own — don't trust them as "done"
       const midThought = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
-      const pause = !said ? 1300 : midThought ? 1900 : /[.!?]$/.test(said) ? 750 : 1050;
+      const pause = !said ? 1500 : midThought ? 2100 : 1250;
       if ((heard && now - lastVoice > pause && now - startedAt > 700) || now - startedAt > 60_000 || (!heard && now - startedAt > 8000)) finish();
     }, 60);
     // instant words from the browser, while Whisper catches up
@@ -582,3 +617,6 @@ export function listen(opts) {
   try { rec.start(); } catch (e) { onError?.('Voice input couldn’t start.'); }
   return () => { try { rec?.stop(); } catch {} };
 }
+
+/** Nov 30: how Kami hears right now — 'groq' (Whisper) or 'browser' (the weaker built-in recogniser). */
+export const hearingEngine = () => (groqKey() && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined' ? 'groq' : Rec ? 'browser' : 'none');

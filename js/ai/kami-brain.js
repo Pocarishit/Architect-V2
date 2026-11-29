@@ -28,7 +28,7 @@ export const DEFAULTS = {
   voiceDepth: 0.9, // (unused since Nov 30)
   voiceRate: 1.15, // Nov 30: how fast Kami talks (pitch unchanged)
   nickname: '', // what Kami calls you
-  voicePitch: -3, // semitones: Kami's voice lowered without slowing it
+  voicePitch: -4, // semitones: Kami's voice lowered without slowing it
   memory: [], // Nov 30: what Kami has archived for you [{ id, text, at }] (follows your account)
   sttKey: '', // Nov 30: Groq key for listening (Whisper) and the Groq voice
   sttModel: 'whisper-large-v3',
@@ -58,6 +58,7 @@ export function getSettings() {
   if ((settings.godV || 0) < 1) { settings.organs = true; settings.godV = 1; }
   // Nov 30: the most accurate Whisper for the final pass (hearing fix)
   if (settings.godV < 2) { settings.sttModel = 'whisper-large-v3'; settings.godV = 2; }
+  if (settings.godV < 3) { if (settings.voicePitch == null || Number(settings.voicePitch) === -3) settings.voicePitch = -4; settings.godV = 3; }
   return settings;
 }
 export function saveSettings(patch) {

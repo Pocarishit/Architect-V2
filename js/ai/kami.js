@@ -51,6 +51,7 @@ function richText(text) {
   return box;
 }
 
+export const KAMI_BUILD = '2026-11-30k';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -118,6 +119,19 @@ export function mountKami({ me } = {}) {
     if (e.type === 'start') setState('speaking');
     if (e.type === 'end' && state === 'speaking') setState('idle');
     if (e.type === 'engine') {
+      // Nov 30: never switch to the browser's voice silently — say why, once per reason, and how to fix it
+      if (e.engine === 'browser' && getSettings().voiceSource !== 'browser') {
+        const r = String(e.reason || '');
+        const key = r.slice(0, 60) || 'none';
+        if (!voiceWarned.has(key)) {
+          voiceWarned.add(key);
+          const fix = /terms|accept/i.test(r) ? 'Open console.groq.com → Playground, pick the model canopylabs/orpheus-v1-english once and accept its terms.'
+            : /groq/i.test(r) ? 'Check the Groq key in my settings (Speech to text · Groq → Test).'
+            : /quota|429|exhaust/i.test(r) ? 'The Gemini voice ran out of free quota. Paste your Groq key in my settings (Speech to text · Groq) — that is my real voice.'
+            : 'Paste your Groq key in my settings (Speech to text · Groq) — that is my real voice.';
+          add({ role: 'error', content: `This is the browser’s voice, not mine${r && r !== 'Browser voice' ? ` (${r})` : ''}. ${fix}` });
+        }
+      }
       engineChip.hidden = e.engine !== 'browser' || getSettings().voiceSource === 'browser';
       const r = String(e.reason || '');
       const why = /quota|429|exhaust/i.test(r) ? 'GEMINI VOICE OUT OF QUOTA' : /no gemini key/i.test(r) ? 'NO GEMINI KEY' : /voicestudio/i.test(r) ? 'VOICESTUDIO OFFLINE' : /gemini/i.test(r) ? 'GEMINI VOICE FAILED' : 'VOICE UNAVAILABLE';
@@ -194,6 +208,7 @@ export function mountKami({ me } = {}) {
 
   let lastSent = { text: '', at: 0 };
   let warnedEars = false;
+  const voiceWarned = new Set();
   async function send(text, { retry = false, spoken = false } = {}) {
     text = String(text || '').trim();
     if (!text || busy) return;
@@ -459,7 +474,8 @@ export function mountKami({ me } = {}) {
         toggleRow('Include private Organs', 'Off: Organs are left out of every search.', s.organs, (v) => { save({ organs: v }); invalidateKnowledge(); }),
         toggleRow('Sync settings to my account', 'On: add keys once, every device has them.', s.sync !== false, (v) => save({ sync: v })),
         el('div', { class: 'km-actions' },
-          el('button', { type: 'button', class: 'km-btn is-danger', text: 'Clear conversation', onclick: () => { log = []; writeLog(log); paint(); showSettings(false); } }))));
+          el('button', { type: 'button', class: 'km-btn is-danger', text: 'Clear conversation', onclick: () => { log = []; writeLog(log); paint(); showSettings(false); } }))),
+      el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }));
   }
 
   // ── open / close ──

@@ -80,3 +80,7 @@ Ask in plain words ("plan my launch", "tick off the voiceover", "add a checklist
 - Settings → Voice → Test voice now says which voice actually spoke (Groq / Gemini / Browser) and whether the effect applied. The browser's own voice can't be processed — if that's what you hear, your Groq key isn't being used.
 - Settings → Speech to text shows how Kami is hearing you. If it's the browser's recogniser (the weak one that heard "Tess, Mike"), Kami tells you once in the chat to add the Groq key.
 - Listening no longer cuts you off at Whisper's own full stops; it waits for a real pause (≈1.25 s, longer after "and/so/the…").
+
+## Nov 30k — no silent voice swaps
+- Kami never switches to the browser's own voice silently any more: the first time it happens he says so in the chat, with the exact reason (e.g. Gemini voice out of quota, Groq terms not accepted, no Groq key) and what to do. The browser's voice can't be deepened or changed — that's why it sounded the same no matter what.
+- Settings shows "Kami build 2026-11-30k" at the bottom, so you can see you're on the newest version.

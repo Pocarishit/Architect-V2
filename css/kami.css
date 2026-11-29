@@ -210,3 +210,4 @@
 .km-memrow span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .km-box:focus-within { box-shadow: none; background: var(--s3); }
 .km-gochip { border-color: transparent; background: var(--s2); }
+.km-build { margin-top: 8px; text-align: center; font: 600 10px/1.4 var(--f-mono); letter-spacing: .06em; }

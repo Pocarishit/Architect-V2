@@ -13,6 +13,7 @@ let synthLevel = 0, synthTimer = 0;
 let speaking = false;
 let queueId = 0;
 let downUntil = 0; // VoiceStudio marked unreachable until…
+let groqDownUntil = 0; // Groq voice resting after a failure
 const listeners = new Set();
 export const onVoice = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 const emit = (e) => listeners.forEach((fn) => { try { fn(e); } catch {} });
@@ -185,12 +186,42 @@ async function geminiClip(text, signal) {
   throw last || new Error('Gemini voice failed');
 }
 
+/* ── Nov 30: Groq — the fastest voice (Orpheus) and the ears (Whisper) ─────────────────────────────────────── */
+/** The Groq key: the one in Speech settings, else any Groq key among the five. */
+export function groqKey() {
+  const s = getSettings();
+  const own = cleanKey(s.sttKey);
+  if (own) return own;
+  const k = s.keys.find((x) => providerOf(x.key, x.provider) === 'groq');
+  return k ? cleanKey(k.key) : '';
+}
+const GROQ = 'https://api.groq.com/openai/v1';
+async function groqError(res) {
+  const t = await res.text().catch(() => '');
+  let m = ''; try { m = JSON.parse(t)?.error?.message || ''; } catch {}
+  m = m || t.slice(0, 200) || `HTTP ${res.status}`;
+  if (/terms|accept/i.test(m)) m = `${m} — accept the model's terms once in the Groq console (Playground).`;
+  return new Error(`Groq: ${m}`);
+}
+async function groqClip(text, signal) {
+  const key = groqKey();
+  if (!key) throw new Error('No Groq key for the voice');
+  const res = await fetch(`${GROQ}/audio/speech`, {
+    method: 'POST', signal, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: getSettings().groqVoice || 'troy', input: text.slice(0, 400), response_format: 'wav' }),
+  });
+  if (!res.ok) throw await groqError(res);
+  return URL.createObjectURL(await res.blob());
+}
+
 function enginesFor() {
   const src = getSettings().voiceSource || 'auto';
   if (src === 'browser') return ['browser'];
   if (src === 'gemini') return ['gemini', 'browser'];
+  if (src === 'groq') return ['groq', 'browser'];
   if (src === 'studio') return ['studio', 'browser'];
   const list = [];
+  if (groqKey() && Date.now() > groqDownUntil) list.push('groq'); // fastest first
   if (hasGeminiKey()) list.push('gemini');
   if (studioSeen && Date.now() > downUntil) list.push('studio');
   list.push('browser');
@@ -220,24 +251,29 @@ export async function speak(text, { rest = null } = {}) {
   for (const engine of engines) {
     if (engine === 'browser') break;
     if (engine === 'studio' && Date.now() < downUntil) continue;
-    // Gemini: few, larger pieces (each piece is one request against your quota); VoiceStudio: sentence by sentence
-    const pieces = rest
-      ? (engine === 'gemini' ? [parts.join(' '), restP] : [...parts, restP])
-      : (engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : parts);
-    const clip = engine === 'gemini' ? geminiClip : studioClip;
+    // Gemini: few, larger pieces (each piece is one request against your quota); Groq and VoiceStudio: sentence by
+    // sentence. The next piece is always being made while the current one plays; a streamed rest joins the queue.
+    const queue = rest ? (engine === 'gemini' ? [parts.join(' ')] : [...parts]) : (engine === 'gemini' ? [parts[0], parts.slice(1).join(' ')].filter(Boolean) : [...parts]);
+    const clip = engine === 'gemini' ? geminiClip : engine === 'groq' ? groqClip : studioClip;
     const ctl = new AbortController();
     const watch = setInterval(() => { if (id !== queueId) ctl.abort(); }, 120);
-    const fetchPiece = (pc) => Promise.resolve(pc).then((t) => (String(t || '').trim() ? clip(String(t).trim(), ctl.signal) : null));
+    const fetchPiece = (t) => (String(t || '').trim() ? clip(String(t).trim(), ctl.signal) : Promise.resolve(null));
+    let restDone = !rest;
+    const pullRest = rest ? restP.then((t) => { const more = String(t || '').trim() ? (engine === 'gemini' ? [t] : sentences(t)) : []; queue.push(...more); restDone = true; }) : Promise.resolve();
     let played = 0;
     try {
-      let next = fetchPiece(pieces[0]);
-      for (let i = 0; i < pieces.length; i++) {
+      if (!queue.length) await pullRest;
+      let next = queue.length ? fetchPiece(queue[0]) : Promise.resolve(null);
+      for (let i = 0; i < queue.length; i++) {
         const url = await next;
-        if (i + 1 < pieces.length) { next = fetchPiece(pieces[i + 1]); next.catch(() => {}); }
+        if (i + 1 < queue.length) next = fetchPiece(queue[i + 1]);
+        else if (!restDone) next = pullRest.then(() => (queue[i + 1] ? fetchPiece(queue[i + 1]) : null));
+        next.catch(() => {});
         if (i === 0) emit({ type: 'engine', engine });
         if (url) await playUrl(url, id);
         played = i + 1;
         if (id !== queueId) break;
+        if (i + 1 >= queue.length && !restDone) await pullRest; // the rest may still be on its way
       }
       clearInterval(watch);
       if (engine === 'studio') studioSeen = true;
@@ -247,10 +283,12 @@ export async function speak(text, { rest = null } = {}) {
       clearInterval(watch);
       if (id !== queueId) return;
       if (engine === 'studio') downUntil = Date.now() + 30_000;
+      if (engine === 'groq') groqDownUntil = Date.now() + 60_000;
       reason = e?.message || `${engine} voice failed`;
-      const left = (await Promise.all(pieces.slice(played))).join(' ');
+      if (!restDone) await pullRest;
+      const left = queue.slice(played).join(' ');
       parts.splice(0, parts.length, ...(left.match(/[^.!?…]+[.!?…]*/g) || []));
-      if (rest) { rest = null; } // what's left is all in `parts` now
+      rest = null; // what's left is all in `parts` now
     }
   }
   emit({ type: 'engine', engine: 'browser', reason: reason || 'Browser voice' });
@@ -287,11 +325,121 @@ export async function studioReachable() {
 
 // ── ears ────────────────────────────────────────────────────────────────────────────────────────────────
 const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-export const canListen = () => !!Rec;
 let rec = null;
 /** listen({ onPartial(text), onFinal(text), onEnd(), onError(msg) }) → stop() */
-export function listen({ onPartial, onFinal, onEnd, onError }) {
-  if (!Rec) { onError?.('Voice input needs Chrome or Edge.'); return () => {}; }
+/* ── Nov 30: listening with Groq Whisper ─────────────────────────────────────────────────────────────────────
+   While you talk: the browser's own recogniser shows words instantly, and every couple of seconds Whisper
+   re-hears everything so far and corrects them in place (names, half-heard words). Whisper is primed with the
+   names in your Architect (chats, spaces, blueprints) and with Kami's last answer, so it expects your words.
+   It stops by itself after a short pause; the final text is one clean Whisper pass, without the ums and uhs. */
+export const canListen = () => !!Rec || (!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
+const FILLERS = /(^|[\s,])(?:um+|uh+|erm+|ah+|hmm+|uh-huh)(?=[\s,.!?]|$)[,]?/gi;
+const tidy = (t) => String(t || '').replace(FILLERS, '$1').replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();
+async function whisper(blob, { prompt = '', final = false } = {}) {
+  const key = groqKey();
+  const fd = new FormData();
+  fd.append('file', blob, `speech.${(blob.type.split('/')[1] || 'webm').split(';')[0]}`);
+  fd.append('model', getSettings().sttModel || 'whisper-large-v3-turbo');
+  fd.append('response_format', 'json');
+  fd.append('temperature', '0');
+  const lang = getSettings().sttLang ?? 'en';
+  if (lang) fd.append('language', lang);
+  if (prompt) fd.append('prompt', prompt.slice(-800));
+  const res = await fetch(`${GROQ}/audio/transcriptions`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd });
+  if (!res.ok) throw await groqError(res);
+  const d = await res.json();
+  return final ? tidy(d.text) : String(d.text || '').trim();
+}
+export async function testGroqKey() {
+  if (!groqKey()) return { ok: false, message: 'No Groq key.' };
+  try {
+    const res = await fetch(`${GROQ}/models`, { headers: { Authorization: `Bearer ${groqKey()}` } });
+    if (!res.ok) throw await groqError(res);
+    const ids = ((await res.json())?.data || []).map((m) => m.id);
+    const stt = ids.some((i) => /whisper/.test(i)), tts = ids.some((i) => /orpheus/.test(i));
+    return { ok: stt, message: `${stt ? 'Speech-to-text ready' : 'No Whisper model on this key'}${tts ? ' · Groq voice ready' : ''}` };
+  } catch (e) { return { ok: false, message: e.message }; }
+}
+
+function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
+  let stopped = false, recorder = null, stream = null, browserRec = null, vadT = 0, refineT = 0, ac = null;
+  const chunks = [];
+  let live = '', refined = '', refinedAt = 0, heard = false, lastVoice = performance.now(), startedAt = performance.now();
+  let inflight = false;
+  const show = () => onPartial?.(refined && refined.length >= live.length * 0.6 ? `${refined}${live.length > refined.length + 12 ? ` ${live.slice(refined.length).trim()}` : ''}` : live || refined);
+  const finish = async () => {
+    if (stopped) return; stopped = true;
+    clearInterval(vadT); clearInterval(refineT);
+    try { browserRec?.abort(); } catch {}
+    const done = new Promise((r) => { if (recorder && recorder.state !== 'inactive') { recorder.onstop = r; recorder.stop(); } else r(); });
+    await done;
+    stream?.getTracks().forEach((t) => t.stop());
+    try { ac?.close(); } catch {}
+    const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
+    let text = '';
+    if (heard && blob.size > 2000) {
+      try { text = await whisper(blob, { prompt: `${prompt} ${refined}`.trim(), final: true }); }
+      catch (e) { text = tidy(refined || live); if (!text) onError?.(e.message); }
+    } else text = tidy(live);
+    if (text && !/^(thanks? for watching|you\.?|\.+)$/i.test(text)) onFinal?.(text);
+    onEnd?.();
+  };
+  (async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    } catch { onError?.('Microphone access is blocked for this site.'); onEnd?.(); stopped = true; return; }
+    if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+    recorder.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+    recorder.start(250);
+    // voice activity: stop ~0.9 s after you stop talking (or after 60 s)
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser();
+    an.fftSize = 1024; src.connect(an);
+    const data = new Uint8Array(an.fftSize);
+    let floor = 0.01;
+    vadT = setInterval(() => {
+      an.getByteTimeDomainData(data);
+      let sum = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / data.length);
+      if (!heard) floor = floor * 0.9 + rms * 0.1;
+      const loud = rms > Math.max(0.02, floor * 2.4);
+      micLevel = Math.min(1, rms * 6);
+      const now = performance.now();
+      if (loud) { lastVoice = now; heard = true; }
+      if ((heard && now - lastVoice > 900) || now - startedAt > 60_000 || (!heard && now - startedAt > 8000)) finish();
+    }, 60);
+    // instant words from the browser, while Whisper catches up
+    if (Rec) {
+      try {
+        browserRec = new Rec();
+        browserRec.lang = navigator.language || 'en-US'; browserRec.interimResults = true; browserRec.continuous = true;
+        let fin = '';
+        browserRec.onresult = (e) => { let inter = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript; else inter += r[0].transcript; } live = `${fin} ${inter}`.replace(/\s+/g, ' ').trim(); show(); };
+        browserRec.onerror = () => {};
+        browserRec.start();
+      } catch { browserRec = null; }
+    }
+    // Whisper re-hears what you've said so far and corrects it in place
+    refineT = setInterval(async () => {
+      if (stopped || inflight || !heard || chunks.length < 4) return;
+      const sec = (performance.now() - startedAt) / 1000;
+      if (sec - refinedAt < 1.8) return;
+      inflight = true; refinedAt = sec;
+      try { const t = await whisper(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), { prompt }); if (!stopped && t) { refined = t; show(); } }
+      catch {} finally { inflight = false; }
+    }, 400);
+  })();
+  return () => finish();
+}
+let micLevel = 0;
+export const listenLevel = () => micLevel;
+
+export function listen(opts) {
+  if (groqKey() && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') return listenGroq(opts);
+  const { onPartial, onFinal, onEnd, onError } = opts;
+  if (!Rec) { onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); return () => {}; }
   try { rec?.abort(); } catch {}
   rec = new Rec();
   rec.lang = navigator.language || 'en-US';

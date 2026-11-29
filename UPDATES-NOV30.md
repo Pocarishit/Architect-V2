@@ -37,3 +37,9 @@ Copy `api/`, `css/`, `js/`, `index.html` and `sw.js` over the repo (same paths),
 - Instant shortcuts: "where is …", "find …", "open …", "take me to …" are answered straight from Kami's index — no AI call, no wait. "Open …" goes there directly.
 - Faster: an index of every word finds the right pieces instantly; Architect is read in the background when the app loads and refreshed quietly after edits (never waited on twice); smaller requests to the model; Kami starts speaking on the first sentence while the rest is still being written.
 - Kami reads and reasons — he doesn't edit Architect yet.
+
+## Nov 30e — Kami's voice, ears and persona
+- **Groq key** (Kami → Settings → Speech to text · Groq): paste your gsk_… key, press Test.
+- **Hears clearly**: Groq Whisper (Large v3 Turbo) listens. Words appear instantly while you talk and are corrected in place every ~2 s as Whisper re-hears you. It's primed with the names in your Architect (chats, spaces, blueprints) and Kami's last answer, stops by itself after a short pause, and drops the ums/uhs.
+- **Less voice delay**: Groq's Orpheus voice (fastest) is used first when a Groq key is there; Kami starts speaking on the first sentence while the rest is still being written, and each next sentence is made while the current one plays. Voice: Settings → Voice → Groq voice (Troy default).
+- **Persona**: Kami now speaks as the creator and god of Architect (your KAMI system prompt), still grounded only in your Architect data. Say "[KAMI: OUT OF CHARACTER]" to drop the character.

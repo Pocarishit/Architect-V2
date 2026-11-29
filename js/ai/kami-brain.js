@@ -31,7 +31,7 @@ export const DEFAULTS = {
   voicePitch: -3, // semitones: Kami's voice lowered without slowing it
   memory: [], // Nov 30: what Kami has archived for you [{ id, text, at }] (follows your account)
   sttKey: '', // Nov 30: Groq key for listening (Whisper) and the Groq voice
-  sttModel: 'whisper-large-v3-turbo',
+  sttModel: 'whisper-large-v3',
   sttLang: 'en',
   groqVoice: 'troy',
   voicePrompt: '',
@@ -56,6 +56,8 @@ export function getSettings() {
   // Nov 30 — Kami sees all of Architect: the Organs, off by default until now, are included once (you can
   // still switch them off in Privacy; that choice is kept from then on)
   if ((settings.godV || 0) < 1) { settings.organs = true; settings.godV = 1; }
+  // Nov 30: the most accurate Whisper for the final pass (hearing fix)
+  if (settings.godV < 2) { settings.sttModel = 'whisper-large-v3'; settings.godV = 2; }
   return settings;
 }
 export function saveSettings(patch) {

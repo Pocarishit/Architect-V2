@@ -68,3 +68,9 @@ Ask in plain words ("plan my launch", "tick off the voiceover", "add a checklist
 - Voice in character: every clip is lowered (default 3 semitones, with more chest) without slowing it down. Settings → Voice → Depth (Natural … Deepest). Works with the Groq and Gemini voices.
 - Kami's nature: self-correction, relentless inquiry, synthesis, autonomous execution (an end state becomes steps he carries out), recalibration, pacification, preservation, memory curation, targeted erasure, world modeling, vigilance.
 - Memory: "remember …" archives it on your account; "forget …" erases it. Settings → What Kami remembers lists everything, with × to remove.
+
+## Nov 30i — Kami's hearing
+- Found why "test, mike" became "Tess, Mike": Kami was handing Whisper a list of your Architect names as a hint, which makes Whisper hear names; and the half-heard live guess was fed back into the final pass, so its mistakes stuck. Both removed — Whisper now hears the audio plain, like ChatGPT does.
+- The final pass uses Whisper Large v3 (most accurate); the live corrections while you talk use Turbo (fastest).
+- Clearer recording (96 kbps instead of 32) and quiet microphones now count as speech, so every recording gets the full Whisper pass instead of the browser's guess.
+- Your Architect names are still recognised — afterwards, only when a phrase is a near-exact sound-alike ("radical use fullness" → "Radical Usefulness"); ordinary words are never touched.

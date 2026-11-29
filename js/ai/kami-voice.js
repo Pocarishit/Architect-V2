@@ -417,11 +417,15 @@ let rec = null;
 export const canListen = () => !!Rec || (!!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined');
 const FILLERS = /(^|[\s,])(?:um+|uh+|erm+|ah+|hmm+|uh-huh)(?=[\s,.!?]|$)[,]?/gi;
 const tidy = (t) => String(t || '').replace(FILLERS, '$1').replace(/\s{2,}/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();
+// Nov 30 (hearing fix): no word lists in Whisper's prompt — a list of names makes it hear names ("Tess, Mike" for
+// "test, mike"), and feeding the half-heard partial back in made the final repeat its mistakes. Whisper hears the
+// audio plain; names from your Architect are matched afterwards, only when a phrase is a near-exact sound-alike.
 async function whisper(blob, { prompt = '', final = false } = {}) {
   const key = groqKey();
   const fd = new FormData();
   fd.append('file', blob, `speech.${(blob.type.split('/')[1] || 'webm').split(';')[0]}`);
-  fd.append('model', getSettings().sttModel || 'whisper-large-v3-turbo');
+  // the final pass uses the most accurate model; the live corrections the fastest
+  fd.append('model', final ? (getSettings().sttModel || 'whisper-large-v3') : 'whisper-large-v3-turbo');
   fd.append('response_format', 'json');
   fd.append('temperature', '0');
   const lang = getSettings().sttLang ?? 'en';
@@ -443,7 +447,37 @@ export async function testGroqKey() {
   } catch (e) { return { ok: false, message: e.message }; }
 }
 
-function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
+/** Swap a near sound-alike for one of your Architect names ("radical use fullness" → "Radical Usefulness").
+ *  Only multi-word or long names, only when the letters almost match — ordinary words are left alone. */
+function fixNames(text, names = []) {
+  let out = String(text || '');
+  const simp = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const lev = (a, b) => { const m = a.length, n = b.length; if (!m || !n) return Math.max(m, n); let prev = Array.from({ length: n + 1 }, (_, j) => j); for (let i = 1; i <= m; i++) { const cur = [i]; for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; } return prev[n]; };
+  const words = out.split(/(\s+)/);
+  for (const name of names) {
+    const target = simp(name);
+    if (target.length < 8 || !/\s/.test(name.trim())) continue;
+    const nw = name.trim().split(/\s+/).length;
+    // the closest-sounding stretch of words wins (never swallowing a neighbouring word)
+    let pick = null;
+    for (let span = Math.max(1, nw - 1); span <= nw + 1; span++) {
+      for (let i = 0; i < words.length; i += 2) {
+        const piece = words.slice(i, i + span * 2 - 1).join('');
+        const sp = simp(piece);
+        if (!sp || Math.abs(sp.length - target.length) > 3) continue;
+        const d = lev(sp, target) / target.length + Math.abs(span - nw) * 0.01;
+        if (d <= 0.2 && (!pick || d < pick.d)) pick = { i, span, d, piece };
+      }
+    }
+    if (pick && pick.piece.replace(/[.,!?]+$/, '').trim() !== name.trim()) {
+      const trail = pick.piece.match(/[.,!?]+$/)?.[0] || '';
+      words.splice(pick.i, pick.span * 2 - 1, name.trim() + trail);
+    }
+  }
+  return words.join('');
+}
+
+function listenGroq({ onPartial, onFinal, onEnd, onError, names = [] }) {
   let stopped = false, recorder = null, stream = null, browserRec = null, vadT = 0, refineT = 0, ac = null;
   const chunks = [];
   let live = '', refined = '', refinedAt = 0, heard = false, lastVoice = performance.now(), startedAt = performance.now();
@@ -459,8 +493,9 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
     try { ac?.close(); } catch {}
     const blob = new Blob(chunks, { type: recorder?.mimeType || 'audio/webm' });
     let text = '';
-    if (heard && blob.size > 2000) {
-      try { text = await whisper(blob, { prompt: `${prompt} ${refined}`.trim(), final: true }); }
+    // any real audio gets the full Whisper pass (a quiet mic used to fall back to the browser's guess)
+    if (blob.size > 3000) {
+      try { text = fixNames(await whisper(blob, { final: true }), names); }
       catch (e) { text = tidy(refined || live); if (!text) onError?.(e.message); }
     } else text = tidy(live);
     if (text && !/^(thanks? for watching|you\.?|\.+)$/i.test(text)) onFinal?.(text);
@@ -468,11 +503,11 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
   };
   (async () => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1, sampleRate: 48000 } });
     } catch { onError?.('Microphone access is blocked for this site.'); onEnd?.(); stopped = true; return; }
     if (stopped) { stream.getTracks().forEach((t) => t.stop()); return; }
     const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
-    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);
+    recorder = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 96000 } : undefined); // clear audio in, clear words out
     recorder.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
     recorder.start(250);
     // voice activity: stop ~0.9 s after you stop talking (or after 60 s)
@@ -486,7 +521,7 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
       let sum = 0; for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
       const rms = Math.sqrt(sum / data.length);
       if (!heard) floor = floor * 0.9 + rms * 0.1;
-      const loud = rms > Math.max(0.02, floor * 2.4);
+      const loud = rms > Math.max(0.008, floor * 2.2); // quiet mics count too
       micLevel = Math.min(1, rms * 6);
       const now = performance.now();
       if (loud) { lastVoice = now; heard = true; }
@@ -515,7 +550,7 @@ function listenGroq({ onPartial, onFinal, onEnd, onError, prompt = '' }) {
       const sec = (performance.now() - startedAt) / 1000;
       if (sec - refinedAt < (browserRec ? 1.8 : 1.2)) return;
       inflight = true; refinedAt = sec;
-      try { const t = await whisper(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }), { prompt }); if (!stopped && t) { refined = t; show(); } }
+      try { const t = await whisper(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })); if (!stopped && t) { refined = fixNames(t, names); show(); } }
       catch {} finally { inflight = false; }
     }, 400);
   })();

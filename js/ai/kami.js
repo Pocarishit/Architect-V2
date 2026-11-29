@@ -281,9 +281,8 @@ export function mountKami({ me } = {}) {
     if (state === 'listening') { stopEars?.(); return; }
     if (busy) return;
     setState('listening');
-    const lastKami = [...log].reverse().find((m) => m.role === 'assistant')?.content || '';
     stopEars = listen({
-      prompt: `${vocabulary()}. ${lastKami.slice(-300)}`,
+      names: vocabulary(2000).split(', '),
       onPartial: (t) => { input.value = t; fit(); },
       onFinal: (t) => { setState('idle'); send(t, { spoken: true }); },
       onEnd: () => { stopEars = null; if (state === 'listening') setState('idle'); },
@@ -425,7 +424,7 @@ export function mountKami({ me } = {}) {
           const test = el('button', { type: 'button', class: 'km-btn', text: 'Test', onclick: async () => { commit(); res.dataset.ok = ''; res.textContent = 'Testing…'; const r = await testGroqKey(); res.dataset.ok = r.ok ? '1' : '0'; res.textContent = r.message; } });
           return el('div', { class: 'km-sttrow' }, el('div', { class: 'km-sttkey' }, inp, eye, test), res);
         })(),
-        select('Model', s.sttModel || 'whisper-large-v3-turbo', [['whisper-large-v3-turbo', 'Whisper Large v3 Turbo — fastest'], ['whisper-large-v3', 'Whisper Large v3 — most accurate']], (v) => save({ sttModel: v })),
+        select('Model (final pass)', s.sttModel || 'whisper-large-v3', [['whisper-large-v3', 'Whisper Large v3 — most accurate'], ['whisper-large-v3-turbo', 'Whisper Large v3 Turbo — fastest']], (v) => save({ sttModel: v })),
         select('Language', s.sttLang ?? 'en', [['en', 'English'], ['', 'Detect automatically'], ['tl', 'Filipino'], ['ja', 'Japanese'], ['es', 'Spanish']], (v) => save({ sttLang: v }))),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'WHAT KAMI REMEMBERS' }),

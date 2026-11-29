@@ -717,3 +717,179 @@ body.sbv-map-open .sbv-map-card .vr-fv-stage.is-rail-off > .vr-fv-railtab { visi
 .sb-obj .fi.is-bg .fi-bgtitle { display: none; }
 .sb-obj .fi.is-bg .fi-bghead { align-items: center; padding: 10px 0 2px; }
 .bp-rail .bp-tools.mz-on .bp-tool.is-on:not([aria-label^="Moment Zone"]) { background: transparent; color: #d6d6d6; }
+
+/* =====================================================================================================
+   Nov 29e — Architect SYSTEM Updates
+   ===================================================================================================== */
+/* Zone Cube Present: full stage while playing; the controls in one compact bottom dock */
+.zn-layer.is-present.is-playing > .zn-bar, .zn-layer.is-present.is-playing .zn-seq { display: none !important; }
+.zn-dock {
+  position: absolute; z-index: 5; left: 50%; bottom: 16px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; padding: 5px 8px; max-width: calc(100% - 24px);
+  border-radius: 14px; background: color-mix(in srgb, var(--s1) 92%, transparent); border: 1px solid var(--line-2);
+  box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .85); backdrop-filter: blur(8px);
+}
+.zn-dock[hidden] { display: none; }
+.zn-dbtn { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--fg-2); cursor: pointer; }
+.zn-dbtn:hover { background: var(--s3); color: var(--fg); }
+.zn-dbtn:disabled { opacity: .35; cursor: default; background: transparent; }
+.zn-dbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+.zn-prog { display: flex; align-items: center; gap: 8px; margin: 0 6px; }
+.zn-prog-track { width: 120px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.zn-prog-track i { display: block; height: 100%; background: var(--fg); transition: width .25s; }
+.zn-dock .zn-count { min-width: 3.6ch; }
+.zn-dock .zn-rate { margin: 0 2px; }
+.zn-dock .zn-rate input { width: 72px; }
+.zn-dock .zn-vol input { width: 64px; }
+.zn-rate-x { font: 700 10px/1 var(--f-mono); letter-spacing: .06em; color: var(--fg-3); }
+.zn-vol-ic { display: inline-grid; }
+@media (max-width: 720px) { .zn-prog-track { width: 56px; } .zn-dock .zn-rate input, .zn-dock .zn-vol input { width: 46px; } }
+
+/* Architect Space top bar: Call, Present Board, Profile — the left toolbar's square size */
+.bp-pill.bp-pill-live.is-29e { gap: 3px; padding: 5px; border-radius: 16px; }
+.bp-pill.bp-pill-live.is-29e > .bp-icon { width: 44px; height: 44px; border-radius: 12px; }
+.bp-pill.bp-pill-live.is-29e > .bp-icon svg * { vector-effect: non-scaling-stroke; }
+.bp-pill.bp-pill-live.is-29e > .lv-callbtn svg { width: 23px; height: 23px; }
+.bp-pill.bp-pill-live.is-29e > .bp-icon:not(.lv-callbtn):not(.lv-profile) svg { width: 21px; height: 21px; }
+.bp-pill.bp-pill-live.is-29e > .lv-callbtn.is-on { background: #e6e6e6; color: #111; }
+.bp-pill.bp-pill-live.is-29e .lv-profile { height: 44px; margin-left: 0; padding: 0 8px 0 7px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.bp-pill.bp-pill-live.is-29e .lv-face { width: 28px; height: 28px; }
+.bp-page.is-world .lv-timer-chip { display: none !important; }
+
+/* Calls: floating camera circles + a compact control pill */
+.lv-float { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.lv-feed {
+  position: absolute; border-radius: 50%; background: #000; pointer-events: auto; cursor: grab; touch-action: none;
+  box-shadow: 0 16px 36px -18px rgba(0, 0, 0, .95), 0 0 0 2px rgba(255, 255, 255, .16);
+}
+.lv-feed video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
+.lv-feed.is-me video { transform: scaleX(-1); }
+.lv-feed.is-dragging { cursor: grabbing; }
+.lv-feed:focus-visible { outline: 2px solid #f8f8ff; outline-offset: 3px; }
+.lv-feed-mute { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #e5484d; color: #fff; pointer-events: none; }
+.lv-feed.is-attached { pointer-events: auto; }
+.lv-feed.is-attached .lv-feed-mute { width: calc(22px * var(--iz, 1)); height: calc(22px * var(--iz, 1)); }
+.lv-feed.is-attached.is-sel { box-shadow: 0 0 0 calc(2px * var(--iz, 1)) #4c8dff, 0 16px 36px -18px rgba(0, 0, 0, .95); }
+.lv-fh { display: none; position: absolute; width: calc(12px * var(--iz, 1)); height: calc(12px * var(--iz, 1)); border-radius: calc(3px * var(--iz, 1)); background: #fff; border: calc(1.5px * var(--iz, 1)) solid #4c8dff; }
+.lv-feed.is-sel .lv-fh { display: block; }
+.lv-fh.is-nw { left: 0; top: 0; transform: translate(-50%, -50%); cursor: nwse-resize; }
+.lv-fh.is-ne { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
+.lv-fh.is-sw { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
+.lv-fh.is-se { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
+.lv-callbar {
+  position: absolute; z-index: 31; left: 50%; bottom: 18px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 3px; padding: 5px 6px 5px 12px; border-radius: 14px;
+  background: #1f1f1f; box-shadow: 0 16px 40px -22px rgba(0, 0, 0, .95);
+}
+[data-theme="light"] .lv-callbar { background: var(--s1); border: 1px solid var(--line); }
+.lv-callbar[hidden] { display: none; }
+.lv-cb { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #d6d6d6; cursor: pointer; }
+.lv-cb:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.lv-cb.is-off { color: #ff6b6b; }
+.lv-cb.is-end { background: #e5484d; color: #fff; }
+.lv-cb.is-end:hover { background: #f05a5f; }
+.lv-cb-n { padding: 0 6px 0 2px; font: 600 11px/1 var(--f-mono); color: #9a9a9a; }
+
+/* Blueprints view: a Blueprint opens in place */
+.bpc-board { position: absolute; inset: 0; z-index: 2; background: var(--bg); }
+.bpc-board[hidden], .bpc-vp[hidden], .bpc-corner[hidden] { display: none; }
+.bpc-board > .bp-page.is-window { position: absolute; inset: 0; }
+.bp-icon.bp-allbp { width: auto; padding: 0 10px 0 6px; gap: 6px; display: inline-flex; align-items: center; font: 600 12px/1 var(--f-sans, inherit); white-space: nowrap; }
+
+/* Compact Mode: only the Blueprint's own toolbar while its window is open (same for a Blueprint open in the Blueprints view) */
+.space-host.bp-compact-open .bp-page.is-world .bp-rail, .space-host:has(.bpc-board:not([hidden]) .bp-page) .bp-page.is-world .bp-rail { display: none !important; }
+
+/* Canvas toolbars docked beside the sidebar's ⋮ (positions come from js/space/dock.js) */
+.bp-rail[data-docked], .vr-fv-rail[data-docked] { justify-content: flex-end; }
+.vr-fv-rail.is-split[data-docked] .vr-fv-pill:first-child { max-height: none; }
+/* the active tool: an equal-sided rounded square, the icon centred */
+.bp-rail .bp-tool, .vr-fv-pill .bp-tool { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; }
+.bp-rail .bp-tool[aria-label^="Select"] svg, .vr-fv-pill .bp-tool[aria-label^="Select"] svg { translate: 0 1px; }
+
+/* Variables sidebar: icon size (Sidebar icon size…) */
+.sbv-vars { --sbv-ic: 20px; }
+.sbv-vars .sbv-side .sbv-thumb { width: var(--sbv-ic); height: var(--sbv-ic); border-radius: calc(var(--sbv-ic) * .25); margin-top: 0; }
+.sbv-vars .sbv-side .sbv-row { min-height: max(34px, calc(var(--sbv-ic) + 10px)); }
+.sbv-vars .sbv-side .sbv-group { min-height: max(36px, calc(var(--sbv-ic) + 10px)); }
+.sbv-icsz { width: 224px; display: flex; flex-direction: column; gap: 8px; }
+.sbv-icsz-head { display: flex; align-items: center; justify-content: space-between; }
+.sbv-icsz-val { font: 600 11px/1 var(--f-mono); color: var(--fg-2); }
+.sbv-icsz input { width: 100%; accent-color: var(--fg); }
+.sbv-icsz-ends { display: flex; justify-content: space-between; font: 500 10.5px/1 var(--f-mono); color: var(--fg-3); }
+
+/* Variables: Show / Hide chat right of Shared; the open chat resizes from its left edge */
+.sbv-chattoggle { display: inline-flex; align-items: center; }
+.sbv-chattoggle:empty { display: none; }
+.sbv-chatbtn { width: 32px; height: 32px; margin-left: 6px; display: grid; place-items: center; padding: 0; border-radius: 9px; border: 1px solid var(--line-2); background: transparent; color: var(--fg-2); cursor: pointer; }
+.sbv-chatbtn:hover { color: var(--fg); background: var(--s3); }
+.sbv-chatbtn.is-on { background: var(--fg); color: var(--bg); border-color: transparent; }
+.sbv-chatbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.vr-dock { max-width: calc(100% - 320px); }
+.vr-dock-edge { position: absolute; z-index: 3; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; }
+.vr-dock-edge::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background .15s; }
+.vr-dock-edge:hover::after, .vr-dock-edge.is-drag::after, .vr-dock-edge:focus-visible::after { background: color-mix(in srgb, var(--fg) 30%, transparent); }
+.vr-dock-edge:focus-visible { outline: none; }
+.vr-fv-split.is-dock-sizing { cursor: ew-resize; user-select: none; }
+
+/* Radio: a thin progress line for the song that's really playing; a failed song says so */
+.rd-cap { position: relative; }
+.rd-prog { position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: transparent; pointer-events: none; }
+.rd-prog i { display: block; width: 0; height: 100%; background: color-mix(in srgb, var(--fg) 70%, transparent); transition: width 1s linear; }
+.rd.is-failed .rd-title { color: #ff8a8a; }
+
+/* Fleeting Moments on the Architect board: centred Doto title, a glass line in four Set-Point colours */
+.fi-seg, .fi .fi-tick.is-gm { display: none; }
+.bp-page .fi.is-bg .fi-bghead { align-items: center; padding-left: 0; }
+.bp-page .fi.is-bg .fi-bgtitle {
+  font-family: var(--f-dot); font-weight: 900; font-size: 28px; letter-spacing: .05em; text-transform: none; color: var(--fi-accent);
+  padding: 4px 12px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+}
+.bp-page .fi.is-bg .fi-bgtitle:hover { background: rgba(246, 228, 208, .06); }
+.bp-page .fi.is-bg .fi-bgtitle:focus-visible { outline: 2px solid var(--fi-accent); outline-offset: 2px; }
+.bp-page .fi.is-bg .fi-navgroup,
+.bp-page .fi.is-bg .fi-now,
+.bp-page .fi.is-bg .fi-addm,
+.bp-page .fi.is-bg .fi-hmark,
+.bp-page .fi.is-bg .fi-qmark,
+.bp-page .fi.is-bg .fi-frag-sp em,
+.bp-page .fi.is-bg .fi-mark.is-bottom,
+.bp-page .fi.is-bg .fi-tick.is-end,
+.bp-page .fi.is-bg .fi-spine { display: none !important; }
+.bp-page .fi.is-bg [data-sp="gm"] { --sp: #e9b949 !important; }
+.bp-page .fi.is-bg [data-sp="afternoon"] { --sp: #8ec9f5 !important; }
+.bp-page .fi.is-bg [data-sp="night"] { --sp: #9b7bea !important; }
+.bp-page .fi.is-bg [data-sp="second"] { --sp: #e05ac4 !important; }
+.bp-page .fi.is-bg .fi-seg {
+  display: block; position: absolute; left: 50%; width: 6px; margin-left: -3px; border-radius: 3px; pointer-events: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sp) 58%, rgba(255, 255, 255, .12)), color-mix(in srgb, var(--sp) 34%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sp) 55%, rgba(255, 255, 255, .3)), 0 0 16px -3px color-mix(in srgb, var(--sp) 50%, transparent);
+  backdrop-filter: blur(6px);
+}
+.bp-page .fi.is-bg .fi-tick, .bp-page .fi.is-bg .fi-tick.is-gm {
+  display: block; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; opacity: 1; z-index: 1;
+  background: var(--sp); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp) 22%, transparent);
+}
+.bp-page .fi.is-bg .fi-splabel { font-family: var(--f-dot); font-weight: 900; color: var(--sp); }
+/* the title's calendar */
+.fi-tcal { width: 256px; padding: 10px; }
+.fi-tcal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.fi-tcal-head b { font: 700 13px/1 var(--f-sans, inherit); color: var(--fg); }
+.fi-tcal-nav { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-2); cursor: pointer; }
+.fi-tcal-nav:hover { background: var(--s3); color: var(--fg); }
+.fi-tcal-nav:disabled { opacity: .3; cursor: default; background: transparent; }
+.fi-tcal-dow, .fi-tcal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.fi-tcal-dow span { text-align: center; font: 600 10px/20px var(--f-mono); color: var(--fg-3); }
+.fi-tcal-d { position: relative; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-2); font: 500 12.5px/1 var(--f-sans, inherit); cursor: pointer; }
+.fi-tcal-d:hover { background: var(--s3); color: var(--fg); }
+.fi-tcal-d.is-today { color: var(--fg); font-weight: 700; }
+.fi-tcal-d.is-sel { background: var(--fg); color: var(--bg); }
+.fi-tcal-d.has-m::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; opacity: .6; }
+.fi-tcal-d:disabled { opacity: .28; cursor: default; background: transparent; }
+.fi-tcal-d:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+/* (the old rail made its first button a short 30px row — Select is a full square now) */
+.vr-fv-rail .vr-fv-pill .bp-tool:first-child { height: 44px; }
+.vr-fv-rail .vr-fv-pill .bp-tool:first-child:not(.is-on) { color: #d6d6d6; }
+[data-theme="light"] .vr-fv-rail .vr-fv-pill .bp-tool:first-child:not(.is-on) { color: var(--fg-2); }
+/* the chat's Search / Free View / ··· stay in one row beside Shared, so the chat toggle never sits under ··· */
+.sbv-cats .sbv-chattools { display: inline-flex; align-items: center; gap: 6px; }
+.sbv-cats .sbv-chattools .vr-card-more { position: static; opacity: 1; }

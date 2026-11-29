@@ -1,0 +1,1665 @@
+diff -ruN a/css/nov27.css b/css/nov27.css
+--- a/css/nov27.css	2026-11-29 21:22:21.563943790 +0800
++++ b/css/nov27.css	2026-11-29 21:22:21.565940163 +0800
+@@ -717,3 +717,179 @@
+ .sb-obj .fi.is-bg .fi-bgtitle { display: none; }
+ .sb-obj .fi.is-bg .fi-bghead { align-items: center; padding: 10px 0 2px; }
+ .bp-rail .bp-tools.mz-on .bp-tool.is-on:not([aria-label^="Moment Zone"]) { background: transparent; color: #d6d6d6; }
++
++/* =====================================================================================================
++   Nov 29e — Architect SYSTEM Updates
++   ===================================================================================================== */
++/* Zone Cube Present: full stage while playing; the controls in one compact bottom dock */
++.zn-layer.is-present.is-playing > .zn-bar, .zn-layer.is-present.is-playing .zn-seq { display: none !important; }
++.zn-dock {
++  position: absolute; z-index: 5; left: 50%; bottom: 16px; transform: translateX(-50%);
++  display: flex; align-items: center; gap: 2px; padding: 5px 8px; max-width: calc(100% - 24px);
++  border-radius: 14px; background: color-mix(in srgb, var(--s1) 92%, transparent); border: 1px solid var(--line-2);
++  box-shadow: 0 18px 44px -24px rgba(0, 0, 0, .85); backdrop-filter: blur(8px);
++}
++.zn-dock[hidden] { display: none; }
++.zn-dbtn { flex: none; width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--fg-2); cursor: pointer; }
++.zn-dbtn:hover { background: var(--s3); color: var(--fg); }
++.zn-dbtn:disabled { opacity: .35; cursor: default; background: transparent; }
++.zn-dbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
++.zn-prog { display: flex; align-items: center; gap: 8px; margin: 0 6px; }
++.zn-prog-track { width: 120px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
++.zn-prog-track i { display: block; height: 100%; background: var(--fg); transition: width .25s; }
++.zn-dock .zn-count { min-width: 3.6ch; }
++.zn-dock .zn-rate { margin: 0 2px; }
++.zn-dock .zn-rate input { width: 72px; }
++.zn-dock .zn-vol input { width: 64px; }
++.zn-rate-x { font: 700 10px/1 var(--f-mono); letter-spacing: .06em; color: var(--fg-3); }
++.zn-vol-ic { display: inline-grid; }
++@media (max-width: 720px) { .zn-prog-track { width: 56px; } .zn-dock .zn-rate input, .zn-dock .zn-vol input { width: 46px; } }
++
++/* Architect Space top bar: Call, Present Board, Profile — the left toolbar's square size */
++.bp-pill.bp-pill-live.is-29e { gap: 3px; padding: 5px; border-radius: 16px; }
++.bp-pill.bp-pill-live.is-29e > .bp-icon { width: 44px; height: 44px; border-radius: 12px; }
++.bp-pill.bp-pill-live.is-29e > .bp-icon svg * { vector-effect: non-scaling-stroke; }
++.bp-pill.bp-pill-live.is-29e > .lv-callbtn svg { width: 23px; height: 23px; }
++.bp-pill.bp-pill-live.is-29e > .bp-icon:not(.lv-callbtn):not(.lv-profile) svg { width: 21px; height: 21px; }
++.bp-pill.bp-pill-live.is-29e > .lv-callbtn.is-on { background: #e6e6e6; color: #111; }
++.bp-pill.bp-pill-live.is-29e .lv-profile { height: 44px; margin-left: 0; padding: 0 8px 0 7px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
++.bp-pill.bp-pill-live.is-29e .lv-face { width: 28px; height: 28px; }
++.bp-page.is-world .lv-timer-chip { display: none !important; }
++
++/* Calls: floating camera circles + a compact control pill */
++.lv-float { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
++.lv-feed {
++  position: absolute; border-radius: 50%; background: #000; pointer-events: auto; cursor: grab; touch-action: none;
++  box-shadow: 0 16px 36px -18px rgba(0, 0, 0, .95), 0 0 0 2px rgba(255, 255, 255, .16);
++}
++.lv-feed video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; pointer-events: none; }
++.lv-feed.is-me video { transform: scaleX(-1); }
++.lv-feed.is-dragging { cursor: grabbing; }
++.lv-feed:focus-visible { outline: 2px solid #f8f8ff; outline-offset: 3px; }
++.lv-feed-mute { position: absolute; left: 50%; bottom: 7%; transform: translateX(-50%); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: #e5484d; color: #fff; pointer-events: none; }
++.lv-feed.is-attached { pointer-events: auto; }
++.lv-feed.is-attached .lv-feed-mute { width: calc(22px * var(--iz, 1)); height: calc(22px * var(--iz, 1)); }
++.lv-feed.is-attached.is-sel { box-shadow: 0 0 0 calc(2px * var(--iz, 1)) #4c8dff, 0 16px 36px -18px rgba(0, 0, 0, .95); }
++.lv-fh { display: none; position: absolute; width: calc(12px * var(--iz, 1)); height: calc(12px * var(--iz, 1)); border-radius: calc(3px * var(--iz, 1)); background: #fff; border: calc(1.5px * var(--iz, 1)) solid #4c8dff; }
++.lv-feed.is-sel .lv-fh { display: block; }
++.lv-fh.is-nw { left: 0; top: 0; transform: translate(-50%, -50%); cursor: nwse-resize; }
++.lv-fh.is-ne { right: 0; top: 0; transform: translate(50%, -50%); cursor: nesw-resize; }
++.lv-fh.is-sw { left: 0; bottom: 0; transform: translate(-50%, 50%); cursor: nesw-resize; }
++.lv-fh.is-se { right: 0; bottom: 0; transform: translate(50%, 50%); cursor: nwse-resize; }
++.lv-callbar {
++  position: absolute; z-index: 31; left: 50%; bottom: 18px; transform: translateX(-50%);
++  display: flex; align-items: center; gap: 3px; padding: 5px 6px 5px 12px; border-radius: 14px;
++  background: #1f1f1f; box-shadow: 0 16px 40px -22px rgba(0, 0, 0, .95);
++}
++[data-theme="light"] .lv-callbar { background: var(--s1); border: 1px solid var(--line); }
++.lv-callbar[hidden] { display: none; }
++.lv-cb { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #d6d6d6; cursor: pointer; }
++.lv-cb:hover { background: rgba(255, 255, 255, .08); color: #fff; }
++.lv-cb.is-off { color: #ff6b6b; }
++.lv-cb.is-end { background: #e5484d; color: #fff; }
++.lv-cb.is-end:hover { background: #f05a5f; }
++.lv-cb-n { padding: 0 6px 0 2px; font: 600 11px/1 var(--f-mono); color: #9a9a9a; }
++
++/* Blueprints view: a Blueprint opens in place */
++.bpc-board { position: absolute; inset: 0; z-index: 2; background: var(--bg); }
++.bpc-board[hidden], .bpc-vp[hidden], .bpc-corner[hidden] { display: none; }
++.bpc-board > .bp-page.is-window { position: absolute; inset: 0; }
++.bp-icon.bp-allbp { width: auto; padding: 0 10px 0 6px; gap: 6px; display: inline-flex; align-items: center; font: 600 12px/1 var(--f-sans, inherit); white-space: nowrap; }
++
++/* Compact Mode: only the Blueprint's own toolbar while its window is open (same for a Blueprint open in the Blueprints view) */
++.space-host.bp-compact-open .bp-page.is-world .bp-rail, .space-host:has(.bpc-board:not([hidden]) .bp-page) .bp-page.is-world .bp-rail { display: none !important; }
++
++/* Canvas toolbars docked beside the sidebar's ⋮ (positions come from js/space/dock.js) */
++.bp-rail[data-docked], .vr-fv-rail[data-docked] { justify-content: flex-end; }
++.vr-fv-rail.is-split[data-docked] .vr-fv-pill:first-child { max-height: none; }
++/* the active tool: an equal-sided rounded square, the icon centred */
++.bp-rail .bp-tool, .vr-fv-pill .bp-tool { width: 44px; height: 44px; display: grid; place-items: center; padding: 0; }
++.bp-rail .bp-tool[aria-label^="Select"] svg, .vr-fv-pill .bp-tool[aria-label^="Select"] svg { translate: 0 1px; }
++
++/* Variables sidebar: icon size (Sidebar icon size…) */
++.sbv-vars { --sbv-ic: 20px; }
++.sbv-vars .sbv-side .sbv-thumb { width: var(--sbv-ic); height: var(--sbv-ic); border-radius: calc(var(--sbv-ic) * .25); margin-top: 0; }
++.sbv-vars .sbv-side .sbv-row { min-height: max(34px, calc(var(--sbv-ic) + 10px)); }
++.sbv-vars .sbv-side .sbv-group { min-height: max(36px, calc(var(--sbv-ic) + 10px)); }
++.sbv-icsz { width: 224px; display: flex; flex-direction: column; gap: 8px; }
++.sbv-icsz-head { display: flex; align-items: center; justify-content: space-between; }
++.sbv-icsz-val { font: 600 11px/1 var(--f-mono); color: var(--fg-2); }
++.sbv-icsz input { width: 100%; accent-color: var(--fg); }
++.sbv-icsz-ends { display: flex; justify-content: space-between; font: 500 10.5px/1 var(--f-mono); color: var(--fg-3); }
++
++/* Variables: Show / Hide chat right of Shared; the open chat resizes from its left edge */
++.sbv-chattoggle { display: inline-flex; align-items: center; }
++.sbv-chattoggle:empty { display: none; }
++.sbv-chatbtn { width: 32px; height: 32px; margin-left: 6px; display: grid; place-items: center; padding: 0; border-radius: 9px; border: 1px solid var(--line-2); background: transparent; color: var(--fg-2); cursor: pointer; }
++.sbv-chatbtn:hover { color: var(--fg); background: var(--s3); }
++.sbv-chatbtn.is-on { background: var(--fg); color: var(--bg); border-color: transparent; }
++.sbv-chatbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
++.vr-dock { max-width: calc(100% - 320px); }
++.vr-dock-edge { position: absolute; z-index: 3; left: -4px; top: 0; bottom: 0; width: 8px; cursor: ew-resize; touch-action: none; }
++.vr-dock-edge::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background .15s; }
++.vr-dock-edge:hover::after, .vr-dock-edge.is-drag::after, .vr-dock-edge:focus-visible::after { background: color-mix(in srgb, var(--fg) 30%, transparent); }
++.vr-dock-edge:focus-visible { outline: none; }
++.vr-fv-split.is-dock-sizing { cursor: ew-resize; user-select: none; }
++
++/* Radio: a thin progress line for the song that's really playing; a failed song says so */
++.rd-cap { position: relative; }
++.rd-prog { position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: transparent; pointer-events: none; }
++.rd-prog i { display: block; width: 0; height: 100%; background: color-mix(in srgb, var(--fg) 70%, transparent); transition: width 1s linear; }
++.rd.is-failed .rd-title { color: #ff8a8a; }
++
++/* Fleeting Moments on the Architect board: centred Doto title, a glass line in four Set-Point colours */
++.fi-seg, .fi .fi-tick.is-gm { display: none; }
++.bp-page .fi.is-bg .fi-bghead { align-items: center; padding-left: 0; }
++.bp-page .fi.is-bg .fi-bgtitle {
++  font-family: var(--f-dot); font-weight: 900; font-size: 28px; letter-spacing: .05em; text-transform: none; color: var(--fi-accent);
++  padding: 4px 12px; border: 0; border-radius: 10px; background: transparent; cursor: pointer;
++}
++.bp-page .fi.is-bg .fi-bgtitle:hover { background: rgba(246, 228, 208, .06); }
++.bp-page .fi.is-bg .fi-bgtitle:focus-visible { outline: 2px solid var(--fi-accent); outline-offset: 2px; }
++.bp-page .fi.is-bg .fi-navgroup,
++.bp-page .fi.is-bg .fi-now,
++.bp-page .fi.is-bg .fi-addm,
++.bp-page .fi.is-bg .fi-hmark,
++.bp-page .fi.is-bg .fi-qmark,
++.bp-page .fi.is-bg .fi-frag-sp em,
++.bp-page .fi.is-bg .fi-mark.is-bottom,
++.bp-page .fi.is-bg .fi-tick.is-end,
++.bp-page .fi.is-bg .fi-spine { display: none !important; }
++.bp-page .fi.is-bg [data-sp="gm"] { --sp: #e9b949 !important; }
++.bp-page .fi.is-bg [data-sp="afternoon"] { --sp: #8ec9f5 !important; }
++.bp-page .fi.is-bg [data-sp="night"] { --sp: #9b7bea !important; }
++.bp-page .fi.is-bg [data-sp="second"] { --sp: #e05ac4 !important; }
++.bp-page .fi.is-bg .fi-seg {
++  display: block; position: absolute; left: 50%; width: 6px; margin-left: -3px; border-radius: 3px; pointer-events: none;
++  background: linear-gradient(180deg, color-mix(in srgb, var(--sp) 58%, rgba(255, 255, 255, .12)), color-mix(in srgb, var(--sp) 34%, transparent));
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sp) 55%, rgba(255, 255, 255, .3)), 0 0 16px -3px color-mix(in srgb, var(--sp) 50%, transparent);
++  backdrop-filter: blur(6px);
++}
++.bp-page .fi.is-bg .fi-tick, .bp-page .fi.is-bg .fi-tick.is-gm {
++  display: block; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; opacity: 1; z-index: 1;
++  background: var(--sp); box-shadow: 0 0 0 3px color-mix(in srgb, var(--sp) 22%, transparent);
++}
++.bp-page .fi.is-bg .fi-splabel { font-family: var(--f-dot); font-weight: 900; color: var(--sp); }
++/* the title's calendar */
++.fi-tcal { width: 256px; padding: 10px; }
++.fi-tcal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
++.fi-tcal-head b { font: 700 13px/1 var(--f-sans, inherit); color: var(--fg); }
++.fi-tcal-nav { width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-2); cursor: pointer; }
++.fi-tcal-nav:hover { background: var(--s3); color: var(--fg); }
++.fi-tcal-nav:disabled { opacity: .3; cursor: default; background: transparent; }
++.fi-tcal-dow, .fi-tcal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
++.fi-tcal-dow span { text-align: center; font: 600 10px/20px var(--f-mono); color: var(--fg-3); }
++.fi-tcal-d { position: relative; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--fg-2); font: 500 12.5px/1 var(--f-sans, inherit); cursor: pointer; }
++.fi-tcal-d:hover { background: var(--s3); color: var(--fg); }
++.fi-tcal-d.is-today { color: var(--fg); font-weight: 700; }
++.fi-tcal-d.is-sel { background: var(--fg); color: var(--bg); }
++.fi-tcal-d.has-m::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; opacity: .6; }
++.fi-tcal-d:disabled { opacity: .28; cursor: default; background: transparent; }
++.fi-tcal-d:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
++/* (the old rail made its first button a short 30px row — Select is a full square now) */
++.vr-fv-rail .vr-fv-pill .bp-tool:first-child { height: 44px; }
++.vr-fv-rail .vr-fv-pill .bp-tool:first-child:not(.is-on) { color: #d6d6d6; }
++[data-theme="light"] .vr-fv-rail .vr-fv-pill .bp-tool:first-child:not(.is-on) { color: var(--fg-2); }
++/* the chat's Search / Free View / ··· stay in one row beside Shared, so the chat toggle never sits under ··· */
++.sbv-cats .sbv-chattools { display: inline-flex; align-items: center; gap: 6px; }
++.sbv-cats .sbv-chattools .vr-card-more { position: static; opacity: 1; }
+diff -ruN a/js/board/board.js b/js/board/board.js
+--- a/js/board/board.js	2026-11-29 21:22:21.572948965 +0800
++++ b/js/board/board.js	2026-11-29 21:22:21.574472935 +0800
+@@ -18,6 +18,7 @@
+ import { startCollab, colorFor, initials } from './collab.js';
+ import { myAvatar } from '../data/profile.js';
+ import { mountLive } from './live27.js';
++import { dockRail } from '../space/dock.js';
+ import { getPref, setPref, loadPrefs } from '../data/prefs.js';
+ import { benchOnReady } from './bench.js';
+ import { pickTask } from './taskcard.js';
+@@ -33,7 +34,7 @@
+ export function mountBoard(root, boardId, opts = {}) {
+   const space = !!opts.space;
+   const win = opts.windowed || null;
+-  const page = h('div', { class: ['bp-page', space && 'is-world', win && 'is-window'] });
++  const page = h('div', { class: ['bp-page', space && 'is-world', win && 'is-window', win?.inline && 'is-inline-bp'] });
+   root.append(page);
+   page.append(h('div', { class: 'bp-loading' }, h('span', { class: 'dots-loader' }, h('i'), h('i'), h('i'))));
+ 
+@@ -191,14 +192,16 @@
+     const top = h('div', { class: ['bp-top', space && 'is-space-top'] },
+       h('div', { class: 'bp-pill bp-pill-home' },
+         win ? null : h('a', { class: 'bp-icon', href: '#/', 'aria-label': 'Back to the Space', 'data-tip': kbd('Space (Ctrl+Esc)'), 'data-tip-pos': 'bottom' }, icon('back', 18)),
++        win?.onAll ? h('button', { class: 'bp-icon bp-allbp', type: 'button', 'aria-label': 'All Blueprints', 'data-tip': 'All Blueprints', 'data-tip-pos': 'bottom', onclick: () => win.onAll() }, icon('back', 18), h('span', {}, 'All Blueprints')) : null,
+         h('span', { class: 'bp-mark', 'aria-hidden': 'true' }, 'Blueprint'),
+         title,
+         status),
+       // Nov 28: one compact pill — Timer + Reactions, camera, monitor, your avatar ⌄. Collaborators show as small
+       // overlapping faces on the avatar (never a wide badge), and only when someone else is here.
+-      space ? h('div', { class: 'bp-pill bp-pill-live' },
+-        live.reactBtn, live.camBtn, live.presentBtn,
+-        h('span', { class: 'lv-peers-wrap' }, peoplePill),
++      // Nov 29e: just Call, Present Board and your profile, in that order — Reactions, Timer and the presence
++      // faces are gone. Each button is the left toolbar's square size.
++      space ? h('div', { class: 'bp-pill bp-pill-live is-29e' },
++        live.camBtn, live.presentBtn,
+         live.profileBtn) : h('div', { class: 'bp-pill' },
+         topUndo, topRedo,
+         h('span', { class: 'bp-psep show-sm', 'aria-hidden': 'true' }),
+@@ -209,9 +212,10 @@
+         topBtn('share', 'Share board', () => openShare()),
+         topBtn('more', 'Board options', (a) => boardMenu(a)),
+         // Nov 24: a windowed Blueprint has no bar of its own — full screen and close live here.
+-        win ? h('span', { class: 'bp-psep', 'aria-hidden': 'true' }) : null,
+-        win ? topBtn('expand', 'Full screen', () => win.onExpand(), { class: 'bp-icon bp-win-btn' }) : null,
+-        win ? topBtn('close', 'Close window (Ctrl+Esc)', () => win.onClose(), { class: 'bp-icon bp-win-btn' }) : null));
++        // Nov 29e: a Blueprint opened inside the Blueprints sidebar view has neither (opts.windowed.inline).
++        win?.onExpand || win?.onClose ? h('span', { class: 'bp-psep', 'aria-hidden': 'true' }) : null,
++        win?.onExpand ? topBtn('expand', 'Full screen', () => win.onExpand(), { class: 'bp-icon bp-win-btn' }) : null,
++        win?.onClose ? topBtn('close', 'Close window (Ctrl+Esc)', () => win.onClose(), { class: 'bp-icon bp-win-btn' }) : null));
+     page.append(top);
+ 
+     /* ---------- live collaboration ---------- */
+@@ -378,14 +382,17 @@
+     const history = h('div', { class: 'bp-tools bp-history', role: 'toolbar', 'aria-label': 'Undo and redo' }, undoBtn, redoBtn);
+     // Nov 29 — Architect Space: the Moment Zone tool sets where Fleeting Moments live on the board.
+     const mzBtn = space ? tbtn(null, 'momentZone', 'Moment Zone — where Fleeting Moments are saved', () => setMZ(!mz)) : null;
++    // Nov 29e: Border (the dashed square) and Moment Zone (the dashed square in a frame) live in + Insert now,
++    // so the rail is shorter. Their icons and behavior are unchanged; the buttons stay as the menus' anchors
++    // for state (is-on) but aren't on the rail.
+     toolbar.append(
+       tbtn('select', 'pointerFill', 'Select (V)', () => editor.setTool('select')),
+       stickyBtn,
+       tbtn('text', 'text', 'Text (T)', () => editor.setTool('text')),
+       arrowBtn,
+       penBtn,
+-      areaBtn,
+-      ...[shapeBtn, mzBtn, insertBtn].filter(Boolean));
++      ...[shapeBtn, insertBtn].filter(Boolean));
++    void areaBtn;
+     /* ---------- Moment Zone: a transparent outline with handles, only while the tool is on ---------- */
+     let mz = null;
+     function fmEl() { return editor.els.find((e) => e.type === 'widget' && e.kind === 'fleeting' && e.fmBg) || editor.els.find((e) => e.type === 'widget' && e.kind === 'fleeting'); }
+@@ -446,6 +453,8 @@
+     void lineBtn; void sep;
+     const rail = h('div', { class: 'bp-rail' }, toolbar, history);
+     page.append(rail);
++    // Nov 29e: on the Architect Space and in the Blueprints view the rail docks beside the sidebar's ⋮ button.
++    if (space || win?.inline) cleanups.push(dockRail(rail));
+     if (window.ResizeObserver) {
+       const ro = new ResizeObserver(() => toolbar.classList.toggle('is-clipped', toolbar.scrollHeight > toolbar.clientHeight + 2 && toolbar.scrollTop + toolbar.clientHeight < toolbar.scrollHeight - 2));
+       ro.observe(toolbar);
+@@ -459,7 +468,13 @@
+         row('video', space ? 'Video' : 'Video or embed', () => openEmbed()),
+         space ? null : row('frame', 'Frame', () => editor.setTool('frame')),
+         space ? null : h('button', { type: 'button', class: 'tool-opt wide', onclick: (e) => { const a = e.currentTarget; templateFly(anchor || a); } }, icon('templates', 18), h('span', {}, 'Templates')),
+-        opts.objects ? row('widget', 'Objects', () => opts.objects(editor.viewCenter())) : null)), flyOpts);
++        opts.objects ? row('widget', 'Objects', () => opts.objects(editor.viewCenter())) : null,
++        h('button', { type: 'button', class: ['tool-opt wide', editor.tool === 'border' && 'is-on'], onclick: () => {
++          closeFloating();
++          if (![...editor.sel].some((id) => editor.byId.get(id)?.type === 'border')) editor.setTool('border');
++          requestAnimationFrame(() => borderFly(insertBtn));
++        } }, icon('borderBox', 18), h('span', {}, 'Border')),
++        mzBtn ? h('button', { type: 'button', class: ['tool-opt wide', mz && 'is-on'], onclick: () => { closeFloating(); setMZ(!mz); } }, icon('momentZone', 18), h('span', {}, 'Moment Zone')) : null)), flyOpts);
+     }
+     // Nov 29 — Border: a Line (divide two areas) or a Box (outline one), Standard or Glass, any colour. The
+     // choice previews here before you draw and is saved on each border; with borders selected it restyles them.
+@@ -507,6 +522,7 @@
+         b.setAttribute('aria-pressed', String(k === active));
+       }
+       shapeBtn.replaceChildren(icon('shapesGroup', 20));
++      insertBtn.classList.toggle('is-on', editor.tool === 'border'); // Border is drawn from + Insert (Nov 29e)
+       penBtn.replaceChildren(icon(editor.tool === 'eraser' ? 'eraser' : editor.opts.pen === 'highlighter' ? 'highlighter' : 'pen', 20));
+       stickyBtn.querySelector('.ic')?.style.setProperty('color', editor.tool === 'sticky' ? '' : '');
+     }
+@@ -544,7 +560,9 @@
+         const mode = editor.tool === 'eraser' ? 'eraser' : editor.opts.pen;
+         const isHl = mode === 'highlighter';
+         const colorKey = isHl ? 'hlColor' : 'penColor';
+-        body.replaceChildren(
++        // Nov 29e: replaceChildren() doesn't flatten arrays — passing the colour/thickness group as one array
++        // printed "[object HTMLDivElement]" under the rail. Build the list flat and drop the empty slots.
++        body.replaceChildren(...[
+           h('div', { class: 'seg seg-sm' },
+             ...[['pen', 'pen', 'Pen'], ['highlighter', 'highlighter', 'Highlighter'], ['eraser', 'eraser', 'Eraser']].map(([v, ic, label]) => h('button', {
+               type: 'button', class: mode === v ? 'is-on' : null, 'aria-label': label, title: label,
+@@ -561,7 +579,7 @@
+               type: 'button', class: editor.opts.penWidth === w ? 'is-on' : null, 'aria-label': `${w} px`,
+               onclick: () => { editor.setOpt('penWidth', w); paint(); },
+             }, h('span', { class: 'thick', style: { height: `${Math.min(w, 10)}px` } })))) : null,
+-          ]);
++          ]].flat().filter(Boolean));
+       };
+       paint();
+       popover(anchor, body, flyOpts);
+@@ -918,11 +936,11 @@
+         '-',
+         { label: 'Clear board', icon: 'trash', danger: true, disabled: !editor.els.length, onSelect: clearBoard },
+         '-',
+-        win
++        win?.inline ? { label: 'All Blueprints', icon: 'back', onSelect: () => win.onAll() } : win
+           ? { label: 'Full screen', icon: 'expand', onSelect: () => win.onExpand() }
+           : { label: 'Open as a window', icon: 'collapse', onSelect: () => { setPref('bpCompact', true).catch(() => {}); try { sessionStorage.setItem('architect.openWin', boardId); } catch {} go(''); } },
+-        win ? { label: 'Close window', icon: 'close', kbd: 'Ctrl+Esc', onSelect: () => win.onClose() } : null,
+-        { label: 'Blueprints open as a window', icon: 'layers', checked: getPref('bpCompact', true) !== false, onSelect: () => setPref('bpCompact', getPref('bpCompact', true) === false).catch(() => {}) },
++        win?.onClose ? { label: 'Close window', icon: 'close', kbd: 'Ctrl+Esc', onSelect: () => win.onClose() } : null,
++        win?.inline ? null : { label: 'Blueprints open as a window', icon: 'layers', checked: getPref('bpCompact', true) !== false, onSelect: () => setPref('bpCompact', getPref('bpCompact', true) === false).catch(() => {}) },
+       ].filter(Boolean);
+     }
+ 
+diff -ruN a/js/board/live27.js b/js/board/live27.js
+--- a/js/board/live27.js	2026-11-29 21:22:21.580247182 +0800
++++ b/js/board/live27.js	2026-11-29 21:22:21.581449889 +0800
+@@ -341,149 +341,250 @@
+   offs.push(() => { if (rec) stopRecording(false); ttPanel?.close(); });
+ 
+   /* ---------------- calls: live video (mesh, on the board's channel) ---------------- */
+-  let call = null;      // a call I'm in: { id, mode, corner, at, local, pcs: Map(clientId → { pc, stream, name }), mic, cam }
+-  const known = new Map(); // calls on this board: id → { id, mode, at, host, members:Set }
+-  let dock = null, tileHost = null;
+-  function callTile(c) {
+-    // A joinable call on the board (Attach to Space), in board coordinates. Anyone can drag it by its header or
+-    // resize it from the corner; the position and size are shared with everyone on the board.
+-    let n = layer.querySelector(`.lv-calltile[data-call="${CSS.escape(c.id)}"]`);
+-    if (!n) {
+-      n = h('div', { class: 'lv-calltile', 'data-call': c.id });
+-      layer.append(n);
+-      n.addEventListener('pointerdown', (e) => {
+-        const grip = e.target.closest('.lv-callhead, .lv-call-idle, .lv-resize');
+-        if (!grip || e.target.closest('button')) return;
+-        e.stopPropagation(); e.preventDefault();
+-        const k = known.get(c.id); if (!k) return;
+-        const resizing = grip.classList.contains('lv-resize');
+-        const z = editor.cam.z || 1, x0 = e.clientX, y0 = e.clientY;
+-        const at0 = { ...k.at }, w0 = k.w || 360;
+-        n.setPointerCapture(e.pointerId);
+-        const mv = (ev) => {
+-          const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z;
+-          if (resizing) k.w = Math.round(Math.max(240, Math.min(960, w0 + dx)));
+-          else k.at = { x: Math.round(at0.x + dx), y: Math.round(at0.y + dy) };
+-          if (call?.id === c.id) { call.at = k.at; call.w = k.w; }
+-          place(n, k);
+-        };
+-        const up = () => { n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); send('call', { op: 'move', id: c.id, at: k.at, w: k.w }); };
+-        n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up);
+-      });
++  // Nov 29e — the camera button starts a call straight away (no "Start a call" menu). Instead of the black call
++  // panel, each camera is a circle floating over the workspace: drag either one anywhere in the viewport, show
++  // the other person alone or both of you, and right-click a circle → Attach to Space to place it on the canvas
++  // as a live object (select it, drag it, resize it from its handles — it stays round). Mute / unmute changes
++  // what the other person actually hears: the audio sender itself is switched, not just the button.
++  let call = null;      // a call I'm in: { id, local, pcs: Map(clientId → { pc, stream, name, audio, muted }), view }
++  const known = new Map(); // calls on this board: id → { id, at, host, members:Set }
++  const FEEDS = 'architect.call.feeds29e';
++  const float = h('div', { class: 'lv-float', 'aria-label': 'Call cameras' });
++  const ctlBar = h('div', { class: 'lv-callbar', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
++  page.append(float, ctlBar);
++  offs.push(() => { float.remove(); ctlBar.remove(); });
++  const vids = new Map();   // feed key → its <video>, kept so repainting never restarts a stream
++  let attached = {};        // feed key → { x, y, d } in board coordinates (this call only)
++  let selFeed = null;
++  const feedPos = () => store.get(FEEDS, {}) || {};
++  const peerKey = (id) => `p:${id}`;
++  function videoFor(key, stream, mine) {
++    let v = vids.get(key);
++    if (!v) {
++      v = document.createElement('video');
++      v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', '');
++      vids.set(key, v);
+     }
+-    place(n, c);
+-    return n;
++    v.muted = !!mine; // the property, not the attribute — your own preview must never play your voice back
++    if (v.srcObject !== stream) { v.srcObject = stream; v.play?.().catch(() => {}); }
++    return v;
++  }
++  function feedsNow() {
++    if (!call) return [];
++    const out = [];
++    const others = [...call.pcs.entries()].filter(([, x]) => x.stream);
++    for (const [id, x] of others) out.push({ key: peerKey(id), stream: x.stream, name: x.name || 'Guest', mine: false, muted: !!x.muted });
++    if (call.view === 'both' || !others.length) out.push({ key: 'me', stream: call.local, name: 'You', mine: true, muted: !micOn() });
++    return out;
++  }
++  function defaultSpot(i) {
++    const r = page.getBoundingClientRect();
++    const d = 148;
++    return { x: Math.max(12, r.width - d - 24 - i * (d + 14)), y: Math.max(64, r.height - d - 96), d };
+   }
+-  const place = (n, c) => { n.style.left = `${c.at.x}px`; n.style.top = `${c.at.y}px`; n.style.width = `${c.w || 360}px`; };
+-  const count = (c) => (call?.id === c.id ? call.pcs.size + 1 : (c.members?.size || 1));
+-  const callHead = (c) => h('div', { class: 'lv-callhead' },
+-    h('span', { class: 'lv-livedot' }), h('b', {}, 'Live call'), h('span', { class: 'lv-callsep' }, '···'),
+-    h('span', { class: 'lv-callcount' }, `${count(c)} participant${count(c) === 1 ? '' : 's'}`));
+   function paintCalls() {
+-    for (const n of layer.querySelectorAll('.lv-calltile')) if (!known.has(n.dataset.call)) n.remove();
+-    for (const c of known.values()) {
+-      if (c.mode !== 'attach') continue;
+-      const n = callTile(c);
+-      if (call?.id === c.id) { n.replaceChildren(callHead(c), videoGrid(), callCtl(), h('i', { class: 'lv-resize', title: 'Resize' })); continue; }
+-      n.replaceChildren(callHead(c),
+-        h('div', { class: 'lv-call-idle' }, svgIcon(IC.camera, 20), h('span', {}, `${c.host || 'Someone'}’s call`),
+-          h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call')),
+-        h('i', { class: 'lv-resize', title: 'Resize' }));
+-    }
+-    dock?.remove(); dock = null;
+-    if (call?.mode === 'dock') {
+-      const k = known.get(call.id) || call;
+-      dock = h('div', { class: ['lv-dock', `is-${call.corner}`], style: { width: `${store.get('architect.call.dockW', 300)}px` } }, callHead(k), videoGrid(), callCtl(), h('i', { class: 'lv-resize', title: 'Resize' }));
+-      dockDrag(dock);
+-      document.body.append(dock);
++    // floating circles
++    const want = new Set();
++    if (call) {
++      const pos = feedPos();
++      feedsNow().forEach((f, i) => {
++        want.add(f.key);
++        if (attached[f.key]) return paintAttached(f);
++        let n = float.querySelector(`.lv-feed[data-k="${CSS.escape(f.key)}"]`);
++        if (!n) { n = h('div', { class: 'lv-feed', 'data-k': f.key, tabindex: 0 }); float.append(n); wireFloat(n, f.key); }
++        const sp = pos[f.key] || defaultSpot(i);
++        const r = page.getBoundingClientRect();
++        const d = Math.max(84, Math.min(320, sp.d || 148));
++        n.style.width = n.style.height = `${d}px`;
++        n.style.left = `${Math.max(0, Math.min(r.width - d, sp.x))}px`;
++        n.style.top = `${Math.max(0, Math.min(r.height - d, sp.y))}px`;
++        fillFeed(n, f);
++      });
+     }
+-    const joinable = [...known.values()].filter((c) => c.mode === 'dock' && call?.id !== c.id);
++    for (const n of float.querySelectorAll('.lv-feed')) if (!want.has(n.dataset.k) || attached[n.dataset.k]) n.remove();
++    for (const n of layer.querySelectorAll('.lv-feed')) if (!want.has(n.dataset.k) || !attached[n.dataset.k]) n.remove();
++    for (const k of [...vids.keys()]) if (!want.has(k)) { const v = vids.get(k); try { v.srcObject = null; } catch {} vids.delete(k); }
++    for (const n of layer.querySelectorAll('.lv-calltile')) n.remove(); // tiles from the Nov 27 call layout
++    paintCtl();
++    // joinable calls on this board: a small pill
++    const joinable = [...known.values()].filter((c) => call?.id !== c.id);
+     let pill = page.querySelector('.lv-joinpill');
+     if (joinable.length && !call) {
+       if (!pill) { pill = h('div', { class: 'lv-joinpill' }); page.append(pill); }
+       const c = joinable[0];
+-      pill.replaceChildren(h('span', { class: 'lv-livedot' }), h('span', {}, `${c.host || 'Someone'}’s live call · ${count(c)} in it`), h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call'));
++      pill.replaceChildren(h('span', { class: 'lv-livedot' }), h('span', {}, `${c.host || 'Someone'}’s live call · ${c.members?.size || 1} in it`), h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call'));
+     } else pill?.remove();
+-  }
+-  function dockDrag(d) {
+-    // Drag the dock by its header: it snaps to the bottom-left or bottom-right corner, whichever is nearer.
+-    // Drag its corner to resize it.
+-    d.addEventListener('pointerdown', (e) => {
+-      const grip = e.target.closest('.lv-callhead, .lv-resize');
+-      if (!grip || e.target.closest('button')) return;
+-      e.preventDefault();
+-      const resizing = grip.classList.contains('lv-resize');
+-      const r = d.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
+-      d.setPointerCapture(e.pointerId); d.classList.add('is-dragging');
++    camBtn?.classList.toggle('is-on', !!call);
++    camBtn?.setAttribute('data-tip', call ? 'Leave call' : 'Call');
++    camBtn?.setAttribute('aria-label', call ? 'Leave call' : 'Call');
++  }
++  function fillFeed(n, f) {
++    const v = videoFor(f.key, f.stream, f.mine);
++    if (v.parentNode !== n) n.replaceChildren(v);
++    n.classList.toggle('is-me', f.mine);
++    n.classList.toggle('is-muted', f.muted);
++    n.title = f.mine ? 'You' : f.name;
++    n.setAttribute('aria-label', `${f.mine ? 'Your camera' : `${f.name}’s camera`}${f.muted ? ' (muted)' : ''} — drag to move, right-click for options`);
++    let badge = n.querySelector('.lv-feed-mute');
++    if (f.muted && !badge) n.append(h('span', { class: 'lv-feed-mute', 'aria-hidden': 'true' }, icon('micOff', 12)));
++    else if (!f.muted) badge?.remove();
++  }
++  // Floating: drag anywhere in the workspace viewport; the spot (and size) is remembered per circle.
++  function wireFloat(n, key) {
++    n.addEventListener('pointerdown', (e) => {
++      if (e.button !== 0) return;
++      e.preventDefault(); e.stopPropagation();
++      const r = page.getBoundingClientRect();
++      const x0 = e.clientX, y0 = e.clientY, l0 = parseFloat(n.style.left) || 0, t0 = parseFloat(n.style.top) || 0;
++      n.setPointerCapture(e.pointerId); n.classList.add('is-dragging');
+       const mv = (ev) => {
+-        if (resizing) {
+-          const dw = call.corner === 'left' ? ev.clientX - x0 : x0 - ev.clientX;
+-          d.style.width = `${Math.round(Math.max(220, Math.min(640, r.width + dw)))}px`;
+-        } else {
+-          d.style.left = `${r.left + ev.clientX - x0}px`; d.style.right = 'auto';
+-          d.style.bottom = `${Math.max(8, innerHeight - r.bottom - (ev.clientY - y0))}px`;
+-        }
++        const d = n.offsetWidth;
++        n.style.left = `${Math.max(0, Math.min(r.width - d, l0 + ev.clientX - x0))}px`;
++        n.style.top = `${Math.max(0, Math.min(r.height - d, t0 + ev.clientY - y0))}px`;
+       };
+-      const up = (ev) => {
+-        d.removeEventListener('pointermove', mv); d.removeEventListener('pointerup', up); d.classList.remove('is-dragging');
+-        if (resizing) { store.set('architect.call.dockW', parseInt(d.style.width, 10) || 300); return; }
+-        call.corner = ev.clientX < innerWidth / 2 ? 'left' : 'right';
+-        store.set('architect.call.corner', call.corner);
+-        paintCalls();
++      const up = () => {
++        n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
++        n.classList.remove('is-dragging');
++        store.set(FEEDS, { ...feedPos(), [key]: { x: parseFloat(n.style.left) || 0, y: parseFloat(n.style.top) || 0, d: n.offsetWidth } });
+       };
+-      d.addEventListener('pointermove', mv); d.addEventListener('pointerup', up);
++      n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
+     });
++    n.addEventListener('wheel', (e) => { // Ctrl/⌘ + wheel over a floating circle resizes it
++      if (!(e.ctrlKey || e.metaKey)) return;
++      e.preventDefault(); e.stopPropagation();
++      const d = Math.max(84, Math.min(320, n.offsetWidth * Math.exp(-e.deltaY * 0.002)));
++      n.style.width = n.style.height = `${Math.round(d)}px`;
++      store.set(FEEDS, { ...feedPos(), [key]: { x: parseFloat(n.style.left) || 0, y: parseFloat(n.style.top) || 0, d: Math.round(d) } });
++    }, { passive: false });
++    n.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); feedMenu(e, key); });
++  }
++  function feedMenu(e, key) {
++    const on = !!attached[key];
++    menu({ x: e.clientX, y: e.clientY }, [
++      on ? { label: 'Float on Screen', icon: 'external', onSelect: () => detachFeed(key) } : { label: 'Attach to Space', icon: 'pin', onSelect: () => attachFeed(key, e) },
++      '-',
++      { label: call?.view === 'both' ? 'Show the other person only' : 'Show both of us', icon: 'users', disabled: !call?.pcs.size, onSelect: () => setView(call.view === 'both' ? 'other' : 'both') },
++    ]);
++  }
++  /* attached circles: live objects on the canvas */
++  function attachFeed(key, e) {
++    const n = float.querySelector(`.lv-feed[data-k="${CSS.escape(key)}"]`);
++    const r = n?.getBoundingClientRect();
++    const z = editor.cam.z || 1;
++    const c = r ? editor.toWorld(r.left + r.width / 2, r.top + r.height / 2) : editor.toWorld(e.clientX, e.clientY);
++    const d = Math.round((r?.width || 148) / z);
++    attached[key] = { x: Math.round(c.x - d / 2), y: Math.round(c.y - d / 2), d };
++    selFeed = key;
++    paintCalls();
+   }
+-  function videoGrid() {
+-    const tile = (stream, name, mine) => {
+-      const v = h('video', { autoplay: true, playsinline: true, muted: !!mine });
+-      v.srcObject = stream;
+-      return h('div', { class: ['lv-vid', mine && 'is-me'] }, v, h('span', { class: 'lv-vname' }, mine ? 'You' : name || 'Guest'));
+-    };
+-    const tiles = [tile(call.local, me.username, true), ...[...call.pcs.values()].filter((x) => x.stream).map((x) => tile(x.stream, x.name, false))];
+-    return h('div', { class: ['lv-grid', `n${Math.min(tiles.length, 4)}`] }, ...tiles);
+-  }
+-  function callCtl() {
+-    const a = call.local.getAudioTracks()[0], v = call.local.getVideoTracks()[0];
+-    const pill = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cbtn', cls, on === false && 'is-off'], onclick: fn }, ic, h('span', {}, label));
+-    return h('div', { class: 'lv-callctl' },
+-      pill(a ? a.enabled : false, icon(a?.enabled ? 'mic' : 'micOff', 14), 'Mic', () => { if (a) a.enabled = !a.enabled; paintCalls(); }),
+-      pill(v ? v.enabled : false, svgIcon(IC.camera, 14), 'Camera', () => { if (v) v.enabled = !v.enabled; paintCalls(); }),
+-      pill(null, icon('close', 14), 'Leave call', () => leaveCall(), 'is-leave'),
+-      pill(null, h('i', { class: 'lv-stopsq' }), 'End for all', () => endCall(), 'is-end'));
+-  }
+-  async function askMode() {
+-    const opt = (title, text) => h('div', { class: 'lv-mode' }, h('b', {}, title), h('p', {}, text));
+-    return dialog({
+-      title: 'Start a call', width: 460, className: 'lv-dlg lv-calldlg',
+-      body: h('div', { class: 'stack' },
+-        opt('Attach to Space', 'Puts a joinable video tile on the shared board. Anyone can move or resize it, and it disappears for everyone when the call ends.'),
+-        opt('Dock on Screen', 'Keeps the video in a corner of your screen — drag it to the other corner or resize it. Nothing is added to the board; others get a Join call pill.')),
+-      actions: [{ label: 'Cancel', value: null }, { label: 'Dock on Screen', value: 'dock' }, { label: 'Attach to Space', primary: true, value: 'attach' }],
++  function detachFeed(key) { delete attached[key]; if (selFeed === key) selFeed = null; paintCalls(); }
++  function paintAttached(f) {
++    const a = attached[f.key];
++    let n = layer.querySelector(`.lv-feed[data-k="${CSS.escape(f.key)}"]`);
++    if (!n) {
++      n = h('div', { class: 'lv-feed is-attached', 'data-k': f.key, tabindex: 0 });
++      layer.append(n);
++      wireAttached(n, f.key);
++    }
++    Object.assign(n.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${a.d}px`, height: `${a.d}px` });
++    fillFeed(n, f);
++    n.classList.toggle('is-sel', selFeed === f.key);
++    if (!n.querySelector('.lv-fh')) n.append(...['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `lv-fh is-${d}`, 'data-d': d })));
++  }
++  function wireAttached(n, key) {
++    n.addEventListener('pointerdown', (e) => {
++      if (e.button !== 0) return;
++      e.preventDefault(); e.stopPropagation();
++      selFeed = key;
++      for (const o of layer.querySelectorAll('.lv-feed.is-attached')) o.classList.toggle('is-sel', o === n);
++      const a = attached[key]; if (!a) return;
++      const dir = e.target.dataset?.d || null;
++      const z = editor.cam.z || 1, x0 = e.clientX, y0 = e.clientY, a0 = { ...a };
++      n.setPointerCapture(e.pointerId);
++      const mv = (ev) => {
++        const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z;
++        if (!dir) { a.x = Math.round(a0.x + dx); a.y = Math.round(a0.y + dy); }
++        else {
++          // corners resize as one circle: the opposite corner stays put
++          const sx = dir.includes('e') ? 1 : -1, sy = dir.includes('s') ? 1 : -1;
++          const d = Math.max(60, Math.min(1200, a0.d + Math.max(dx * sx, dy * sy)));
++          a.d = Math.round(d);
++          a.x = Math.round(dir.includes('w') ? a0.x + a0.d - d : a0.x);
++          a.y = Math.round(dir.includes('n') ? a0.y + a0.d - d : a0.y);
++        }
++        Object.assign(n.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${a.d}px`, height: `${a.d}px` });
++      };
++      const up = () => { n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up); };
++      n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
+     });
++    n.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); feedMenu(e, key); });
++  }
++  // a click anywhere else (or Esc) deselects an attached circle
++  const unsel = (e) => { if (selFeed && !(e.target instanceof Element && e.target.closest('.lv-feed'))) { selFeed = null; layer.querySelectorAll('.lv-feed.is-sel').forEach((o) => o.classList.remove('is-sel')); } };
++  const unselKey = (e) => { if (e.key === 'Escape' && selFeed) { selFeed = null; layer.querySelectorAll('.lv-feed.is-sel').forEach((o) => o.classList.remove('is-sel')); } };
++  window.addEventListener('pointerdown', unsel, true);
++  window.addEventListener('keydown', unselKey, true);
++  offs.push(() => { window.removeEventListener('pointerdown', unsel, true); window.removeEventListener('keydown', unselKey, true); });
++
++  /* the compact control pill */
++  const micTrack = () => call?.local.getAudioTracks()[0] || null;
++  const micOn = () => !!(micTrack()?.enabled && !call?.micOff);
++  function setMic(on) {
++    if (!call) return;
++    const a = micTrack();
++    call.micOff = !on;
++    if (a) a.enabled = on;
++    // Switch what's actually sent: with the mic off the audio sender carries no track at all.
++    for (const x of call.pcs.values()) {
++      const snd = x.audio || x.pc.getSenders().find((t) => t.track?.kind === 'audio');
++      if (snd) { x.audio = snd; snd.replaceTrack(on ? a : null).catch(() => {}); }
++    }
++    send('call', { op: 'mute', id: call.id, muted: !on });
++    paintCalls();
++  }
++  function setCam(on) {
++    const v = call?.local.getVideoTracks()[0];
++    if (v) v.enabled = on;
++    paintCalls();
++  }
++  function setView(view) { if (!call) return; call.view = view; store.set('architect.call.view', view); paintCalls(); }
++  function paintCtl() {
++    ctlBar.hidden = !call;
++    if (!call) { ctlBar.replaceChildren(); return; }
++    const v = call.local.getVideoTracks()[0];
++    const b = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cb', cls, on === false && 'is-off'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'top', 'aria-pressed': on == null ? null : String(!!on), onclick: fn }, ic);
++    const mic = micOn();
++    ctlBar.replaceChildren(
++      h('span', { class: 'lv-livedot', 'aria-hidden': 'true' }),
++      h('span', { class: 'lv-cb-n', title: 'People in this call' }, String(call.pcs.size + 1)),
++      b(mic, icon(mic ? 'mic' : 'micOff', 15), mic ? 'Mute' : 'Unmute', () => setMic(!mic)),
++      b(v ? v.enabled : false, svgIcon(IC.camera, 15), v?.enabled ? 'Turn camera off' : 'Turn camera on', () => setCam(!(v && v.enabled))),
++      b(null, icon(call.view === 'both' ? 'user' : 'users', 15), call.view === 'both' ? 'Show the other person only' : 'Show both of us', () => setView(call.view === 'both' ? 'other' : 'both')),
++      b(null, icon('close', 15), 'Leave call', () => leaveCall(), 'is-leave'),
++      b(null, h('i', { class: 'lv-stopsq' }), 'End for all', () => endCall(), 'is-end'));
+   }
+   async function localStream() {
+-    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: { width: 480, height: 360 } })
++    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: { width: 480, height: 480 } })
+       .catch(() => navigator.mediaDevices.getUserMedia({ audio: true }));
+   }
+   async function startCall() {
+     if (call) { toast('You’re already in a call.', { ms: 1600 }); return; }
+     if (!col()?.live) { toast('Calls need the live connection — it isn’t connected right now.', { tone: 'error', ms: 3600 }); return; }
+-    const mode = await askMode();
+-    if (!mode) return;
+     let local;
+     try { local = await localStream(); } catch (e) { toast(`Camera and microphone are blocked — ${e?.message || e}`, { tone: 'error', ms: 4000 }); return; }
+-    const c = { id: uid(), mode, at: (() => { const p = editor.viewCenter(); return { x: Math.round(p.x), y: Math.round(p.y) }; })(), host: me.username, members: new Set([myId()]) };
++    const c = { id: uid(), mode: 'float', at: (() => { const p = editor.viewCenter(); return { x: Math.round(p.x), y: Math.round(p.y) }; })(), host: me.username, members: new Set([myId()]) };
+     known.set(c.id, c);
+-    call = { ...c, local, pcs: new Map(), corner: store.get('architect.call.corner', 'right') };
+-    send('call', { op: 'start', call: { id: c.id, mode, at: c.at, host: c.host } });
++    call = { ...c, local, pcs: new Map(), view: store.get('architect.call.view', 'both'), micOff: false };
++    attached = {};
++    send('call', { op: 'start', call: { id: c.id, mode: 'float', at: c.at, host: c.host } });
+     paintCalls();
+   }
+   async function joinCall(c) {
+     if (call) return;
+     let local;
+     try { local = await localStream(); } catch (e) { toast(`Camera and microphone are blocked — ${e?.message || e}`, { tone: 'error', ms: 4000 }); return; }
+-    call = { ...c, local, pcs: new Map(), corner: store.get('architect.call.corner', 'right') };
++    call = { ...c, local, pcs: new Map(), view: store.get('architect.call.view', 'both'), micOff: false };
++    attached = {};
+     c.members?.add(myId());
+     send('call', { op: 'join', id: c.id, name: me.username });
+     paintCalls();
+@@ -492,9 +593,12 @@
+     let x = call.pcs.get(peerId);
+     if (x) return x;
+     const pc = new RTCPeerConnection({ iceServers: STUN });
+-    x = { pc, stream: null, name };
++    x = { pc, stream: null, name, audio: null, muted: false };
+     call.pcs.set(peerId, x);
+-    call.local.getTracks().forEach((t) => pc.addTrack(t, call.local));
++    call.local.getTracks().forEach((t) => {
++      const snd = pc.addTrack(t, call.local);
++      if (t.kind === 'audio') { x.audio = snd; if (call.micOff) snd.replaceTrack(null).catch(() => {}); }
++    });
+     pc.onicecandidate = (e) => { if (e.candidate) send('call', { op: 'ice', id: call.id, to: peerId, cand: e.candidate.toJSON() }); };
+     pc.ontrack = (e) => { x.stream = e.streams[0]; paintCalls(); };
+     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) { call?.pcs.delete(peerId); paintCalls(); } };
+@@ -506,9 +610,9 @@
+     for (const x of c.pcs.values()) { try { x.pc.close(); } catch {} }
+     c.local.getTracks().forEach((t) => t.stop());
+     if (!silent) send('call', { op: 'leave', id: c.id });
+-    // Leaving never ends the call for the others — only End for all does. A call left with nobody in it stays
+-    // joinable (its tile / pill) until someone ends it.
++    // Leaving never ends the call for the others — only End for all does.
+     known.get(c.id)?.members?.delete?.(myId());
++    attached = {}; selFeed = null;
+     paintCalls();
+   }
+   function endCall() {
+@@ -519,7 +623,7 @@
+     known.delete(id);
+     paintCalls();
+   }
+-  offs.push(() => { if (call) leaveCall(); dock?.remove(); page.querySelector('.lv-joinpill')?.remove(); });
++  offs.push(() => { if (call) leaveCall(); page.querySelector('.lv-joinpill')?.remove(); });
+ 
+   /* ---------------- incoming ---------------- */
+   offs.push(editor.on('collab-x', async (p) => {
+@@ -539,7 +643,8 @@
+     }
+     if (p.kind === 'call') {
+       if (p.op === 'start') { const old = known.get(p.call.id); known.set(p.call.id, { ...old, ...p.call, members: new Set([...(old?.members || []), p.from]) }); paintCalls(); return; }
+-      if (p.op === 'move') { const k = known.get(p.id); if (k) { if (p.at) k.at = p.at; if (p.w) k.w = p.w; if (call?.id === p.id) { call.at = k.at; call.w = k.w; } paintCalls(); } return; }
++      if (p.op === 'move') return; // Nov 27 shared call tiles are gone
++      if (p.op === 'mute') { const x = call?.id === p.id ? call.pcs.get(p.from) : null; if (x) { x.muted = !!p.muted; paintCalls(); } return; }
+       if (p.op === 'leave' && known.has(p.id)) { known.get(p.id).members?.delete(p.from); if (!call || call.id !== p.id) { paintCalls(); return; } }
+       if (p.op === 'end') { if (call?.id === p.id) { leaveCall(true); toast('The call ended.', { ms: 1600 }); } known.delete(p.id); paintCalls(); return; }
+       if (p.op === 'join' && known.has(p.id)) known.get(p.id).members.add(p.from);
+@@ -558,7 +663,7 @@
+         send('call', { op: 'answer', id: call.id, to: p.from, sdp: x.pc.localDescription.toJSON(), name: me.username });
+       } else if (p.op === 'answer') {
+         const x = call.pcs.get(p.from);
+-        if (x) { x.name = p.name || x.name; await x.pc.setRemoteDescription(p.sdp); }
++        if (x) { x.name = p.name || x.name; await x.pc.setRemoteDescription(p.sdp); if (call.micOff) send('call', { op: 'mute', id: call.id, muted: true, to: p.from }); }
+       } else if (p.op === 'ice') {
+         const x = call.pcs.get(p.from);
+         if (x) try { await x.pc.addIceCandidate(p.cand); } catch {}
+@@ -573,16 +678,15 @@
+     const to = p.from;
+     if (timer) send('timer', { t: timer, to });
+     if (presenting) send('present', { on: true, name: me.username, cam: camNow(), to });
+-    for (const c of known.values()) if (call?.id === c.id || c.host === me.username) send('call', { op: 'start', call: { id: c.id, mode: c.mode, at: c.at, w: c.w, host: c.host }, to });
++    for (const c of known.values()) if (call?.id === c.id || c.host === me.username) send('call', { op: 'start', call: { id: c.id, mode: 'float', at: c.at, host: c.host }, to });
+   }));
+ 
+   /* ---------------- the top-bar controls ---------------- */
+   const btn = (ic, label, fn, cls = '') => h('button', { class: `bp-icon ${cls}`, type: 'button', 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'bottom', onclick: (e) => fn(e.currentTarget) }, svgIcon(ic, 18));
+   const reactBtn = btn(IC.stopwatch, 'Reactions + Timer', (a) => openReactTimer(a));
+-  const camBtn = btn(IC.camera, 'Record / Call', (a) => menu(a, [
+-    { label: 'Record Talktrack', icon: 'record', onSelect: () => openTalktrack() },
+-    { label: call ? 'Leave the call' : 'Start a Call', icon: call ? 'close' : 'users', onSelect: () => (call ? leaveCall() : startCall()) },
+-  ], { align: 'end' }));
++  // Nov 29e: Call starts a call at once; in a call the same button leaves it. Record Talktrack moved to the
++  // profile menu.
++  const camBtn = btn(IC.camera, 'Call', () => (call ? leaveCall() : startCall()), 'lv-callbtn');
+   const presentBtn = btn(IC.monitor, 'Present Board', () => (presenting ? stopPresenting() : startPresenting()));
+   const face = h('span', { class: 'lv-face' }, (me.username || '?').slice(0, 1).toUpperCase());
+   if (me.avatar) face.replaceChildren(h('img', { src: me.avatar, alt: '' }));
+@@ -592,6 +696,7 @@
+     menu(anchor, [
+       onInvite ? { label: 'Invite People…', icon: 'userPlus', onSelect: () => onInvite() } : null,
+       { label: st ? `Status: ${st}` : 'Set a status…', icon: 'edit', onSelect: () => setStatus() },
++      { label: 'Record Talktrack', icon: 'record', onSelect: () => openTalktrack() },
+       st ? { label: 'Clear status', icon: 'close', onSelect: () => putStatus('') } : null,
+       '-',
+       ...menuItems(),
+diff -ruN a/js/space/dock.js b/js/space/dock.js
+--- a/js/space/dock.js	1970-01-01 07:30:00.000000000 +0730
++++ b/js/space/dock.js	2026-11-29 21:22:21.639407194 +0800
+@@ -0,0 +1,71 @@
++// ARCHITECT — Nov 29e: canvas toolbars dock beside the sidebar's bottom ⋮ button.
++// The rail's bottom row (Undo / Redo) lines up with the ⋮ button and the stack grows upward from there, right
++// next to it. Used on the Architect Space, a Blueprint opened in the Blueprints view, and every Variables canvas
++// in the sidebar. Where the canvas starts further right (Variables, beside its chat list), the rail sits at the
++// canvas's left edge, still bottom-aligned with the ⋮. Pan and zoom don't move it; window resizes, the sidebar
++// pinning and the list scrolling are followed. Phones, floating Blueprint windows and the mini map keep their
++// own layout.
++const GAP = 8, EDGE = 10, MIN_BOTTOM = 8;
++const rails = new Set();
++let raf = 0, wired = false;
++
++function clear(rail) {
++  if (!rail.dataset.docked) return;
++  delete rail.dataset.docked;
++  for (const k of ['top', 'bottom', 'left', 'transform', 'maxHeight']) rail.style[k] = '';
++}
++
++function place(rail) {
++  if (!rail.isConnected) { rails.delete(rail); return; }
++  const ok = innerWidth > 720
++    && rail.closest('.space-host')
++    && rail.closest('.bp-page.is-world, .bp-page.is-inline-bp, .sbv')
++    && !rail.closest('.bp-window, .sbv-mapmini');
++  const sb = ok ? document.querySelector('.space-host .sb-rail') : null;
++  const more = sb?.querySelector('.sb-more');
++  const parent = rail.offsetParent;
++  if (!ok || !sb || !more || !parent || getComputedStyle(rail).display === 'none') { clear(rail); return; }
++  const pr = parent.getBoundingClientRect();
++  if (!pr.width || !pr.height) return;
++  const hostR = (sb.offsetParent || document.body).getBoundingClientRect();
++  // where the ⋮ sits when the sidebar is showing (its slide-in transform doesn't count)
++  const dotsRight = hostR.left + sb.offsetLeft + sb.offsetWidth;
++  const dotsBottom = more.getBoundingClientRect().bottom;
++  const left = Math.max(dotsRight + GAP, pr.left + EDGE) - pr.left;
++  const bottom = Math.max(MIN_BOTTOM, pr.bottom - dotsBottom);
++  rail.dataset.docked = '1';
++  rail.style.top = 'auto';
++  rail.style.transform = 'none';
++  rail.style.left = `${Math.round(left)}px`;
++  rail.style.bottom = `${Math.round(bottom)}px`;
++  rail.style.maxHeight = `${Math.max(120, Math.round(pr.height - bottom - 12))}px`;
++}
++
++function all() { raf = 0; for (const r of [...rails]) place(r); }
++export function redock() { if (!raf) raf = requestAnimationFrame(all); }
++
++function wire() {
++  if (wired) return;
++  wired = true;
++  window.addEventListener('resize', redock);
++  window.addEventListener('architect:view', redock);
++  // the sidebar pinning / peeking, views opening and closing
++  const mo = new MutationObserver(redock);
++  const watchHost = () => { const host = document.querySelector('.space-host'); if (host && !host._dock29e) { host._dock29e = true; mo.observe(host, { attributes: true, attributeFilter: ['class'] }); } };
++  setInterval(() => { watchHost(); if (rails.size) all(); }, 1500); // cheap safety net for layout changes nothing announces
++  watchHost();
++}
++
++/** Keep this rail docked beside the sidebar's ⋮. Returns a function that stops it. */
++export function dockRail(rail) {
++  wire();
++  rails.add(rail);
++  let ro = null;
++  if (window.ResizeObserver) {
++    ro = new ResizeObserver(redock);
++    ro.observe(rail);
++    requestAnimationFrame(() => { if (rail.offsetParent) ro.observe(rail.offsetParent); });
++  }
++  redock();
++  return () => { rails.delete(rail); ro?.disconnect(); clear(rail); };
++}
+diff -ruN a/js/space/fleeting.js b/js/space/fleeting.js
+--- a/js/space/fleeting.js	2026-11-29 21:22:21.586295385 +0800
++++ b/js/space/fleeting.js	2026-11-29 21:22:21.588038128 +0800
+@@ -151,7 +151,11 @@
+   const attach = h('button', { class: 'fi-attach', type: 'button', title: 'Add photos or videos', 'aria-label': 'Add photos or videos', onclick: () => pickMedia().then((f) => addMediaToStory(f)) }, icon('image', 17));
+   const composer = h('div', { class: 'fi-compose' }, input, attach);
+   const bg = !!opts.bg; // Nov 28: Story drawn straight onto the board's background (no panel)
+-  const bgHead = bg ? h('div', { class: 'fi-bghead' }, h('div', { class: 'fi-bgtitle' }, 'Fleeting Moments')) : null;
++  // Nov 29e: on the board the title is the date picker — click it for a calendar right under it (no Today
++  // button or day arrows on the canvas).
++  const bgTitle = bg ? h('button', { class: 'fi-bgtitle', type: 'button', 'aria-haspopup': 'dialog', title: 'Pick a day', onclick: (e) => { e.stopPropagation(); titleCalendar(e.currentTarget); } }, 'Fleeting Moments') : null;
++  const bgHead = bg ? h('div', { class: 'fi-bghead' }, bgTitle) : null;
++  if (bgTitle) bgTitle.addEventListener('pointerdown', (e) => { if (e.button === 0) e.stopPropagation(); });
+   const box = h('div', { class: ['fi', only && `is-only-${only}`, bg && 'is-bg'] }, bgHead, h('div', { class: 'fi-top' }, w.slot || only || bg ? null : tabsRow, aside), stage, bg ? null : composer);
+   root.append(box);
+   // Title beside the tabs (like Path): the tab strip rides in the widget header, right after the name.
+@@ -924,6 +928,41 @@
+   }
+ 
+   /* ================= STORY ================= */
++  // Nov 29e — the board's title calendar: the selected day is highlighted, month arrows stay inside it, a date
++  // loads that day's Moments and closes it; a click outside or Esc closes it without changing the day.
++  function titleCalendar(anchor) {
++    const today = storyKey();
++    let mo = (() => { const d = parseKey(day); return new Date(d.getFullYear(), d.getMonth(), 1); })();
++    const body = h('div', { class: 'pop fi-tcal', role: 'dialog', 'aria-label': 'Pick a day' });
++    const paintCal = () => {
++      const first = new Date(mo.getFullYear(), mo.getMonth(), 1);
++      const lead = (first.getDay() + 6) % 7; // weeks start on Monday
++      const n = new Date(mo.getFullYear(), mo.getMonth() + 1, 0).getDate();
++      const cells = [];
++      for (let i = 0; i < lead; i++) cells.push(h('span', { class: 'fi-tcal-pad' }));
++      for (let d = 1; d <= n; d++) {
++        const k = keyOf(new Date(mo.getFullYear(), mo.getMonth(), d));
++        const has = storyAll(k).length > 0;
++        cells.push(h('button', {
++          type: 'button', class: ['fi-tcal-d', k === day && 'is-sel', k === today && 'is-today', has && 'has-m'], disabled: k > today,
++          'aria-pressed': String(k === day), 'aria-label': parseKey(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
++          onclick: () => { closeFloating(); if (day !== k) { day = k; cal = false; remember(); paint(); } },
++        }, String(d)));
++      }
++      const nextOk = keyOf(new Date(mo.getFullYear(), mo.getMonth() + 1, 1)) <= today;
++      body.replaceChildren(
++        h('div', { class: 'fi-tcal-head' },
++          h('button', { type: 'button', class: 'fi-tcal-nav', 'aria-label': 'Previous month', onclick: () => { mo = new Date(mo.getFullYear(), mo.getMonth() - 1, 1); paintCal(); } }, icon('chevronLeft', 14)),
++          h('b', {}, mo.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })),
++          h('button', { type: 'button', class: 'fi-tcal-nav', 'aria-label': 'Next month', disabled: !nextOk, onclick: () => { mo = new Date(mo.getFullYear(), mo.getMonth() + 1, 1); paintCal(); } }, icon('chevronRight', 14))),
++        h('div', { class: 'fi-tcal-dow', 'aria-hidden': 'true' }, ...['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => h('span', {}, x))),
++        h('div', { class: 'fi-tcal-grid' }, ...cells));
++    };
++    paintCal();
++    body.addEventListener('pointerdown', (e) => e.stopPropagation());
++    popover(anchor, body, { side: 'bottom', align: 'center', gap: 8 });
++    requestAnimationFrame(() => body.querySelector('.fi-tcal-d.is-sel, .fi-tcal-d.is-today')?.focus({ preventScroll: true }));
++  }
+   function dayNav() {
+     const today = storyKey();
+     const d = parseKey(day);
+@@ -958,10 +997,13 @@
+     const extL = Math.round(-lo * W0), extR = Math.round((hi - 1) * W0);
+     tl = h('div', { class: ['fi-tl', (extL || extR) && 'is-wide'], style: { height: `${H}px`, width: `${W0}px`, marginLeft: `${16 + extL}px`, marginRight: `${16 + extR}px` } },
+       h('i', { class: 'fi-spine', style: { top: `${PT - 14}px`, bottom: `${PB - 18}px` } }),
+-      h('span', { class: 'fi-mark is-top fi-splabel', style: { top: `${PT - 34}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
+-      ...SETPOINTS.slice(1).map((s) => h('i', { class: 'fi-tick', style: { top: `${yOf(s.from)}px`, '--sp': s.color }, title: `${s.label} · ${clockOf(s.from)}` })),
++      // Nov 29e: the line in four glass segments, one per Set-Point, each in its label's colour (shown on the board)
++      ...SETPOINTS.map((s, i) => h('i', { class: 'fi-seg', 'data-sp': s.id, 'aria-hidden': 'true', style: { top: `${yOf(s.from)}px`, height: `${(i < SETPOINTS.length - 1 ? yOf(SETPOINTS[i + 1].from) : PT + TH) - yOf(s.from)}px`, '--sp': s.color } })),
++      h('i', { class: 'fi-tick is-gm', 'data-sp': SETPOINTS[0].id, style: { top: `${yOf(0)}px`, '--sp': SETPOINTS[0].color }, 'aria-hidden': 'true' }),
++      h('span', { class: 'fi-mark is-top fi-splabel', 'data-sp': SETPOINTS[0].id, style: { top: `${PT - 34}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
++      ...SETPOINTS.slice(1).map((s) => h('i', { class: 'fi-tick', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color }, title: `${s.label} · ${clockOf(s.from)}` })),
+       // Set-Point names beside their marks, large in Doto (Nov 25).
+-      ...SETPOINTS.slice(1).map((s) => h('span', { class: 'fi-splabel', style: { top: `${yOf(s.from)}px`, '--sp': s.color } }, s.label)),
++      ...SETPOINTS.slice(1).map((s) => h('span', { class: 'fi-splabel', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color } }, s.label)),
+       // Faint time marks the moments snap to (hours; half hours once zoomed in).
+       ...hourMarks(yOf),
+       h('span', { class: 'fi-mark is-bottom', style: { top: `${PT + TH + 8}px` } }, 'NEW MORNING'),
+@@ -1032,7 +1074,7 @@
+         h('span', { class: 'fi-vid-meta' }, h('span', { class: 'fi-frag-text' }, f.text || (f.name || 'video').replace(/\.\w+$/, '')), f.dur ? h('small', {}, fmtDur(f.dur)) : null)];
+     } else content = [h('span', { class: 'fi-frag-text' }, f.text)];
+     const more = h('button', { class: 'fi-frag-more', type: 'button', 'aria-label': 'Fragment options', onclick: (e) => { e.stopPropagation(); fragMenu(e.currentTarget, f); } }, icon('more', 14));
+-    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading'], style: { '--sp': sp.color } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more);
++    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading'], 'data-sp': sp.id, style: { '--sp': sp.color } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more);
+     const x = f.x ?? 0.5;
+     const far = x < 0.1 || x > 0.9; // pulled out into the open space: it sits a touch askew, like a loose note
+     if (far) card.style.rotate = `${(glassOf(f.id).tilt * 0.55).toFixed(2)}deg`;
+@@ -1333,8 +1375,11 @@
+   // before; a right-click that doesn't move still opens the menu, a right-drag only pans.
+   let rpan = null, eatMenuUntil = 0;
+   const zoomK = () => (stage.getBoundingClientRect().width / (stage.offsetWidth || 1)) || 1;
++  // Nov 29e: on the board itself the board does it — right-drag pans the canvas in any direction (no menu, nothing
++  // created) and a still right-click opens the board's menu on release.
++  const onBoard = () => bg && !!box.closest('.bp-page') && !box.closest('.sb-obj');
+   stage.addEventListener('pointerdown', (e) => {
+-    if (e.button !== 2 || e.pointerType !== 'mouse' || view() !== 'story') return;
++    if (e.button !== 2 || e.pointerType !== 'mouse' || view() !== 'story' || onBoard()) return;
+     if (e.target.closest('[contenteditable="true"], input, textarea')) return;
+     rpan = { id: e.pointerId, x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop, k: zoomK(), moved: false, menu: null, raf: 0, nx: 0, ny: 0 };
+     e.stopPropagation();
+diff -ruN a/js/space/freeview.js b/js/space/freeview.js
+--- a/js/space/freeview.js	2026-11-29 21:22:21.593106765 +0800
++++ b/js/space/freeview.js	2026-11-29 21:22:21.594412423 +0800
+@@ -23,6 +23,7 @@
+ import { menu, confirmDialog, promptDialog, popover, closeFloating, toast } from '../core/ui.js';
+ import { uid, store } from '../core/util.js';
+ import { ZONE_COLORS, zoneColor, overlaps, renderSection, openLibrary, openHere, present, exportSection, colorPicker, getClip } from './zones.js';
++import { dockRail } from './dock.js';
+ 
+ const scrollMem = new Map(); // entry id → { left, top } so a repaint doesn't throw you back
+ const selMem = new Map();    // entry id → the selection, so it survives the chat repainting after a save
+@@ -84,6 +85,9 @@
+   const hist = histMem.get(x.id) || { undo: [], redo: [] };
+   histMem.set(x.id, hist);
+   const stage = h('div', { class: ['vr-fv-stage', o.stageClass, railOff && 'is-rail-off'] }, scroller, tools, railTab, selbar);
++  // Nov 29e: in the sidebar's Variables view the rail is bottom-aligned with the sidebar's ⋮ (space/dock.js
++  // decides per layout; elsewhere it keeps its spot).
++  const undock = o.preview ? null : dockRail(tools);
+ 
+   const items = new Map(); // msg id → element (row)
+   const cardEls = new Map(); // card id → element
+@@ -1586,6 +1590,6 @@
+       setTool(tool);
+       requestAnimationFrame(() => { size(); scroller.scrollLeft = (keep.left + L) * zoom; scroller.scrollTop = atEnd ? scroller.scrollHeight : keep.top * zoom; });
+     },
+-    destroy() { ro.disconnect(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); },
++    destroy() { ro.disconnect(); undock?.(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); },
+   };
+ }
+diff -ruN a/js/space/nov27.js b/js/space/nov27.js
+--- a/js/space/nov27.js	2026-11-29 21:22:21.599006534 +0800
++++ b/js/space/nov27.js	2026-11-29 21:22:21.600121646 +0800
+@@ -7,7 +7,9 @@
+ import { api, friendlyError } from '../data/api.js';
+ import { getPref, setPref } from '../data/prefs.js';
+ import { previewSvg } from '../board/preview.js';
+-import { uid } from '../core/util.js';
++import { uid, store } from '../core/util.js';
++import { mountBoard } from '../board/board.js';
++import { setSurface, getSurface } from '../board/editor.js';
+ 
+ /* ---------------- app shortcuts (Settings → Shortcuts) ---------------- */
+ // Each action has one key (or none). Tab used to be hardwired to Personal Space; now it's only the default,
+@@ -113,6 +115,11 @@
+ // card. No header bar: the canvas reaches the top edge; only Fit and Close sit in the top-right corner.
+ // Drag the canvas to pan, Ctrl/⌘ + wheel to zoom, drag a card to arrange it (saved on your account),
+ // click a card to open it.
++// Nov 29e — inside the workspace (host given) a Blueprint opens in place, in this same view: the picker is
++// replaced by the board, with All Blueprints to go back. No floating window, no full screen, no Close or Full
++// screen buttons. The open board is remembered when you switch to another sidebar section and comes straight
++// back when you return; going back to All Blueprints first remembers the picker instead.
++const BPC_OPEN = 'architect.bpc.open29e';
+ export function openBlueprintsCanvas({ openBoard, host = null }) {
+   document.querySelector('.bpc-layer')?.remove();
+   // Nov 28: inside the Architect workspace (the sidebar still slides in over it), not a separate full screen.
+@@ -121,13 +128,45 @@
+   const vp = h('div', { class: 'bpc-vp' }, world);
+   const corner = h('div', { class: 'bpc-corner' },
+     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit', title: 'Fit', onclick: () => fit() }, icon('fit', 16)),
+-    h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, icon('close', 16)));
+-  layer.append(vp, corner);
++    host ? null : h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, icon('close', 16)));
++  const boardHost = h('div', { class: 'bpc-board', 'data-surface': 'bpc-board', hidden: true });
++  layer.append(vp, corner, boardHost);
+   (host || document.body).append(layer);
+-  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
++  // Esc closes the picker only when it floats over the page; in place, Esc belongs to the board.
++  const onKey = (e) => { if (!host && e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+   window.addEventListener('keydown', onKey, true);
+   layer.addEventListener('bpc-close', () => close());
+-  function close() { window.removeEventListener('keydown', onKey, true); window.removeEventListener('architect:blueprints-changed', load); layer.remove(); }
++  let inPlace = null; // { id, board }
++  function close() {
++    window.removeEventListener('keydown', onKey, true); window.removeEventListener('architect:blueprints-changed', load);
++    unmountInPlace();
++    layer.remove();
++  }
++  function unmountInPlace() {
++    if (!inPlace) return;
++    try { inPlace.board.destroy(); } catch (e) { console.error(e); }
++    inPlace = null;
++    boardHost.replaceChildren(); boardHost.hidden = true;
++    if (getSurface() === 'bpc-board') setSurface(null);
++  }
++  function openInPlace(id) {
++    unmountInPlace();
++    store.set(BPC_OPEN, id);
++    vp.hidden = true; corner.hidden = true; boardHost.hidden = false;
++    layer.classList.add('has-board');
++    const board = mountBoard(boardHost, id, { windowed: { surface: 'bpc-board', inline: true, onAll: () => showPicker() } });
++    inPlace = { id, board };
++    setSurface('bpc-board');
++    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
++  }
++  function showPicker() {
++    unmountInPlace();
++    store.set(BPC_OPEN, null);
++    vp.hidden = false; corner.hidden = false;
++    layer.classList.remove('has-board');
++    if (cam) apply(); else requestAnimationFrame(fit);
++  }
++  const go = (id) => { if (host) openInPlace(id); else { close(); openBoard(id); } };
+ 
+   const CW = 240, CH = 190, GAP = 28;
+   let boards = [];
+@@ -159,7 +198,7 @@
+     const n = h('div', { class: 'bpc-card', tabindex: 0, role: 'button', 'aria-label': `Open ${b.name || 'Untitled'}`, style: { left: `${p.x}px`, top: `${p.y}px`, width: `${CW}px`, height: `${CH}px` } },
+       h('div', { class: 'bpc-pv' }, previewSvg(b.preview) || icon('frame', 28)),
+       h('div', { class: 'bpc-name' }, b.name || 'Untitled'));
+-    const open = () => { close(); openBoard(b.id); };
++    const open = () => go(b.id);
+     n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); open(); } });
+     n.addEventListener('pointerdown', (e) => {
+       if (e.button !== 0) return;
+@@ -190,7 +229,7 @@
+       const row = { id: uid(), name: 'Untitled blueprint', kind: 'board', folder_id: null, pinned: false, data: { v: 1, elements: [] }, preview: [] };
+       await api.db.insert('blueprints', row).catch(async (e) => { if (/kind/.test(String(e?.message))) { delete row.kind; return api.db.insert('blueprints', row); } throw e; });
+       window.dispatchEvent(new CustomEvent('architect:blueprints-changed'));
+-      close(); openBoard(row.id);
++      go(row.id);
+     } catch (e) { toast(friendlyError(e), { tone: 'error' }); }
+   }
+   async function load() {
+@@ -222,6 +261,9 @@
+   vp.addEventListener('contextmenu', (e) => e.preventDefault());
+   if (cam) apply();
+   load();
++  // back to the Blueprint that was open when you left this view
++  const was = host ? store.get(BPC_OPEN, null) : null;
++  if (was) openInPlace(was);
+   return { close };
+ }
+ 
+diff -ruN a/js/space/radio.js b/js/space/radio.js
+--- a/js/space/radio.js	2026-11-29 21:22:21.605193840 +0800
++++ b/js/space/radio.js	2026-11-29 21:22:21.606467841 +0800
+@@ -102,6 +102,9 @@
+   let errors = 0;               // unplayable tracks skipped in a row
+   let applying = false;         // true while we're moving the player to match the shared state
+   let lastVid = null;
++  let failed = null;            // Nov 29e: { vid, reason } — the song that wouldn't load (shown until the next one plays)
++  let pickAt = 0;               // when you last picked a song yourself (a failed pick isn't skipped silently)
++  let watchT = 0;               // checks that a requested song really started
+   const volKey = 'architect.radio.vol';
+ 
+   // Nov 19 — stream first, queue on demand. The video fills the widget edge to edge with YouTube's own
+@@ -115,6 +118,10 @@
+   const artist = h('span', { class: 'rd-artist' }, '');
+   const live = h('span', { class: 'rd-live' });
+   const caption = h('div', { class: 'rd-cap' }, h('span', { class: 'rd-cap-text' }, title, artist), live);
++  // Nov 29e: a thin progress line for the song that's actually playing (read from the player, not the shared state).
++  const progFill = h('i');
++  const prog = h('div', { class: 'rd-prog', 'aria-hidden': 'true' }, progFill);
++  caption.append(prog);
+   const empty = h('button', { class: 'rd-empty', type: 'button', onclick: () => setSource() }, icon('music', 22), h('b', {}, 'Add your YouTube playlist'), h('span', {}, 'Paste a playlist (or video) link'));
+   const card = h('div', { class: 'rd is-stream' }, stage, caption);
+   body.append(h('div', { class: 'rd-wrap' }, card, empty));
+@@ -153,39 +160,84 @@
+     const playing = player.getPlayerState?.() === 1;
+     act({ playing: !playing, t: player.getCurrentTime?.() || 0 });
+   }
+-  function step(d) {
+-    if (!ready) return;
+-    const n = (player.getPlaylist?.() || []).length;
+-    let i = player.getPlaylistIndex?.() ?? 0;
+-    if (n) i = st().shuffle && d > 0 ? pickRandom(n, i) : (i + d + n) % n;
+-    tunedIn = true;
+-    act({ index: i, vid: (player.getPlaylist?.() || [])[i] || null, t: 0, playing: true });
+-  }
+   const pickRandom = (n, not) => { if (n < 2) return 0; let r; do r = Math.floor(Math.random() * n); while (r === not); return r; };
+ 
+   // Move the player to match a state (the shared one in Stream mode, yours in Playlist mode).
++  // Nov 29e: the target song comes from the queue (not the player's own list, which can lag behind a reload),
++  // and a different song is always loaded outright — so a pick or a playlist switch can't leave the old song on.
+   function apply(s, fromMe = false) {
+     if (!ready || !s) return;
+     applying = true;
+     try {
+-      const list = player.getPlaylist?.() || [];
+-      const want = s.vid && list.includes(s.vid) ? list.indexOf(s.vid) : (s.index ?? null);
+-      const curIdx = player.getPlaylistIndex?.();
++      const vids = queue().length ? qVids() : (player.getPlaylist?.() || []);
++      let idx = Number.isInteger(s.index) && vids[s.index] === s.vid ? s.index : (s.vid && vids.includes(s.vid) ? vids.indexOf(s.vid) : (Number.isInteger(s.index) ? s.index : null));
++      if (idx != null && (idx < 0 || idx >= vids.length)) idx = vids.length ? 0 : null;
++      // a song that's no longer in the queue falls back to the queue's song at that spot (never a reload loop)
++      const wantVid = (idx != null && vids[idx]) || s.vid || null;
++      const curVid = player.getVideoData?.()?.video_id || null;
+       const pos = expected(s);
+-      if (want != null && want !== curIdx && list.length) {
+-        if (s.playing && tunedIn) {
+-          player.playVideoAt(want);
+-          if (pos > 2) setTimeout(() => { try { player.seekTo(expected(s), true); } catch {} }, 700);
+-        } else if (queue().length) player.cuePlaylist?.(qVids(), want, pos);
+-        else player.cuePlaylist?.({ listType: 'playlist', list: w.current().list, index: want, startSeconds: pos });
++      const play = !!(s.playing && tunedIn);
++      if (wantVid && wantVid !== curVid) {
++        if (queue().length) {
++          loadedSig = qSig();
++          if (play) player.loadPlaylist(vids, idx ?? 0, pos > 2 ? pos : 0);
++          else player.cuePlaylist(vids, idx ?? 0, pos);
++        } else if (vids.length && idx != null) {
++          if (play) { player.playVideoAt(idx); if (pos > 2) setTimeout(() => { try { player.seekTo(expected(s), true); } catch {} }, 700); }
++          else player.cuePlaylist?.({ listType: 'playlist', list: w.current().list, index: idx, startSeconds: pos });
++        } else if (play) player.loadVideoById(wantVid, pos);
++        else player.cueVideoById?.(wantVid, pos);
++        if (play) watchStart(wantVid);
+       } else {
+         if (Math.abs((player.getCurrentTime?.() || 0) - pos) > (fromMe ? 0.4 : 2.5)) player.seekTo(pos, true);
+-        if (s.playing && tunedIn) player.playVideo(); else player.pauseVideo();
++        if (play) player.playVideo(); else player.pauseVideo();
+       }
+     } catch (e) { console.warn(e); }
+     setTimeout(() => { applying = false; }, 900);
+     paint();
+   }
++  // A requested song that hasn't started after a few seconds didn't load: say so (and stop the old one).
++  function watchStart(vid) {
++    clearTimeout(watchT);
++    watchT = setTimeout(() => {
++      if (destroyed || !ready) return;
++      try {
++        const now = player.getVideoData?.()?.video_id;
++        const state = player.getPlayerState?.();
++        if (now === vid && state !== -1) return;
++        showFail(vid, 'It didn’t load.');
++      } catch {}
++    }, 9000);
++  }
++  const songName = (vid) => queue().find((q) => q.vid === vid)?.title || 'this song';
++  function showFail(vid, reason) {
++    clearTimeout(watchT);
++    failed = { vid, reason };
++    try { player.pauseVideo?.(); } catch {}
++    toast(`Couldn’t play “${songName(vid)}” — ${reason}`, { tone: 'error', ms: 5000 });
++    paint();
++  }
++  // What plays after this one in the active mode: shuffle → a random other song; otherwise the next song, and
++  // after the last one the first again when Loop is on (or nothing).
++  function nextAfter(vid) {
++    const vids = queue().length ? qVids() : (player.getPlaylist?.() || []);
++    const n = vids.length;
++    if (!n) return null;
++    let i = vids.indexOf(vid);
++    if (i < 0) i = player.getPlaylistIndex?.() ?? 0;
++    let j;
++    if (st().shuffle && n > 1) j = pickRandom(n, i);
++    else if (i < n - 1) j = i + 1;
++    else if (st().loop) j = 0;
++    else return null;
++    return { index: j, vid: vids[j] };
++  }
++  function advanceFrom(vid) {
++    const nx = nextAfter(vid);
++    if (!nx) { act({ playing: false }); return; }
++    tunedIn = true;
++    act({ index: nx.index, vid: nx.vid, t: 0, playing: true });
++  }
+ 
+   // "Tune in": join what's playing live.
+   function tuneIn() {
+@@ -200,6 +252,7 @@
+     const src = await askSource(w.current().src || '');
+     if (!src) return;
+     tunedIn = true;
++    pickAt = Date.now(); failed = null;
+     wantPlay = true; // you just picked it: start playing as soon as it's loaded
+     const items = await itemsFor(src);
+     if (!items.length) { toast('That playlist came back empty. Is it public or unlisted?', { tone: 'error', ms: 5000 }); return; }
+@@ -283,10 +336,17 @@
+     return true;
+   }
+   function playItem(i) {
+-    if (!ready) return;
+     const q = queue()[i];
+     if (!q) return;
+     tunedIn = true;
++    pickAt = Date.now();
++    failed = null;
++    if (!ready) { // the player is still loading: start this song as soon as it's ready
++      wantPlay = true;
++      w.live({ st: { ...st(), index: i, vid: q.vid, t: 0, playing: true, by: me.id, name: me.username || 'Someone', at: Date.now() } });
++      paint();
++      return;
++    }
+     act({ index: i, vid: q.vid, t: 0, playing: true });
+   }
+ 
+@@ -465,7 +525,7 @@
+           if (destroyed || my !== gen) return;
+           const vid = player.getVideoData?.()?.video_id || null;
+           // The song changed on its own (end of track): whoever has the aux tells everyone.
+-          if (e.data === 1) errors = 0;
++          if (e.data === 1) { errors = 0; if (failed && vid !== failed.vid) failed = null; if (failed?.vid === vid) failed = null; clearTimeout(watchT); }
+           // A press on YouTube's own controls (pointer over the frame, or the frame focused) takes the aux.
+           const framed = document.activeElement?.tagName === 'IFRAME' && stage.contains(document.activeElement);
+           if (!applying && (stage.matches(':hover') || framed) && (e.data === 1 || e.data === 2)) {
+@@ -477,11 +537,13 @@
+             lastVid = vid;
+             if (fromAuto && streaming() && iControl()) w.live({ st: { ...st(), index: player.getPlaylistIndex?.() ?? 0, vid, t: 0, playing: true, at: Date.now() } });
+           }
+-          if (e.data === 0) { // ended
+-            const n = (player.getPlaylist?.() || []).length;
+-            const i = player.getPlaylistIndex?.() ?? 0;
+-            if (st().shuffle && n > 1 && (!streaming() || iControl())) step(1);
+-            else if (st().loop && (i >= n - 1 || !n) && (!streaming() || iControl())) act({ index: 0, vid: (player.getPlaylist?.() || [])[0] || null, t: 0, playing: true });
++          if (e.data === 0) { // ended → the next song in the active mode
++            // Nov 29e: whoever has the aux moves everyone on. If the aux holder has gone quiet (the shared song
++            // hasn't changed a moment later), the first listener whose song ended takes over, so the Radio never
++            // sits on a finished track.
++            const ended = vid;
++            if (!streaming() || iControl()) advanceFrom(ended);
++            else if (tunedIn) setTimeout(() => { if (!destroyed && (st().vid === ended || !st().vid)) advanceFrom(ended); }, 900 + Math.random() * 700);
+           }
+           paint();
+         },
+@@ -489,10 +551,14 @@
+         onError: (e) => {
+           if (destroyed || my !== gen) return;
+           errors++;
+-          const n = (player.getPlaylist?.() || []).length;
+-          if (n > 1 && errors < Math.min(n, 8) && (!streaming() || iControl())) { setTimeout(() => step(1), 800); return; }
+-          title.textContent = 'Can’t play this here';
+-          artist.textContent = { 2: 'The link looks broken.', 5: 'This video can’t play in a browser player.', 100: 'Video not found, or it’s private.', 101: 'The owner turned off playing on other sites.', 150: 'The owner turned off playing on other sites.' }[e?.data] || 'YouTube refused to play it.';
++          const bad = player.getVideoData?.()?.video_id || st().vid;
++          const reason = { 2: 'The link looks broken.', 5: 'This video can’t play in a browser player.', 100: 'Video not found, or it’s private.', 101: 'The owner turned off playing on other sites.', 150: 'The owner turned off playing on other sites.' }[e?.data] || 'YouTube refused to play it.';
++          // Nov 29e: always say which song failed. A song you just picked stays on the error (nothing else starts
++          // behind your back); a song reached on its own is skipped after the message — but not forever.
++          showFail(bad, reason);
++          const n = (queue().length ? qVids() : (player.getPlaylist?.() || [])).length;
++          const picked = Date.now() - pickAt < 6000;
++          if (!picked && n > 1 && errors < Math.min(n, 8) && (!streaming() || iControl())) setTimeout(() => { if (!destroyed) advanceFrom(bad); }, 1600);
+         },
+       },
+     });
+@@ -509,15 +575,26 @@
+     const s = st();
+     const data = ready ? (player.getVideoData?.() || {}) : {};
+     const n = queue().length;
+-    title.textContent = data.title || (has ? 'Loading…' : 'Radio');
+-    artist.textContent = n > 1 ? ` · Playlist · ${n} songs` : data.author ? ` · ${data.author}` : '';
++    if (failed) { title.textContent = `Can’t play “${songName(failed.vid)}”`; artist.textContent = ` · ${failed.reason}`; }
++    else {
++      title.textContent = data.title || (has ? 'Loading…' : 'Radio');
++      artist.textContent = n > 1 ? ` · Playlist · ${n} songs` : data.author ? ` · ${data.author}` : '';
++    }
++    card.classList.toggle('is-failed', !!failed);
++    paintProg();
+     paintQueue();
+     live.replaceChildren(...(s.by ? [h('i', { class: ['rd-dot', s.playing && 'is-on'] }), h('span', {}, s.by === me.id ? 'You' : (s.name || 'Live'))] : []));
+     live.title = s.by ? (s.by === me.id ? 'You control the stream' : `${s.name || 'Someone'} controls the stream`) : '';
+     tune.hidden = tunedIn || !has || !s.playing;
+   }
+ 
++  function paintProg() {
++    let k = 0;
++    try { if (ready && !failed) { const d = player.getDuration?.() || 0; const c = player.getCurrentTime?.() || 0; k = d ? Math.min(1, c / d) : 0; } } catch {}
++    progFill.style.width = `${(k * 100).toFixed(2)}%`;
++  }
+   // Drift correction: listeners follow whoever has the aux. Your volume is remembered.
++  let seenVid = null;
+   const tick = setInterval(() => {
+     if (!ready || destroyed) return;
+     try {
+@@ -527,8 +604,14 @@
+       if (streaming() && tunedIn && !iControl() && !applying && st().at) {
+         const s = st();
+         const curVid = player.getVideoData?.()?.video_id;
+-        if ((s.vid && curVid && s.vid !== curVid) || Math.abs(c - expected(s)) > 3 || (s.playing !== (player.getPlayerState?.() === 1) && player.getPlayerState?.() !== 3)) apply(s);
++        const d = player.getDuration?.() || 0;
++        // Nov 29e: the aux holder's song should have ended by now but nobody moved on — take over.
++        if (s.playing && s.vid && s.vid === curVid && d && expected(s) > d + 4) advanceFrom(curVid);
++        else if (!failed && ((s.vid && curVid && s.vid !== curVid) || Math.abs(c - expected(s)) > 3 || (s.playing !== (player.getPlayerState?.() === 1) && player.getPlayerState?.() !== 3))) apply(s);
+       }
++      // the title, the NOW row and the progress line follow the song that's really playing
++      const nowVid = player.getVideoData?.()?.video_id || null;
++      if (nowVid && nowVid !== seenVid) { seenVid = nowVid; paint(); } else paintProg();
+       if (qPanel?.isConnected) paintNowTime();
+     } catch {}
+   }, 1000);
+@@ -549,6 +632,6 @@
+       if (streaming() && tunedIn && !iControl() && next.st?.at) apply(next.st);
+       else paint();
+     },
+-    destroy() { destroyed = true; clearInterval(tick); try { player?.destroy?.(); } catch {} },
++    destroy() { destroyed = true; clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
+   };
+ }
+diff -ruN a/js/space/sidebar.js b/js/space/sidebar.js
+--- a/js/space/sidebar.js	2026-11-29 21:22:21.611067509 +0800
++++ b/js/space/sidebar.js	2026-11-29 21:22:21.612379595 +0800
+@@ -13,7 +13,7 @@
+ // back to the board when you leave it — one instance, never two. Path is mounted fresh (it's account data).
+ import { h } from '../core/dom.js';
+ import { icon } from '../core/icons.js';
+-import { menu, toast, promptDialog, confirmDialog, closeFloating } from '../core/ui.js';
++import { menu, popover, toast, promptDialog, confirmDialog, closeFloating } from '../core/ui.js';
+ import { store, uid } from '../core/util.js';
+ import { openSpaceLibrary } from './zones.js';
+ import { api, friendlyError } from '../data/api.js';
+@@ -460,6 +460,28 @@
+     let adding = null;             // { parent } — the inline "new chat" field is open under this section
+     let renaming = null;           // { kind: 'entry' | 'sec', id } — renaming in place
+     const remember = () => store.set(vmem, { cat, open, sideHidden });
++    // Nov 29e — Sidebar icon size: entry logos and avatars (profile pictures in Network too) from the compact
++    // 20 px up to 48 px; rows grow with them. Saved on your account.
++    const IC_MIN = 20, IC_MAX = 48;
++    const icSize = () => Math.min(IC_MAX, Math.max(IC_MIN, Number(getPref('sbvIconSize', IC_MIN)) || IC_MIN));
++    const applyIc = (px = icSize()) => v.style.setProperty('--sbv-ic', `${px}px`);
++    applyIc();
++    function iconSizer(anchor) {
++      const val = h('b', { class: 'sbv-icsz-val' }, `${icSize()} px`);
++      const inp = h('input', { type: 'range', min: IC_MIN, max: IC_MAX, step: 1, value: icSize(), 'aria-label': 'Sidebar icon size' });
++      let t = 0;
++      inp.addEventListener('input', () => {
++        const px = Number(inp.value);
++        val.textContent = `${px} px`;
++        applyIc(px); // live in the list
++        clearTimeout(t); t = setTimeout(() => setPref('sbvIconSize', px).catch(() => {}), 400);
++      });
++      inp.addEventListener('keydown', (e) => e.stopPropagation());
++      popover(anchor, h('div', { class: 'pop sbv-icsz' },
++        h('div', { class: 'sbv-icsz-head' }, h('span', { class: 'pop-label' }, 'Sidebar icon size'), val),
++        inp,
++        h('div', { class: 'sbv-icsz-ends', 'aria-hidden': 'true' }, h('span', {}, 'Compact'), h('span', {}, `${IC_MAX} px`))), { side: 'right', align: 'start', gap: 10 });
++    }
+     // Nov 25 — subsections fold away (the toggle beside each one); remembered on this device.
+     const foldKey = `architect.sb.folded.${me.id}`;
+     const folded = new Set(store.get(foldKey, []) || []);
+@@ -493,6 +515,7 @@
+ 
+     // The chat pane is a standard Variables object, driven from here (on whichever source is current).
+     const chatTools = h('span', { class: 'sbv-chattools' });
++    const chatToggle = h('span', { class: 'sbv-chattoggle' }); // Nov 29e: the side chat's Show / Hide, right of Shared
+     const chatHost = h('div', { class: 'sbv-chat' });
+     const organHost = h('div', { class: 'sbv-organs', hidden: true });
+     let chatCtl = null, chatKey = null;
+@@ -502,7 +525,7 @@
+       try { chatCtl?.destroy?.(); } catch {}
+       chatHost.replaceChildren();
+       chatKey = key;
+-      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, source: S() });
++      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S() });
+       return chatCtl;
+     }
+     const side = h('aside', { class: 'sbv-side' });
+@@ -592,7 +615,7 @@
+       }, icon(s.share?.item ? 'users' : 'lock', 15), h('span', {}, s.share?.item ? 'SHARED' : 'PRIVATE'))
+         : s?.organs ? h('span', { class: 'sbv-share is-ro', title: 'The Organ chats are private to you' }, icon('lock', 15), h('span', {}, 'PRIVATE'))
+           : isForeign() ? h('span', { class: 'sbv-share is-ro' }, icon('users', 15), h('span', {}, `SHARED BY ${(foreignItem()?.data?.owner || '').toUpperCase()}`)) : null;
+-      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '');
++      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
+     }
+     // Spaces are added from a right-click on the row of tiles.
+     top.addEventListener('contextmenu', (e) => {
+@@ -620,7 +643,10 @@
+       list = h('div', { class: 'sbv-list', role: 'list' });
+       // Nov 28: the space's Library — every chat's Zone Cubes on one zoomable map (shared spaces share it).
+       const libBtn = rootId() && !isOrgans() ? h('button', { type: 'button', class: 'icon-btn sm sbv-libbtn', 'aria-label': 'Library — Zone Cubes', 'data-tip': 'Library', 'data-tip-pos': 'bottom', onclick: () => openSpaceLib() }, icon('layers', 16)) : null;
+-      side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick, libBtn, sideToggle()), list, mapCard(), sizer);
++      // Nov 29e: no map preview at the bottom — the list uses the sidebar's full height. (Open map stays in the
++      // space's menu.)
++      side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick, libBtn, sideToggle()), list, sizer);
++      destroyMini();
+       paintList();
+     }
+     let list = null;
+@@ -857,6 +883,7 @@
+       main.querySelector('.sbv-blank')?.remove();
+       if (isOrgans()) {
+         chatHost.hidden = true; organHost.hidden = false;
++        chatToggle.replaceChildren();
+         chatTools.replaceChildren(h('button', { type: 'button', class: 'sbv-icon', title: 'Organs options', 'aria-label': 'Organs options', onclick: (e) => ensureOrgans().options(e.currentTarget) }, icon('more', 14)));
+         ensureOrgans();
+         return;
+@@ -866,7 +893,7 @@
+       const ctl = ensureChat();
+       chatHost.hidden = !x;
+       if (!x) {
+-        chatTools.replaceChildren();
++        chatTools.replaceChildren(); chatToggle.replaceChildren();
+         main.append(blank(rootId() ? (sideHidden ? 'Open the sidebar to pick a chat.' : 'Pick a chat on the left — or make a new one.') : 'Right-click the top bar to add a space.'));
+         return;
+       }
+@@ -926,6 +953,7 @@
+         s.img ? { label: 'Remove cover', icon: 'eyeOff', onSelect: () => patchSec(s.id, { img: null }) } : null,
+         theirs ? null : { label: s.share?.item ? 'Make private' : 'Share with your Space', icon: s.share?.item ? 'lock' : 'users', onSelect: () => toggleShare(s) },
+         { label: 'Open map', icon: 'grid', onSelect: () => openMap('compact') },
++        { label: 'Sidebar icon size…', icon: 'image', onSelect: () => iconSizer(anchor instanceof Element ? anchor : side.querySelector('.sbv-spacepick') || side) },
+         '-',
+         undoItem(),
+         theirs ? null : { label: 'New space…', icon: 'plus', onSelect: newCategory },
+diff -ruN a/js/space/variables.js b/js/space/variables.js
+--- a/js/space/variables.js	2026-11-29 21:22:21.616927817 +0800
++++ b/js/space/variables.js	2026-11-29 21:22:21.618612231 +0800
+@@ -304,6 +304,7 @@
+     free?.destroy(); free = null;
+     gfree?.destroy(); gfree = null;
+     if (!entry && w?.chatTools) w.chatTools.replaceChildren();
++    w?.chatToggle?.replaceChildren(); // filled again by the chat dock, when there is one
+     box.replaceChildren(entry ? chat(entry) : grid(t));
+     if (keep && !entry) box.querySelector('.vr-grid').scrollTop = keep;
+     if (entry && !free && !query) requestAnimationFrame(() => { const l = box.querySelector('.vr-msgs'); if (l) l.scrollTop = l.scrollHeight; });
+@@ -927,12 +928,23 @@
+     const shown = store.get('architect.vr.dock', true);
+     const pos = x.free?.pos || {};
+     const list = h('div', { class: 'vr-msgs sc-list vr-dock-list', role: 'log' }, msgRows(x, (x.notes || []).filter((m) => !pos[m.id])));
+-    const dock = h('div', { class: 'vr-dock', hidden: !shown }, list, editingHere ? editBar(x) : null, compose);
+-    const tab = h('button', {
++    // Nov 29e: drag the open chat's left edge to resize it (left = wider). The width is remembered and fitted to
++    // the window when it opens again; closed, the canvas takes the space.
++    const edge = h('div', { class: 'vr-dock-edge', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat', tabindex: 0, title: 'Drag to resize' });
++    const dock = h('div', { class: 'vr-dock', hidden: !shown }, edge, list, editingHere ? editBar(x) : null, compose);
++    const flip = () => { dockScroll = list.scrollTop; store.set('architect.vr.dock', !shown); render(); };
++    // In the sidebar the Show / Hide chat button sits in the header, right of Shared (no chevron on the edge).
++    const inHeader = !!w?.chatToggle;
++    const tab = inHeader ? null : h('button', {
+       type: 'button', class: ['vr-dock-tab', shown && 'is-open'], 'aria-pressed': String(shown),
+       'aria-label': shown ? 'Hide the chat' : 'Show the chat', 'data-tip': shown ? 'Hide the chat' : 'Show the chat',
+-      onclick: () => { dockScroll = list.scrollTop; store.set('architect.vr.dock', !shown); render(); },
++      onclick: flip,
+     }, icon(shown ? 'chevronRight' : 'chevronLeft', 15));
++    if (inHeader) w.chatToggle.replaceChildren(h('button', {
++      type: 'button', class: ['sbv-chatbtn', shown && 'is-on'], 'aria-pressed': String(shown),
++      'aria-label': shown ? 'Hide chat' : 'Show chat', 'data-tip': shown ? 'Hide chat' : 'Show chat', 'data-tip-pos': 'bottom',
++      onclick: flip,
++    }, icon('chat', 16)));
+     list.addEventListener('scroll', () => { dockScroll = list.scrollTop; }, { passive: true });
+     requestAnimationFrame(() => { list.scrollTop = dockScroll ?? list.scrollHeight; });
+     // drag a bubble out of the dock and onto the canvas
+@@ -963,7 +975,8 @@
+     // Nov 29 — collapsed, it opens when you hover along its edge (the arrow still toggles it). It stays open
+     // while the pointer is in it, while you're typing in it, or while one of its menus is open.
+     const split = h('div', { class: ['vr-fv-split', !shown && 'is-dock-off'] }, fv.el, tab, dock);
+-    if (!shown) {
++    wireDockResize(split, dock, edge);
++    if (!shown && !inHeader) {
+       const hot = h('div', { class: 'vr-dock-hot', 'aria-hidden': 'true' });
+       split.append(hot);
+       let t = 0;
+@@ -994,6 +1007,34 @@
+     });
+     return split;
+   }
++  function wireDockResize(split, dock, edge) {
++    const KEY = 'architect.vr.dockW';
++    const MIN = 280; // keeps the composer usable
++    const maxW = () => Math.max(MIN, Math.round((split.clientWidth || innerWidth) - 320)); // room for the canvas
++    const fit = () => { const w0 = Number(store.get(KEY, 0)) || 0; dock.style.width = w0 ? `${Math.min(maxW(), Math.max(MIN, w0))}px` : ''; };
++    requestAnimationFrame(fit);
++    edge.addEventListener('pointerdown', (e) => {
++      if (e.button !== 0) return;
++      e.preventDefault(); e.stopPropagation();
++      const x0 = e.clientX, w0 = dock.getBoundingClientRect().width;
++      edge.setPointerCapture(e.pointerId); edge.classList.add('is-drag'); split.classList.add('is-dock-sizing');
++      const mv = (ev) => { dock.style.width = `${Math.round(Math.min(maxW(), Math.max(MIN, w0 + (x0 - ev.clientX))))}px`; };
++      const up = () => {
++        edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); edge.removeEventListener('pointercancel', up);
++        edge.classList.remove('is-drag'); split.classList.remove('is-dock-sizing');
++        store.set(KEY, Math.round(dock.getBoundingClientRect().width));
++        window.dispatchEvent(new Event('resize'));
++      };
++      edge.addEventListener('pointermove', mv); edge.addEventListener('pointerup', up); edge.addEventListener('pointercancel', up);
++    });
++    edge.addEventListener('keydown', (e) => {
++      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
++      e.preventDefault();
++      const w1 = Math.min(maxW(), Math.max(MIN, dock.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 24 : -24)));
++      dock.style.width = `${w1}px`; store.set(KEY, Math.round(w1));
++    });
++    edge.addEventListener('dblclick', () => { store.set(KEY, 0); dock.style.width = ''; });
++  }
+   function paintDockBg(dock, id) {
+     const bg = store.get(`architect.vr.dockbg.${id}`, null);
+     dock.classList.toggle('has-bg', !!bg);
+diff -ruN a/js/space/zones.js b/js/space/zones.js
+--- a/js/space/zones.js	2026-11-29 21:22:21.623491845 +0800
++++ b/js/space/zones.js	2026-11-29 21:22:21.624642624 +0800
+@@ -219,11 +219,15 @@
+   const side = h('aside', { class: 'zn-seq' });
+   const bar = h('div', { class: 'zn-bar' });
+   const stage = h('div', { class: 'zn-stage', hidden: true, 'aria-live': 'polite' });
+-  layer.append(bar, h('div', { class: 'zn-present' }, h('div', { class: 'zn-present-main' }, view.vp, stage), side));
++  // Nov 29e: during playback the header and the Edit Order list are gone (no space kept for them) and the
++  // controls sit in a compact dock at the bottom. Edit Order lives only in the setup step before Play.
++  const dock = h('div', { class: 'zn-dock', role: 'toolbar', 'aria-label': 'Presentation controls', hidden: true });
++  layer.append(bar, h('div', { class: 'zn-present' }, h('div', { class: 'zn-present-main' }, view.vp, stage, dock), side));
+   requestAnimationFrame(() => view.fit());
+ 
+   let mode = 'plan', step = -1, paused = false, utter = null, silentT = 0;
+   let rate = Math.min(2, Math.max(0.5, Number(store.get('zn.tts.rate', 1)) || 1));
++  let vol = (() => { const v = Number(store.get('zn.tts.vol', 1)); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; })();
+   // Show alongside: what each message brings onto the screen with it (it isn't read).
+   const along = new Map();
+   for (const l of content.links || []) { if (!l.side || !byId.has(l.a) || !byId.has(l.b)) continue; (along.get(l.a) || along.set(l.a, []).get(l.a)).push(l.b); }
+@@ -266,7 +270,7 @@
+     stage.replaceChildren(); stage.hidden = true;
+     if (!zoom || !it) return;
+     const extra = (along.get(id) || []).map((x) => byId.get(x)).filter(Boolean);
+-    if (!extra.length) { view.fit({ x: it.x - 40, y: it.y - 40, w: it.w + 80, h: it.h + 80 }, 60, 1.8); return; }
++    if (!extra.length) { view.fit({ x: it.x - 40, y: it.y - 40 + (mode === 'play' ? 30 : 0), w: it.w + 80, h: it.h + 80 }, mode === 'play' ? 72 : 60, 1.8); return; }
+     // Nov 29 — Show alongside: the active message and what it links to appear together, side by side and fully
+     // visible, on a presentation stage over the canvas. They're shown, not moved or copied onto the canvas, so
+     // the same picture can appear beside several messages in turn. The canvas behind stays where it is.
+@@ -283,26 +287,35 @@
+     stage.append(row);
+     stage.hidden = false;
+     requestAnimationFrame(() => {
+-      const W = stage.clientWidth - 96, H = stage.clientHeight - 96;
++      const W = stage.clientWidth - 96, H = stage.clientHeight - (mode === 'play' ? 168 : 96);
+       const k = Math.min(1.6, W / Math.max(1, row.scrollWidth), H / Math.max(1, row.scrollHeight));
+       row.style.transform = `scale(${k})`;
+     });
+   }
+   function paintPlay() {
+     const list = steps();
+-    bar.replaceChildren(
+-      h('span', { class: 'zn-chip', style: { '--zc': cube.color } }, h('i'), cube.name),
+-      h('span', { class: 'zn-count' }, `${Math.max(1, step + 1)} / ${list.length}`),
+-      h('span', { class: 'zn-flex' }),
+-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous', title: 'Previous (←)', disabled: step <= 0, onclick: () => go(step - 1) }, icon('chevronLeft', 16)),
+-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': paused ? 'Resume' : 'Pause', title: paused ? 'Resume (Space)' : 'Pause (Space)', onclick: togglePause }, icon(paused ? 'play' : 'pause', 16)),
+-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Replay this step', title: 'Replay (R)', onclick: () => go(step) }, icon('undo', 16)),
+-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Next', title: 'Next (→)', disabled: step >= list.length - 1, onclick: () => go(step + 1) }, icon('chevronRight', 16)),
++    const pct = list.length ? Math.round(((Math.max(0, step) + 1) / list.length) * 100) : 0;
++    const b = (ic, label, tip, fn, dis) => h('button', { type: 'button', class: 'zn-dbtn', 'aria-label': label, title: tip, disabled: !!dis, onclick: fn }, icon(ic, 16));
++    dock.replaceChildren(
++      b('chevronLeft', 'Previous', 'Previous (←)', () => go(step - 1), step <= 0),
++      b(paused ? 'play' : 'pause', paused ? 'Resume' : 'Pause', paused ? 'Resume (Space)' : 'Pause (Space)', togglePause),
++      b('undo', 'Replay this step', 'Replay (R)', () => go(step)),
++      b('chevronRight', 'Next', 'Next (→)', () => go(step + 1), step >= list.length - 1),
++      h('div', { class: 'zn-prog', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 1, 'aria-valuemax': list.length, 'aria-valuenow': Math.max(1, step + 1) },
++        h('span', { class: 'zn-prog-track' }, h('i', { style: { width: `${pct}%` } })),
++        h('b', { class: 'zn-count' }, `${Math.max(1, step + 1)}/${list.length}`)),
+       speedCtl(),
+-      h('button', { type: 'button', class: 'btn sm', onclick: () => { stopSpeech(); mode = 'plan'; view.sec.classList.remove('has-focus'); stage.replaceChildren(); stage.hidden = true; paintPlan(); view.fit(); } }, 'Edit order'),
+-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close', 16)));
++      volumeCtl(),
++      b('close', 'Exit', 'Exit (Esc)', close));
+     side.querySelectorAll('.zn-seq-row').forEach((r) => r.classList.remove('is-now'));
+   }
++  function volumeCtl() {
++    const inp = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: vol, 'aria-label': 'Volume' });
++    const ic = h('span', { class: 'zn-vol-ic' }, icon(vol === 0 ? 'mute' : 'speaker', 14));
++    inp.addEventListener('input', () => { vol = Number(inp.value); });
++    inp.addEventListener('change', () => { store.set('zn.tts.vol', vol); ic.replaceChildren(icon(vol === 0 ? 'mute' : 'speaker', 14)); if (mode === 'play' && !paused && utter) speak(byId.get(steps()[step]?.id)); });
++    return h('label', { class: 'zn-rate zn-vol', title: 'Volume' }, ic, inp);
++  }
+   const stopSpeech = () => { clearTimeout(silentT); try { speechSynthesis.cancel(); } catch {} utter = null; };
+   // Narration speed: changes apply right away (the current message restarts at the new speed); the
+   // presentation itself carries on where it is.
+@@ -311,7 +324,7 @@
+     const inp = h('input', { type: 'range', min: 0.5, max: 2, step: 0.05, value: rate, 'aria-label': 'Narration speed' });
+     inp.addEventListener('input', () => { rate = Number(inp.value); val.textContent = `${rate.toFixed(2).replace(/0$/, '')}×`; });
+     inp.addEventListener('change', () => { store.set('zn.tts.rate', rate); if (mode === 'play' && !paused && utter) speak(byId.get(steps()[step]?.id)); });
+-    return h('label', { class: 'zn-rate', title: 'Narration speed' }, icon('speaker', 14), inp, val);
++    return h('label', { class: 'zn-rate', title: 'Narration speed' }, h('span', { class: 'zn-rate-x' }, 'TTS'), inp, val);
+   }
+   function speak(it) {
+     stopSpeech();
+@@ -321,6 +334,7 @@
+     if (!text || !('speechSynthesis' in window)) { silentT = setTimeout(next, it.kind === 'img' ? 2200 : 1400); return; }
+     const u = new SpeechSynthesisUtterance(text);
+     u.rate = rate;
++    u.volume = vol;
+     u.onend = () => { if (utter === u && !paused) setTimeout(() => { if (utter === u && !paused) go(step + 1); }, 450); };
+     utter = u;
+     speechSynthesis.speak(u);
+@@ -340,7 +354,11 @@
+     try { if (paused) speechSynthesis.pause(); else if (speechSynthesis.paused) speechSynthesis.resume(); else go(step); } catch {}
+     paintPlay();
+   }
+-  function start() { mode = 'play'; go(0); }
++  function setPlaying(on) {
++    layer.classList.toggle('is-playing', on);
++    bar.hidden = on; side.hidden = on; dock.hidden = !on;
++  }
++  function start() { mode = 'play'; setPlaying(true); requestAnimationFrame(() => go(0)); }
+   layer.addEventListener('keydown', (e) => {
+     if (mode !== 'play') return;
+     if (e.key === 'ArrowRight') { e.preventDefault(); go(step + 1); }
+diff -ruN a/js/views/space.js b/js/views/space.js
+--- a/js/views/space.js	2026-11-29 21:22:21.629358132 +0800
++++ b/js/views/space.js	2026-11-29 21:22:21.630695246 +0800
+@@ -702,9 +702,13 @@
+     if (!useWindow) { go(`board/${boardId}`); return; }
+     if (bpWin?.boardId === boardId) return;
+     bpWin?.close();
++    // Nov 29e: while a Blueprint is open in Compact Mode only its own toolbar shows — the Architect Space's rail
++    // (Undo / Redo included) hides, and comes back docked as before when the window closes. The sidebar stays.
++    page.classList.add('bp-compact-open');
++    const done = () => { bpWin = null; if (!page.querySelector('.bp-window')) page.classList.remove('bp-compact-open'); };
+     bpWin = openBoardWindow(page, boardId, {
+-      onClose: () => { bpWin = null; },
+-      onExpand: () => { bpWin = null; go(`board/${boardId}`); },
++      onClose: () => { done(); setTimeout(done, 200); },
++      onExpand: () => { done(); go(`board/${boardId}`); },
+     });
+   }
+ 
+diff -ruN a/sw.js b/sw.js
+--- a/sw.js	2026-11-29 21:22:21.635307939 +0800
++++ b/sw.js	2026-11-29 21:22:21.636542369 +0800
+@@ -2,7 +2,7 @@
+ // Network first (you always get the newest deploy when online), the cached copy when offline or when the
+ // network hangs for more than 6 seconds. Supabase, R2 and other APIs are never touched here — your data's
+ // offline copy lives in js/data/offline.js.
+-const VERSION = 'architect-shell-2026-11-29d';
++const VERSION = 'architect-shell-2026-11-29e';
+ const SHELL = [
+   "./",
+   "assets/favicon.svg",
+@@ -66,6 +66,7 @@
+   "js/main.js",
+   "js/space/backgrounds.js",
+   "js/space/chat.js",
++  "js/space/dock.js",
+   "js/space/er.js",
+   "js/space/fleeting.js",
+   "js/space/freeview.js",

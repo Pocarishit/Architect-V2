@@ -341,149 +341,250 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   offs.push(() => { if (rec) stopRecording(false); ttPanel?.close(); });
 
   /* ---------------- calls: live video (mesh, on the board's channel) ---------------- */
-  let call = null;      // a call I'm in: { id, mode, corner, at, local, pcs: Map(clientId → { pc, stream, name }), mic, cam }
-  const known = new Map(); // calls on this board: id → { id, mode, at, host, members:Set }
-  let dock = null, tileHost = null;
-  function callTile(c) {
-    // A joinable call on the board (Attach to Space), in board coordinates. Anyone can drag it by its header or
-    // resize it from the corner; the position and size are shared with everyone on the board.
-    let n = layer.querySelector(`.lv-calltile[data-call="${CSS.escape(c.id)}"]`);
-    if (!n) {
-      n = h('div', { class: 'lv-calltile', 'data-call': c.id });
-      layer.append(n);
-      n.addEventListener('pointerdown', (e) => {
-        const grip = e.target.closest('.lv-callhead, .lv-call-idle, .lv-resize');
-        if (!grip || e.target.closest('button')) return;
-        e.stopPropagation(); e.preventDefault();
-        const k = known.get(c.id); if (!k) return;
-        const resizing = grip.classList.contains('lv-resize');
-        const z = editor.cam.z || 1, x0 = e.clientX, y0 = e.clientY;
-        const at0 = { ...k.at }, w0 = k.w || 360;
-        n.setPointerCapture(e.pointerId);
-        const mv = (ev) => {
-          const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z;
-          if (resizing) k.w = Math.round(Math.max(240, Math.min(960, w0 + dx)));
-          else k.at = { x: Math.round(at0.x + dx), y: Math.round(at0.y + dy) };
-          if (call?.id === c.id) { call.at = k.at; call.w = k.w; }
-          place(n, k);
-        };
-        const up = () => { n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); send('call', { op: 'move', id: c.id, at: k.at, w: k.w }); };
-        n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up);
+  // Nov 29e — the camera button starts a call straight away (no "Start a call" menu). Instead of the black call
+  // panel, each camera is a circle floating over the workspace: drag either one anywhere in the viewport, show
+  // the other person alone or both of you, and right-click a circle → Attach to Space to place it on the canvas
+  // as a live object (select it, drag it, resize it from its handles — it stays round). Mute / unmute changes
+  // what the other person actually hears: the audio sender itself is switched, not just the button.
+  let call = null;      // a call I'm in: { id, local, pcs: Map(clientId → { pc, stream, name, audio, muted }), view }
+  const known = new Map(); // calls on this board: id → { id, at, host, members:Set }
+  const FEEDS = 'architect.call.feeds29e';
+  const float = h('div', { class: 'lv-float', 'aria-label': 'Call cameras' });
+  const ctlBar = h('div', { class: 'lv-callbar', role: 'toolbar', 'aria-label': 'Call controls', hidden: true });
+  page.append(float, ctlBar);
+  offs.push(() => { float.remove(); ctlBar.remove(); });
+  const vids = new Map();   // feed key → its <video>, kept so repainting never restarts a stream
+  let attached = {};        // feed key → { x, y, d } in board coordinates (this call only)
+  let selFeed = null;
+  const feedPos = () => store.get(FEEDS, {}) || {};
+  const peerKey = (id) => `p:${id}`;
+  function videoFor(key, stream, mine) {
+    let v = vids.get(key);
+    if (!v) {
+      v = document.createElement('video');
+      v.autoplay = true; v.playsInline = true; v.setAttribute('playsinline', '');
+      vids.set(key, v);
+    }
+    v.muted = !!mine; // the property, not the attribute — your own preview must never play your voice back
+    if (v.srcObject !== stream) { v.srcObject = stream; v.play?.().catch(() => {}); }
+    return v;
+  }
+  function feedsNow() {
+    if (!call) return [];
+    const out = [];
+    const others = [...call.pcs.entries()].filter(([, x]) => x.stream);
+    for (const [id, x] of others) out.push({ key: peerKey(id), stream: x.stream, name: x.name || 'Guest', mine: false, muted: !!x.muted });
+    if (call.view === 'both' || !others.length) out.push({ key: 'me', stream: call.local, name: 'You', mine: true, muted: !micOn() });
+    return out;
+  }
+  function defaultSpot(i) {
+    const r = page.getBoundingClientRect();
+    const d = 148;
+    return { x: Math.max(12, r.width - d - 24 - i * (d + 14)), y: Math.max(64, r.height - d - 96), d };
+  }
+  function paintCalls() {
+    // floating circles
+    const want = new Set();
+    if (call) {
+      const pos = feedPos();
+      feedsNow().forEach((f, i) => {
+        want.add(f.key);
+        if (attached[f.key]) return paintAttached(f);
+        let n = float.querySelector(`.lv-feed[data-k="${CSS.escape(f.key)}"]`);
+        if (!n) { n = h('div', { class: 'lv-feed', 'data-k': f.key, tabindex: 0 }); float.append(n); wireFloat(n, f.key); }
+        const sp = pos[f.key] || defaultSpot(i);
+        const r = page.getBoundingClientRect();
+        const d = Math.max(84, Math.min(320, sp.d || 148));
+        n.style.width = n.style.height = `${d}px`;
+        n.style.left = `${Math.max(0, Math.min(r.width - d, sp.x))}px`;
+        n.style.top = `${Math.max(0, Math.min(r.height - d, sp.y))}px`;
+        fillFeed(n, f);
       });
     }
-    place(n, c);
-    return n;
-  }
-  const place = (n, c) => { n.style.left = `${c.at.x}px`; n.style.top = `${c.at.y}px`; n.style.width = `${c.w || 360}px`; };
-  const count = (c) => (call?.id === c.id ? call.pcs.size + 1 : (c.members?.size || 1));
-  const callHead = (c) => h('div', { class: 'lv-callhead' },
-    h('span', { class: 'lv-livedot' }), h('b', {}, 'Live call'), h('span', { class: 'lv-callsep' }, '···'),
-    h('span', { class: 'lv-callcount' }, `${count(c)} participant${count(c) === 1 ? '' : 's'}`));
-  function paintCalls() {
-    for (const n of layer.querySelectorAll('.lv-calltile')) if (!known.has(n.dataset.call)) n.remove();
-    for (const c of known.values()) {
-      if (c.mode !== 'attach') continue;
-      const n = callTile(c);
-      if (call?.id === c.id) { n.replaceChildren(callHead(c), videoGrid(), callCtl(), h('i', { class: 'lv-resize', title: 'Resize' })); continue; }
-      n.replaceChildren(callHead(c),
-        h('div', { class: 'lv-call-idle' }, svgIcon(IC.camera, 20), h('span', {}, `${c.host || 'Someone'}’s call`),
-          h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call')),
-        h('i', { class: 'lv-resize', title: 'Resize' }));
-    }
-    dock?.remove(); dock = null;
-    if (call?.mode === 'dock') {
-      const k = known.get(call.id) || call;
-      dock = h('div', { class: ['lv-dock', `is-${call.corner}`], style: { width: `${store.get('architect.call.dockW', 300)}px` } }, callHead(k), videoGrid(), callCtl(), h('i', { class: 'lv-resize', title: 'Resize' }));
-      dockDrag(dock);
-      document.body.append(dock);
-    }
-    const joinable = [...known.values()].filter((c) => c.mode === 'dock' && call?.id !== c.id);
+    for (const n of float.querySelectorAll('.lv-feed')) if (!want.has(n.dataset.k) || attached[n.dataset.k]) n.remove();
+    for (const n of layer.querySelectorAll('.lv-feed')) if (!want.has(n.dataset.k) || !attached[n.dataset.k]) n.remove();
+    for (const k of [...vids.keys()]) if (!want.has(k)) { const v = vids.get(k); try { v.srcObject = null; } catch {} vids.delete(k); }
+    for (const n of layer.querySelectorAll('.lv-calltile')) n.remove(); // tiles from the Nov 27 call layout
+    paintCtl();
+    // joinable calls on this board: a small pill
+    const joinable = [...known.values()].filter((c) => call?.id !== c.id);
     let pill = page.querySelector('.lv-joinpill');
     if (joinable.length && !call) {
       if (!pill) { pill = h('div', { class: 'lv-joinpill' }); page.append(pill); }
       const c = joinable[0];
-      pill.replaceChildren(h('span', { class: 'lv-livedot' }), h('span', {}, `${c.host || 'Someone'}’s live call · ${count(c)} in it`), h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call'));
+      pill.replaceChildren(h('span', { class: 'lv-livedot' }), h('span', {}, `${c.host || 'Someone'}’s live call · ${c.members?.size || 1} in it`), h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call'));
     } else pill?.remove();
+    camBtn?.classList.toggle('is-on', !!call);
+    camBtn?.setAttribute('data-tip', call ? 'Leave call' : 'Call');
+    camBtn?.setAttribute('aria-label', call ? 'Leave call' : 'Call');
   }
-  function dockDrag(d) {
-    // Drag the dock by its header: it snaps to the bottom-left or bottom-right corner, whichever is nearer.
-    // Drag its corner to resize it.
-    d.addEventListener('pointerdown', (e) => {
-      const grip = e.target.closest('.lv-callhead, .lv-resize');
-      if (!grip || e.target.closest('button')) return;
-      e.preventDefault();
-      const resizing = grip.classList.contains('lv-resize');
-      const r = d.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY;
-      d.setPointerCapture(e.pointerId); d.classList.add('is-dragging');
+  function fillFeed(n, f) {
+    const v = videoFor(f.key, f.stream, f.mine);
+    if (v.parentNode !== n) n.replaceChildren(v);
+    n.classList.toggle('is-me', f.mine);
+    n.classList.toggle('is-muted', f.muted);
+    n.title = f.mine ? 'You' : f.name;
+    n.setAttribute('aria-label', `${f.mine ? 'Your camera' : `${f.name}’s camera`}${f.muted ? ' (muted)' : ''} — drag to move, right-click for options`);
+    let badge = n.querySelector('.lv-feed-mute');
+    if (f.muted && !badge) n.append(h('span', { class: 'lv-feed-mute', 'aria-hidden': 'true' }, icon('micOff', 12)));
+    else if (!f.muted) badge?.remove();
+  }
+  // Floating: drag anywhere in the workspace viewport; the spot (and size) is remembered per circle.
+  function wireFloat(n, key) {
+    n.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const r = page.getBoundingClientRect();
+      const x0 = e.clientX, y0 = e.clientY, l0 = parseFloat(n.style.left) || 0, t0 = parseFloat(n.style.top) || 0;
+      n.setPointerCapture(e.pointerId); n.classList.add('is-dragging');
       const mv = (ev) => {
-        if (resizing) {
-          const dw = call.corner === 'left' ? ev.clientX - x0 : x0 - ev.clientX;
-          d.style.width = `${Math.round(Math.max(220, Math.min(640, r.width + dw)))}px`;
-        } else {
-          d.style.left = `${r.left + ev.clientX - x0}px`; d.style.right = 'auto';
-          d.style.bottom = `${Math.max(8, innerHeight - r.bottom - (ev.clientY - y0))}px`;
+        const d = n.offsetWidth;
+        n.style.left = `${Math.max(0, Math.min(r.width - d, l0 + ev.clientX - x0))}px`;
+        n.style.top = `${Math.max(0, Math.min(r.height - d, t0 + ev.clientY - y0))}px`;
+      };
+      const up = () => {
+        n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up);
+        n.classList.remove('is-dragging');
+        store.set(FEEDS, { ...feedPos(), [key]: { x: parseFloat(n.style.left) || 0, y: parseFloat(n.style.top) || 0, d: n.offsetWidth } });
+      };
+      n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
+    });
+    n.addEventListener('wheel', (e) => { // Ctrl/⌘ + wheel over a floating circle resizes it
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault(); e.stopPropagation();
+      const d = Math.max(84, Math.min(320, n.offsetWidth * Math.exp(-e.deltaY * 0.002)));
+      n.style.width = n.style.height = `${Math.round(d)}px`;
+      store.set(FEEDS, { ...feedPos(), [key]: { x: parseFloat(n.style.left) || 0, y: parseFloat(n.style.top) || 0, d: Math.round(d) } });
+    }, { passive: false });
+    n.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); feedMenu(e, key); });
+  }
+  function feedMenu(e, key) {
+    const on = !!attached[key];
+    menu({ x: e.clientX, y: e.clientY }, [
+      on ? { label: 'Float on Screen', icon: 'external', onSelect: () => detachFeed(key) } : { label: 'Attach to Space', icon: 'pin', onSelect: () => attachFeed(key, e) },
+      '-',
+      { label: call?.view === 'both' ? 'Show the other person only' : 'Show both of us', icon: 'users', disabled: !call?.pcs.size, onSelect: () => setView(call.view === 'both' ? 'other' : 'both') },
+    ]);
+  }
+  /* attached circles: live objects on the canvas */
+  function attachFeed(key, e) {
+    const n = float.querySelector(`.lv-feed[data-k="${CSS.escape(key)}"]`);
+    const r = n?.getBoundingClientRect();
+    const z = editor.cam.z || 1;
+    const c = r ? editor.toWorld(r.left + r.width / 2, r.top + r.height / 2) : editor.toWorld(e.clientX, e.clientY);
+    const d = Math.round((r?.width || 148) / z);
+    attached[key] = { x: Math.round(c.x - d / 2), y: Math.round(c.y - d / 2), d };
+    selFeed = key;
+    paintCalls();
+  }
+  function detachFeed(key) { delete attached[key]; if (selFeed === key) selFeed = null; paintCalls(); }
+  function paintAttached(f) {
+    const a = attached[f.key];
+    let n = layer.querySelector(`.lv-feed[data-k="${CSS.escape(f.key)}"]`);
+    if (!n) {
+      n = h('div', { class: 'lv-feed is-attached', 'data-k': f.key, tabindex: 0 });
+      layer.append(n);
+      wireAttached(n, f.key);
+    }
+    Object.assign(n.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${a.d}px`, height: `${a.d}px` });
+    fillFeed(n, f);
+    n.classList.toggle('is-sel', selFeed === f.key);
+    if (!n.querySelector('.lv-fh')) n.append(...['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `lv-fh is-${d}`, 'data-d': d })));
+  }
+  function wireAttached(n, key) {
+    n.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      selFeed = key;
+      for (const o of layer.querySelectorAll('.lv-feed.is-attached')) o.classList.toggle('is-sel', o === n);
+      const a = attached[key]; if (!a) return;
+      const dir = e.target.dataset?.d || null;
+      const z = editor.cam.z || 1, x0 = e.clientX, y0 = e.clientY, a0 = { ...a };
+      n.setPointerCapture(e.pointerId);
+      const mv = (ev) => {
+        const dx = (ev.clientX - x0) / z, dy = (ev.clientY - y0) / z;
+        if (!dir) { a.x = Math.round(a0.x + dx); a.y = Math.round(a0.y + dy); }
+        else {
+          // corners resize as one circle: the opposite corner stays put
+          const sx = dir.includes('e') ? 1 : -1, sy = dir.includes('s') ? 1 : -1;
+          const d = Math.max(60, Math.min(1200, a0.d + Math.max(dx * sx, dy * sy)));
+          a.d = Math.round(d);
+          a.x = Math.round(dir.includes('w') ? a0.x + a0.d - d : a0.x);
+          a.y = Math.round(dir.includes('n') ? a0.y + a0.d - d : a0.y);
         }
+        Object.assign(n.style, { left: `${a.x}px`, top: `${a.y}px`, width: `${a.d}px`, height: `${a.d}px` });
       };
-      const up = (ev) => {
-        d.removeEventListener('pointermove', mv); d.removeEventListener('pointerup', up); d.classList.remove('is-dragging');
-        if (resizing) { store.set('architect.call.dockW', parseInt(d.style.width, 10) || 300); return; }
-        call.corner = ev.clientX < innerWidth / 2 ? 'left' : 'right';
-        store.set('architect.call.corner', call.corner);
-        paintCalls();
-      };
-      d.addEventListener('pointermove', mv); d.addEventListener('pointerup', up);
+      const up = () => { n.removeEventListener('pointermove', mv); n.removeEventListener('pointerup', up); n.removeEventListener('pointercancel', up); };
+      n.addEventListener('pointermove', mv); n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
     });
+    n.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); feedMenu(e, key); });
   }
-  function videoGrid() {
-    const tile = (stream, name, mine) => {
-      const v = h('video', { autoplay: true, playsinline: true, muted: !!mine });
-      v.srcObject = stream;
-      return h('div', { class: ['lv-vid', mine && 'is-me'] }, v, h('span', { class: 'lv-vname' }, mine ? 'You' : name || 'Guest'));
-    };
-    const tiles = [tile(call.local, me.username, true), ...[...call.pcs.values()].filter((x) => x.stream).map((x) => tile(x.stream, x.name, false))];
-    return h('div', { class: ['lv-grid', `n${Math.min(tiles.length, 4)}`] }, ...tiles);
+  // a click anywhere else (or Esc) deselects an attached circle
+  const unsel = (e) => { if (selFeed && !(e.target instanceof Element && e.target.closest('.lv-feed'))) { selFeed = null; layer.querySelectorAll('.lv-feed.is-sel').forEach((o) => o.classList.remove('is-sel')); } };
+  const unselKey = (e) => { if (e.key === 'Escape' && selFeed) { selFeed = null; layer.querySelectorAll('.lv-feed.is-sel').forEach((o) => o.classList.remove('is-sel')); } };
+  window.addEventListener('pointerdown', unsel, true);
+  window.addEventListener('keydown', unselKey, true);
+  offs.push(() => { window.removeEventListener('pointerdown', unsel, true); window.removeEventListener('keydown', unselKey, true); });
+
+  /* the compact control pill */
+  const micTrack = () => call?.local.getAudioTracks()[0] || null;
+  const micOn = () => !!(micTrack()?.enabled && !call?.micOff);
+  function setMic(on) {
+    if (!call) return;
+    const a = micTrack();
+    call.micOff = !on;
+    if (a) a.enabled = on;
+    // Switch what's actually sent: with the mic off the audio sender carries no track at all.
+    for (const x of call.pcs.values()) {
+      const snd = x.audio || x.pc.getSenders().find((t) => t.track?.kind === 'audio');
+      if (snd) { x.audio = snd; snd.replaceTrack(on ? a : null).catch(() => {}); }
+    }
+    send('call', { op: 'mute', id: call.id, muted: !on });
+    paintCalls();
   }
-  function callCtl() {
-    const a = call.local.getAudioTracks()[0], v = call.local.getVideoTracks()[0];
-    const pill = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cbtn', cls, on === false && 'is-off'], onclick: fn }, ic, h('span', {}, label));
-    return h('div', { class: 'lv-callctl' },
-      pill(a ? a.enabled : false, icon(a?.enabled ? 'mic' : 'micOff', 14), 'Mic', () => { if (a) a.enabled = !a.enabled; paintCalls(); }),
-      pill(v ? v.enabled : false, svgIcon(IC.camera, 14), 'Camera', () => { if (v) v.enabled = !v.enabled; paintCalls(); }),
-      pill(null, icon('close', 14), 'Leave call', () => leaveCall(), 'is-leave'),
-      pill(null, h('i', { class: 'lv-stopsq' }), 'End for all', () => endCall(), 'is-end'));
+  function setCam(on) {
+    const v = call?.local.getVideoTracks()[0];
+    if (v) v.enabled = on;
+    paintCalls();
   }
-  async function askMode() {
-    const opt = (title, text) => h('div', { class: 'lv-mode' }, h('b', {}, title), h('p', {}, text));
-    return dialog({
-      title: 'Start a call', width: 460, className: 'lv-dlg lv-calldlg',
-      body: h('div', { class: 'stack' },
-        opt('Attach to Space', 'Puts a joinable video tile on the shared board. Anyone can move or resize it, and it disappears for everyone when the call ends.'),
-        opt('Dock on Screen', 'Keeps the video in a corner of your screen — drag it to the other corner or resize it. Nothing is added to the board; others get a Join call pill.')),
-      actions: [{ label: 'Cancel', value: null }, { label: 'Dock on Screen', value: 'dock' }, { label: 'Attach to Space', primary: true, value: 'attach' }],
-    });
+  function setView(view) { if (!call) return; call.view = view; store.set('architect.call.view', view); paintCalls(); }
+  function paintCtl() {
+    ctlBar.hidden = !call;
+    if (!call) { ctlBar.replaceChildren(); return; }
+    const v = call.local.getVideoTracks()[0];
+    const b = (on, ic, label, fn, cls = '') => h('button', { type: 'button', class: ['lv-cb', cls, on === false && 'is-off'], 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'top', 'aria-pressed': on == null ? null : String(!!on), onclick: fn }, ic);
+    const mic = micOn();
+    ctlBar.replaceChildren(
+      h('span', { class: 'lv-livedot', 'aria-hidden': 'true' }),
+      h('span', { class: 'lv-cb-n', title: 'People in this call' }, String(call.pcs.size + 1)),
+      b(mic, icon(mic ? 'mic' : 'micOff', 15), mic ? 'Mute' : 'Unmute', () => setMic(!mic)),
+      b(v ? v.enabled : false, svgIcon(IC.camera, 15), v?.enabled ? 'Turn camera off' : 'Turn camera on', () => setCam(!(v && v.enabled))),
+      b(null, icon(call.view === 'both' ? 'user' : 'users', 15), call.view === 'both' ? 'Show the other person only' : 'Show both of us', () => setView(call.view === 'both' ? 'other' : 'both')),
+      b(null, icon('close', 15), 'Leave call', () => leaveCall(), 'is-leave'),
+      b(null, h('i', { class: 'lv-stopsq' }), 'End for all', () => endCall(), 'is-end'));
   }
   async function localStream() {
-    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: { width: 480, height: 360 } })
+    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: { width: 480, height: 480 } })
       .catch(() => navigator.mediaDevices.getUserMedia({ audio: true }));
   }
   async function startCall() {
     if (call) { toast('You’re already in a call.', { ms: 1600 }); return; }
     if (!col()?.live) { toast('Calls need the live connection — it isn’t connected right now.', { tone: 'error', ms: 3600 }); return; }
-    const mode = await askMode();
-    if (!mode) return;
     let local;
     try { local = await localStream(); } catch (e) { toast(`Camera and microphone are blocked — ${e?.message || e}`, { tone: 'error', ms: 4000 }); return; }
-    const c = { id: uid(), mode, at: (() => { const p = editor.viewCenter(); return { x: Math.round(p.x), y: Math.round(p.y) }; })(), host: me.username, members: new Set([myId()]) };
+    const c = { id: uid(), mode: 'float', at: (() => { const p = editor.viewCenter(); return { x: Math.round(p.x), y: Math.round(p.y) }; })(), host: me.username, members: new Set([myId()]) };
     known.set(c.id, c);
-    call = { ...c, local, pcs: new Map(), corner: store.get('architect.call.corner', 'right') };
-    send('call', { op: 'start', call: { id: c.id, mode, at: c.at, host: c.host } });
+    call = { ...c, local, pcs: new Map(), view: store.get('architect.call.view', 'both'), micOff: false };
+    attached = {};
+    send('call', { op: 'start', call: { id: c.id, mode: 'float', at: c.at, host: c.host } });
     paintCalls();
   }
   async function joinCall(c) {
     if (call) return;
     let local;
     try { local = await localStream(); } catch (e) { toast(`Camera and microphone are blocked — ${e?.message || e}`, { tone: 'error', ms: 4000 }); return; }
-    call = { ...c, local, pcs: new Map(), corner: store.get('architect.call.corner', 'right') };
+    call = { ...c, local, pcs: new Map(), view: store.get('architect.call.view', 'both'), micOff: false };
+    attached = {};
     c.members?.add(myId());
     send('call', { op: 'join', id: c.id, name: me.username });
     paintCalls();
@@ -492,9 +593,12 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     let x = call.pcs.get(peerId);
     if (x) return x;
     const pc = new RTCPeerConnection({ iceServers: STUN });
-    x = { pc, stream: null, name };
+    x = { pc, stream: null, name, audio: null, muted: false };
     call.pcs.set(peerId, x);
-    call.local.getTracks().forEach((t) => pc.addTrack(t, call.local));
+    call.local.getTracks().forEach((t) => {
+      const snd = pc.addTrack(t, call.local);
+      if (t.kind === 'audio') { x.audio = snd; if (call.micOff) snd.replaceTrack(null).catch(() => {}); }
+    });
     pc.onicecandidate = (e) => { if (e.candidate) send('call', { op: 'ice', id: call.id, to: peerId, cand: e.candidate.toJSON() }); };
     pc.ontrack = (e) => { x.stream = e.streams[0]; paintCalls(); };
     pc.onconnectionstatechange = () => { if (['failed', 'closed'].includes(pc.connectionState)) { call?.pcs.delete(peerId); paintCalls(); } };
@@ -506,9 +610,9 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     for (const x of c.pcs.values()) { try { x.pc.close(); } catch {} }
     c.local.getTracks().forEach((t) => t.stop());
     if (!silent) send('call', { op: 'leave', id: c.id });
-    // Leaving never ends the call for the others — only End for all does. A call left with nobody in it stays
-    // joinable (its tile / pill) until someone ends it.
+    // Leaving never ends the call for the others — only End for all does.
     known.get(c.id)?.members?.delete?.(myId());
+    attached = {}; selFeed = null;
     paintCalls();
   }
   function endCall() {
@@ -519,7 +623,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     known.delete(id);
     paintCalls();
   }
-  offs.push(() => { if (call) leaveCall(); dock?.remove(); page.querySelector('.lv-joinpill')?.remove(); });
+  offs.push(() => { if (call) leaveCall(); page.querySelector('.lv-joinpill')?.remove(); });
 
   /* ---------------- incoming ---------------- */
   offs.push(editor.on('collab-x', async (p) => {
@@ -539,7 +643,8 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     }
     if (p.kind === 'call') {
       if (p.op === 'start') { const old = known.get(p.call.id); known.set(p.call.id, { ...old, ...p.call, members: new Set([...(old?.members || []), p.from]) }); paintCalls(); return; }
-      if (p.op === 'move') { const k = known.get(p.id); if (k) { if (p.at) k.at = p.at; if (p.w) k.w = p.w; if (call?.id === p.id) { call.at = k.at; call.w = k.w; } paintCalls(); } return; }
+      if (p.op === 'move') return; // Nov 27 shared call tiles are gone
+      if (p.op === 'mute') { const x = call?.id === p.id ? call.pcs.get(p.from) : null; if (x) { x.muted = !!p.muted; paintCalls(); } return; }
       if (p.op === 'leave' && known.has(p.id)) { known.get(p.id).members?.delete(p.from); if (!call || call.id !== p.id) { paintCalls(); return; } }
       if (p.op === 'end') { if (call?.id === p.id) { leaveCall(true); toast('The call ended.', { ms: 1600 }); } known.delete(p.id); paintCalls(); return; }
       if (p.op === 'join' && known.has(p.id)) known.get(p.id).members.add(p.from);
@@ -558,7 +663,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
         send('call', { op: 'answer', id: call.id, to: p.from, sdp: x.pc.localDescription.toJSON(), name: me.username });
       } else if (p.op === 'answer') {
         const x = call.pcs.get(p.from);
-        if (x) { x.name = p.name || x.name; await x.pc.setRemoteDescription(p.sdp); }
+        if (x) { x.name = p.name || x.name; await x.pc.setRemoteDescription(p.sdp); if (call.micOff) send('call', { op: 'mute', id: call.id, muted: true, to: p.from }); }
       } else if (p.op === 'ice') {
         const x = call.pcs.get(p.from);
         if (x) try { await x.pc.addIceCandidate(p.cand); } catch {}
@@ -573,16 +678,15 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     const to = p.from;
     if (timer) send('timer', { t: timer, to });
     if (presenting) send('present', { on: true, name: me.username, cam: camNow(), to });
-    for (const c of known.values()) if (call?.id === c.id || c.host === me.username) send('call', { op: 'start', call: { id: c.id, mode: c.mode, at: c.at, w: c.w, host: c.host }, to });
+    for (const c of known.values()) if (call?.id === c.id || c.host === me.username) send('call', { op: 'start', call: { id: c.id, mode: 'float', at: c.at, host: c.host }, to });
   }));
 
   /* ---------------- the top-bar controls ---------------- */
   const btn = (ic, label, fn, cls = '') => h('button', { class: `bp-icon ${cls}`, type: 'button', 'aria-label': label, 'data-tip': label, 'data-tip-pos': 'bottom', onclick: (e) => fn(e.currentTarget) }, svgIcon(ic, 18));
   const reactBtn = btn(IC.stopwatch, 'Reactions + Timer', (a) => openReactTimer(a));
-  const camBtn = btn(IC.camera, 'Record / Call', (a) => menu(a, [
-    { label: 'Record Talktrack', icon: 'record', onSelect: () => openTalktrack() },
-    { label: call ? 'Leave the call' : 'Start a Call', icon: call ? 'close' : 'users', onSelect: () => (call ? leaveCall() : startCall()) },
-  ], { align: 'end' }));
+  // Nov 29e: Call starts a call at once; in a call the same button leaves it. Record Talktrack moved to the
+  // profile menu.
+  const camBtn = btn(IC.camera, 'Call', () => (call ? leaveCall() : startCall()), 'lv-callbtn');
   const presentBtn = btn(IC.monitor, 'Present Board', () => (presenting ? stopPresenting() : startPresenting()));
   const face = h('span', { class: 'lv-face' }, (me.username || '?').slice(0, 1).toUpperCase());
   if (me.avatar) face.replaceChildren(h('img', { src: me.avatar, alt: '' }));
@@ -592,6 +696,7 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     menu(anchor, [
       onInvite ? { label: 'Invite People…', icon: 'userPlus', onSelect: () => onInvite() } : null,
       { label: st ? `Status: ${st}` : 'Set a status…', icon: 'edit', onSelect: () => setStatus() },
+      { label: 'Record Talktrack', icon: 'record', onSelect: () => openTalktrack() },
       st ? { label: 'Clear status', icon: 'close', onSelect: () => putStatus('') } : null,
       '-',
       ...menuItems(),

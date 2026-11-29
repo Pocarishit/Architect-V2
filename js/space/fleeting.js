@@ -151,7 +151,11 @@ export function mountFleeting(root, el0, w, opts = {}) {
   const attach = h('button', { class: 'fi-attach', type: 'button', title: 'Add photos or videos', 'aria-label': 'Add photos or videos', onclick: () => pickMedia().then((f) => addMediaToStory(f)) }, icon('image', 17));
   const composer = h('div', { class: 'fi-compose' }, input, attach);
   const bg = !!opts.bg; // Nov 28: Story drawn straight onto the board's background (no panel)
-  const bgHead = bg ? h('div', { class: 'fi-bghead' }, h('div', { class: 'fi-bgtitle' }, 'Fleeting Moments')) : null;
+  // Nov 29e: on the board the title is the date picker — click it for a calendar right under it (no Today
+  // button or day arrows on the canvas).
+  const bgTitle = bg ? h('button', { class: 'fi-bgtitle', type: 'button', 'aria-haspopup': 'dialog', title: 'Pick a day', onclick: (e) => { e.stopPropagation(); titleCalendar(e.currentTarget); } }, 'Fleeting Moments') : null;
+  const bgHead = bg ? h('div', { class: 'fi-bghead' }, bgTitle) : null;
+  if (bgTitle) bgTitle.addEventListener('pointerdown', (e) => { if (e.button === 0) e.stopPropagation(); });
   const box = h('div', { class: ['fi', only && `is-only-${only}`, bg && 'is-bg'] }, bgHead, h('div', { class: 'fi-top' }, w.slot || only || bg ? null : tabsRow, aside), stage, bg ? null : composer);
   root.append(box);
   // Title beside the tabs (like Path): the tab strip rides in the widget header, right after the name.
@@ -924,6 +928,41 @@ export function mountFleeting(root, el0, w, opts = {}) {
   }
 
   /* ================= STORY ================= */
+  // Nov 29e — the board's title calendar: the selected day is highlighted, month arrows stay inside it, a date
+  // loads that day's Moments and closes it; a click outside or Esc closes it without changing the day.
+  function titleCalendar(anchor) {
+    const today = storyKey();
+    let mo = (() => { const d = parseKey(day); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+    const body = h('div', { class: 'pop fi-tcal', role: 'dialog', 'aria-label': 'Pick a day' });
+    const paintCal = () => {
+      const first = new Date(mo.getFullYear(), mo.getMonth(), 1);
+      const lead = (first.getDay() + 6) % 7; // weeks start on Monday
+      const n = new Date(mo.getFullYear(), mo.getMonth() + 1, 0).getDate();
+      const cells = [];
+      for (let i = 0; i < lead; i++) cells.push(h('span', { class: 'fi-tcal-pad' }));
+      for (let d = 1; d <= n; d++) {
+        const k = keyOf(new Date(mo.getFullYear(), mo.getMonth(), d));
+        const has = storyAll(k).length > 0;
+        cells.push(h('button', {
+          type: 'button', class: ['fi-tcal-d', k === day && 'is-sel', k === today && 'is-today', has && 'has-m'], disabled: k > today,
+          'aria-pressed': String(k === day), 'aria-label': parseKey(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }),
+          onclick: () => { closeFloating(); if (day !== k) { day = k; cal = false; remember(); paint(); } },
+        }, String(d)));
+      }
+      const nextOk = keyOf(new Date(mo.getFullYear(), mo.getMonth() + 1, 1)) <= today;
+      body.replaceChildren(
+        h('div', { class: 'fi-tcal-head' },
+          h('button', { type: 'button', class: 'fi-tcal-nav', 'aria-label': 'Previous month', onclick: () => { mo = new Date(mo.getFullYear(), mo.getMonth() - 1, 1); paintCal(); } }, icon('chevronLeft', 14)),
+          h('b', {}, mo.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })),
+          h('button', { type: 'button', class: 'fi-tcal-nav', 'aria-label': 'Next month', disabled: !nextOk, onclick: () => { mo = new Date(mo.getFullYear(), mo.getMonth() + 1, 1); paintCal(); } }, icon('chevronRight', 14))),
+        h('div', { class: 'fi-tcal-dow', 'aria-hidden': 'true' }, ...['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((x) => h('span', {}, x))),
+        h('div', { class: 'fi-tcal-grid' }, ...cells));
+    };
+    paintCal();
+    body.addEventListener('pointerdown', (e) => e.stopPropagation());
+    popover(anchor, body, { side: 'bottom', align: 'center', gap: 8 });
+    requestAnimationFrame(() => body.querySelector('.fi-tcal-d.is-sel, .fi-tcal-d.is-today')?.focus({ preventScroll: true }));
+  }
   function dayNav() {
     const today = storyKey();
     const d = parseKey(day);
@@ -958,10 +997,13 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const extL = Math.round(-lo * W0), extR = Math.round((hi - 1) * W0);
     tl = h('div', { class: ['fi-tl', (extL || extR) && 'is-wide'], style: { height: `${H}px`, width: `${W0}px`, marginLeft: `${16 + extL}px`, marginRight: `${16 + extR}px` } },
       h('i', { class: 'fi-spine', style: { top: `${PT - 14}px`, bottom: `${PB - 18}px` } }),
-      h('span', { class: 'fi-mark is-top fi-splabel', style: { top: `${PT - 34}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
-      ...SETPOINTS.slice(1).map((s) => h('i', { class: 'fi-tick', style: { top: `${yOf(s.from)}px`, '--sp': s.color }, title: `${s.label} · ${clockOf(s.from)}` })),
+      // Nov 29e: the line in four glass segments, one per Set-Point, each in its label's colour (shown on the board)
+      ...SETPOINTS.map((s, i) => h('i', { class: 'fi-seg', 'data-sp': s.id, 'aria-hidden': 'true', style: { top: `${yOf(s.from)}px`, height: `${(i < SETPOINTS.length - 1 ? yOf(SETPOINTS[i + 1].from) : PT + TH) - yOf(s.from)}px`, '--sp': s.color } })),
+      h('i', { class: 'fi-tick is-gm', 'data-sp': SETPOINTS[0].id, style: { top: `${yOf(0)}px`, '--sp': SETPOINTS[0].color }, 'aria-hidden': 'true' }),
+      h('span', { class: 'fi-mark is-top fi-splabel', 'data-sp': SETPOINTS[0].id, style: { top: `${PT - 34}px`, '--sp': SETPOINTS[0].color } }, 'GM'),
+      ...SETPOINTS.slice(1).map((s) => h('i', { class: 'fi-tick', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color }, title: `${s.label} · ${clockOf(s.from)}` })),
       // Set-Point names beside their marks, large in Doto (Nov 25).
-      ...SETPOINTS.slice(1).map((s) => h('span', { class: 'fi-splabel', style: { top: `${yOf(s.from)}px`, '--sp': s.color } }, s.label)),
+      ...SETPOINTS.slice(1).map((s) => h('span', { class: 'fi-splabel', 'data-sp': s.id, style: { top: `${yOf(s.from)}px`, '--sp': s.color } }, s.label)),
       // Faint time marks the moments snap to (hours; half hours once zoomed in).
       ...hourMarks(yOf),
       h('span', { class: 'fi-mark is-bottom', style: { top: `${PT + TH + 8}px` } }, 'NEW MORNING'),
@@ -1032,7 +1074,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
         h('span', { class: 'fi-vid-meta' }, h('span', { class: 'fi-frag-text' }, f.text || (f.name || 'video').replace(/\.\w+$/, '')), f.dur ? h('small', {}, fmtDur(f.dur)) : null)];
     } else content = [h('span', { class: 'fi-frag-text' }, f.text)];
     const more = h('button', { class: 'fi-frag-more', type: 'button', 'aria-label': 'Fragment options', onclick: (e) => { e.stopPropagation(); fragMenu(e.currentTarget, f); } }, icon('more', 14));
-    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading'], style: { '--sp': sp.color } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more);
+    const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading'], 'data-sp': sp.id, style: { '--sp': sp.color } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more);
     const x = f.x ?? 0.5;
     const far = x < 0.1 || x > 0.9; // pulled out into the open space: it sits a touch askew, like a loose note
     if (far) card.style.rotate = `${(glassOf(f.id).tilt * 0.55).toFixed(2)}deg`;
@@ -1333,8 +1375,11 @@ export function mountFleeting(root, el0, w, opts = {}) {
   // before; a right-click that doesn't move still opens the menu, a right-drag only pans.
   let rpan = null, eatMenuUntil = 0;
   const zoomK = () => (stage.getBoundingClientRect().width / (stage.offsetWidth || 1)) || 1;
+  // Nov 29e: on the board itself the board does it — right-drag pans the canvas in any direction (no menu, nothing
+  // created) and a still right-click opens the board's menu on release.
+  const onBoard = () => bg && !!box.closest('.bp-page') && !box.closest('.sb-obj');
   stage.addEventListener('pointerdown', (e) => {
-    if (e.button !== 2 || e.pointerType !== 'mouse' || view() !== 'story') return;
+    if (e.button !== 2 || e.pointerType !== 'mouse' || view() !== 'story' || onBoard()) return;
     if (e.target.closest('[contenteditable="true"], input, textarea')) return;
     rpan = { id: e.pointerId, x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop, k: zoomK(), moved: false, menu: null, raf: 0, nx: 0, ny: 0 };
     e.stopPropagation();

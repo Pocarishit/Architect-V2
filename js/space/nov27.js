@@ -7,7 +7,9 @@ import { dialog, toast } from '../core/ui.js';
 import { api, friendlyError } from '../data/api.js';
 import { getPref, setPref } from '../data/prefs.js';
 import { previewSvg } from '../board/preview.js';
-import { uid } from '../core/util.js';
+import { uid, store } from '../core/util.js';
+import { mountBoard } from '../board/board.js';
+import { setSurface, getSurface } from '../board/editor.js';
 
 /* ---------------- app shortcuts (Settings → Shortcuts) ---------------- */
 // Each action has one key (or none). Tab used to be hardwired to Personal Space; now it's only the default,
@@ -113,6 +115,11 @@ export async function confirmByName({ title, name, message, ok = 'Delete' }) {
 // card. No header bar: the canvas reaches the top edge; only Fit and Close sit in the top-right corner.
 // Drag the canvas to pan, Ctrl/⌘ + wheel to zoom, drag a card to arrange it (saved on your account),
 // click a card to open it.
+// Nov 29e — inside the workspace (host given) a Blueprint opens in place, in this same view: the picker is
+// replaced by the board, with All Blueprints to go back. No floating window, no full screen, no Close or Full
+// screen buttons. The open board is remembered when you switch to another sidebar section and comes straight
+// back when you return; going back to All Blueprints first remembers the picker instead.
+const BPC_OPEN = 'architect.bpc.open29e';
 export function openBlueprintsCanvas({ openBoard, host = null }) {
   document.querySelector('.bpc-layer')?.remove();
   // Nov 28: inside the Architect workspace (the sidebar still slides in over it), not a separate full screen.
@@ -121,13 +128,45 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
   const vp = h('div', { class: 'bpc-vp' }, world);
   const corner = h('div', { class: 'bpc-corner' },
     h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Fit', title: 'Fit', onclick: () => fit() }, icon('fit', 16)),
-    h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, icon('close', 16)));
-  layer.append(vp, corner);
+    host ? null : h('button', { type: 'button', class: 'bpc-btn', 'aria-label': 'Close', title: 'Close (Esc)', onclick: () => close() }, icon('close', 16)));
+  const boardHost = h('div', { class: 'bpc-board', 'data-surface': 'bpc-board', hidden: true });
+  layer.append(vp, corner, boardHost);
   (host || document.body).append(layer);
-  const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
+  // Esc closes the picker only when it floats over the page; in place, Esc belongs to the board.
+  const onKey = (e) => { if (!host && e.key === 'Escape' && !document.querySelector('.menu, .dlg, .pop')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } };
   window.addEventListener('keydown', onKey, true);
   layer.addEventListener('bpc-close', () => close());
-  function close() { window.removeEventListener('keydown', onKey, true); window.removeEventListener('architect:blueprints-changed', load); layer.remove(); }
+  let inPlace = null; // { id, board }
+  function close() {
+    window.removeEventListener('keydown', onKey, true); window.removeEventListener('architect:blueprints-changed', load);
+    unmountInPlace();
+    layer.remove();
+  }
+  function unmountInPlace() {
+    if (!inPlace) return;
+    try { inPlace.board.destroy(); } catch (e) { console.error(e); }
+    inPlace = null;
+    boardHost.replaceChildren(); boardHost.hidden = true;
+    if (getSurface() === 'bpc-board') setSurface(null);
+  }
+  function openInPlace(id) {
+    unmountInPlace();
+    store.set(BPC_OPEN, id);
+    vp.hidden = true; corner.hidden = true; boardHost.hidden = false;
+    layer.classList.add('has-board');
+    const board = mountBoard(boardHost, id, { windowed: { surface: 'bpc-board', inline: true, onAll: () => showPicker() } });
+    inPlace = { id, board };
+    setSurface('bpc-board');
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+  function showPicker() {
+    unmountInPlace();
+    store.set(BPC_OPEN, null);
+    vp.hidden = false; corner.hidden = false;
+    layer.classList.remove('has-board');
+    if (cam) apply(); else requestAnimationFrame(fit);
+  }
+  const go = (id) => { if (host) openInPlace(id); else { close(); openBoard(id); } };
 
   const CW = 240, CH = 190, GAP = 28;
   let boards = [];
@@ -159,7 +198,7 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
     const n = h('div', { class: 'bpc-card', tabindex: 0, role: 'button', 'aria-label': `Open ${b.name || 'Untitled'}`, style: { left: `${p.x}px`, top: `${p.y}px`, width: `${CW}px`, height: `${CH}px` } },
       h('div', { class: 'bpc-pv' }, previewSvg(b.preview) || icon('frame', 28)),
       h('div', { class: 'bpc-name' }, b.name || 'Untitled'));
-    const open = () => { close(); openBoard(b.id); };
+    const open = () => go(b.id);
     n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); open(); } });
     n.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -190,7 +229,7 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
       const row = { id: uid(), name: 'Untitled blueprint', kind: 'board', folder_id: null, pinned: false, data: { v: 1, elements: [] }, preview: [] };
       await api.db.insert('blueprints', row).catch(async (e) => { if (/kind/.test(String(e?.message))) { delete row.kind; return api.db.insert('blueprints', row); } throw e; });
       window.dispatchEvent(new CustomEvent('architect:blueprints-changed'));
-      close(); openBoard(row.id);
+      go(row.id);
     } catch (e) { toast(friendlyError(e), { tone: 'error' }); }
   }
   async function load() {
@@ -222,6 +261,9 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
   vp.addEventListener('contextmenu', (e) => e.preventDefault());
   if (cam) apply();
   load();
+  // back to the Blueprint that was open when you left this view
+  const was = host ? store.get(BPC_OPEN, null) : null;
+  if (was) openInPlace(was);
   return { close };
 }
 

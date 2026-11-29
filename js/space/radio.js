@@ -6,9 +6,6 @@ import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { toast, promptDialog, menu, popover, closeFloating } from '../core/ui.js';
 import { store, uid } from '../core/util.js';
-import { parseMediaLink, mountLinkPlayer } from './radiolinks.js';
-import { spotifyButton, spotifyLink, askScope, addPlaylist } from './spotify.js';
-import { unfurl } from '../board/embed.js';
 
 let ytLoading = null;
 function loadYT() {
@@ -86,24 +83,11 @@ export async function videoTitle(vid) {
   return t;
 }
 
-// Nov 23b: a link from another platform (X, Threads, TikTok, Instagram, Facebook…) → a Radio queue item.
-export function linkItem(raw) {
-  const p = parseMediaLink(raw);
-  if (!p) return null;
-  if (p.error) return { error: p.error, provider: p.provider };
-  return { id: uid(), ext: true, url: p.url, embed: p.embed, provider: p.provider, short: p.short, shape: p.shape, label: p.label, title: null };
-}
-
 export async function askSource(current = '') {
-  const v = await promptDialog('Radio', { value: current, placeholder: 'YouTube playlist, or a link from X, TikTok, Instagram…', ok: 'Play', label: 'Playlist or video link' });
+  const v = await promptDialog('YouTube playlist', { value: current, placeholder: 'https://www.youtube.com/playlist?list=…', ok: 'Play', label: 'Playlist or video link' });
   if (v == null) return null;
   const src = parseSource(v);
-  if (!src) {
-    const it = linkItem(v);
-    if (it && !it.error) return { url: it.url, ext: it };
-    toast(it?.error || 'That isn’t a link the Radio can play.', { tone: 'error', ms: 5000 });
-    return null;
-  }
+  if (!src) { toast('That isn’t a YouTube playlist or video link.', { tone: 'error', ms: 3500 }); return null; }
   if (src.error) { toast(src.error, { tone: 'error', ms: 7000 }); return null; }
   if (src.note) toast(src.note, { ms: 6000 });
   return src;
@@ -118,6 +102,9 @@ export function mountRadio(body, el, w) {
   let errors = 0;               // unplayable tracks skipped in a row
   let applying = false;         // true while we're moving the player to match the shared state
   let lastVid = null;
+  let failed = null;            // Nov 29e: { vid, reason } — the song that wouldn't load (shown until the next one plays)
+  let pickAt = 0;               // when you last picked a song yourself (a failed pick isn't skipped silently)
+  let watchT = 0;               // checks that a requested song really started
   const volKey = 'architect.radio.vol';
 
   // Nov 19 — stream first, queue on demand. The video fills the widget edge to edge with YouTube's own
@@ -126,61 +113,36 @@ export function mountRadio(body, el, w) {
   const stage = h('div', { class: 'rd-stage' });
   const holder = h('div', { class: 'rd-yt' });
   const tune = h('button', { class: 'rd-tune', type: 'button', onclick: () => tuneIn() }, icon('broadcast', 16), h('span', {}, 'Tune in'));
-  const extBox = h('div', { class: 'rd-extbox', hidden: true }); // a link from another platform plays here
-  const spotBox = h('div', { class: 'rd-extbox rd-spotbox', hidden: true }); // your own Spotify playlist (Nov 24)
-  stage.append(holder, extBox, spotBox, tune);
+  stage.append(holder, tune);
   const title = h('span', { class: 'rd-title' }, 'Radio');
   const artist = h('span', { class: 'rd-artist' }, '');
   const live = h('span', { class: 'rd-live' });
   const caption = h('div', { class: 'rd-cap' }, h('span', { class: 'rd-cap-text' }, title, artist), live);
-  const empty = h('button', { class: 'rd-empty', type: 'button', onclick: () => setSource() }, icon('music', 22), h('b', {}, 'Add a playlist or video'), h('span', {}, 'YouTube, Spotify, X, Threads, TikTok, Instagram, Facebook…'));
+  // Nov 29e: a thin progress line for the song that's actually playing (read from the player, not the shared state).
+  const progFill = h('i');
+  const prog = h('div', { class: 'rd-prog', 'aria-hidden': 'true' }, progFill);
+  caption.append(prog);
+  const empty = h('button', { class: 'rd-empty', type: 'button', onclick: () => setSource() }, icon('music', 22), h('b', {}, 'Add your YouTube playlist'), h('span', {}, 'Paste a playlist (or video) link'));
   const card = h('div', { class: 'rd is-stream' }, stage, caption);
   body.append(h('div', { class: 'rd-wrap' }, card, empty));
 
   // Title bar: the burger drops the queue.
   const burger = h('button', { class: 'wg-btn rd-burger', type: 'button', title: 'Queue', 'aria-label': 'Queue', 'aria-haspopup': 'dialog', onclick: (e) => openQueue(e.currentTarget) }, icon('burger', 15));
-  w.tools.append(spotifyButton({ onPlay: (item, scope) => playSpotify(item, scope) }), burger);
-
-  /* ---- Spotify (Nov 24): your own playback, never the shared stream ----
-     A Spotify playlist plays in Spotify's player here for you alone; the live YouTube stream is paused on
-     this screen only (nobody else's Radio changes). The × puts you back on the stream. */
-  let spot = null, spotPlayer = null;
-  const spotClose = h('button', { type: 'button', class: 'rd-spot-x', title: 'Back to the Radio stream', 'aria-label': 'Back to the Radio stream', onclick: () => stopSpotify() }, icon('close', 13));
-  function playSpotify(item, scope) {
-    spot = { ...item, scope };
-    try { if (ready && player.getPlayerState?.() === 1) { applying = true; player.pauseVideo(); setTimeout(() => { applying = false; }, 600); } } catch {}
-    spotPlayer?.destroy();
-    spotPlayer = mountLinkPlayer(spotBox, { provider: 'Spotify', url: item.url, embed: item.embed, shape: 'audio', label: item.title || 'Spotify playlist' });
-    spotBox.append(spotClose);
-    paint();
-  }
-  function stopSpotify() { spot = null; spotPlayer?.destroy(); spotPlayer = null; paint(); }
-  // A Spotify link pasted into the Radio's own boxes: Personal or Shared, then it plays (for you).
-  async function spotifyFrom(raw) {
-    const s = spotifyLink(raw);
-    if (!s) return false;
-    if (s.error) { toast(s.error, { tone: 'error', ms: 5000 }); return true; }
-    const scope = await askScope();
-    if (!scope) return true;
-    try { const r = await addPlaylist(raw, scope); playSpotify(r.item, scope); } catch (e) { toast(e.message, { tone: 'error' }); }
-    return true;
-  }
+  w.tools.append(burger);
 
   const st = () => w.current().st || {};
   const mode = () => 'stream'; // Nov 19: the Radio is always a live stream (Playlist mode retired)
   const streaming = () => mode() === 'stream';
   const iControl = () => st().by === me.id;
   const queue = () => (Array.isArray(w.current().queue) ? w.current().queue : []);
-  // The YouTube player only ever holds the YouTube items; links from other platforms play in extBox.
-  const qVids = () => queue().filter((q) => !q.ext && q.vid).map((q) => q.vid);
-  const linkNow = (s = st()) => (s.link ? queue().find((q) => q.id === s.link && q.ext) || null : null);
+  const qVids = () => queue().map((q) => q.vid);
   const qSig = () => qVids().join(',');
   const expected = (s = st()) => (s.playing ? (s.t || 0) + Math.max(0, Date.now() - (s.at || Date.now())) / 1000 : (s.t || 0));
 
   /* ---- state changes ---- */
   // Every control press: in Stream mode it becomes the shared state (you take the aux); in Playlist mode it's just you.
   function act(patch) {
-    const base = { ...st(), ...(st().link && !('link' in patch) ? {} : currentPos()) };
+    const base = { ...st(), ...currentPos() };
     const next = { ...base, ...patch, by: me.id, name: me.username || 'Someone', at: Date.now() };
     if (streaming()) w.live({ st: next });
     else { local = next; w.live({ st: { ...st(), shuffle: next.shuffle, loop: next.loop } }); }
@@ -198,41 +160,83 @@ export function mountRadio(body, el, w) {
     const playing = player.getPlayerState?.() === 1;
     act({ playing: !playing, t: player.getCurrentTime?.() || 0 });
   }
-  function step(d) {
-    if (!ready) return;
-    const n = (player.getPlaylist?.() || []).length;
-    let i = player.getPlaylistIndex?.() ?? 0;
-    if (n) i = st().shuffle && d > 0 ? pickRandom(n, i) : (i + d + n) % n;
-    tunedIn = true;
-    act({ index: i, vid: (player.getPlaylist?.() || [])[i] || null, t: 0, playing: true });
-  }
   const pickRandom = (n, not) => { if (n < 2) return 0; let r; do r = Math.floor(Math.random() * n); while (r === not); return r; };
 
   // Move the player to match a state (the shared one in Stream mode, yours in Playlist mode).
+  // Nov 29e: the target song comes from the queue (not the player's own list, which can lag behind a reload),
+  // and a different song is always loaded outright — so a pick or a playlist switch can't leave the old song on.
   function apply(s, fromMe = false) {
-    if (spot) { paint(); return; } // you're on your own Spotify playlist: the stream waits
-    if (s && linkNow(s)) { syncExt(s); try { if (ready && player.getPlayerState?.() === 1) { applying = true; player.pauseVideo(); setTimeout(() => { applying = false; }, 600); } } catch {} paint(); return; }
-    syncExt(s);
     if (!ready || !s) return;
     applying = true;
     try {
-      const list = player.getPlaylist?.() || [];
-      const want = s.vid && list.includes(s.vid) ? list.indexOf(s.vid) : (s.index ?? null);
-      const curIdx = player.getPlaylistIndex?.();
+      const vids = queue().length ? qVids() : (player.getPlaylist?.() || []);
+      let idx = Number.isInteger(s.index) && vids[s.index] === s.vid ? s.index : (s.vid && vids.includes(s.vid) ? vids.indexOf(s.vid) : (Number.isInteger(s.index) ? s.index : null));
+      if (idx != null && (idx < 0 || idx >= vids.length)) idx = vids.length ? 0 : null;
+      // a song that's no longer in the queue falls back to the queue's song at that spot (never a reload loop)
+      const wantVid = (idx != null && vids[idx]) || s.vid || null;
+      const curVid = player.getVideoData?.()?.video_id || null;
       const pos = expected(s);
-      if (want != null && want !== curIdx && list.length) {
-        if (s.playing && tunedIn) {
-          player.playVideoAt(want);
-          if (pos > 2) setTimeout(() => { try { player.seekTo(expected(s), true); } catch {} }, 700);
-        } else if (queue().length) player.cuePlaylist?.(qVids(), want, pos);
-        else player.cuePlaylist?.({ listType: 'playlist', list: w.current().list, index: want, startSeconds: pos });
+      const play = !!(s.playing && tunedIn);
+      if (wantVid && wantVid !== curVid) {
+        if (queue().length) {
+          loadedSig = qSig();
+          if (play) player.loadPlaylist(vids, idx ?? 0, pos > 2 ? pos : 0);
+          else player.cuePlaylist(vids, idx ?? 0, pos);
+        } else if (vids.length && idx != null) {
+          if (play) { player.playVideoAt(idx); if (pos > 2) setTimeout(() => { try { player.seekTo(expected(s), true); } catch {} }, 700); }
+          else player.cuePlaylist?.({ listType: 'playlist', list: w.current().list, index: idx, startSeconds: pos });
+        } else if (play) player.loadVideoById(wantVid, pos);
+        else player.cueVideoById?.(wantVid, pos);
+        if (play) watchStart(wantVid);
       } else {
         if (Math.abs((player.getCurrentTime?.() || 0) - pos) > (fromMe ? 0.4 : 2.5)) player.seekTo(pos, true);
-        if (s.playing && tunedIn) player.playVideo(); else player.pauseVideo();
+        if (play) player.playVideo(); else player.pauseVideo();
       }
     } catch (e) { console.warn(e); }
     setTimeout(() => { applying = false; }, 900);
     paint();
+  }
+  // A requested song that hasn't started after a few seconds didn't load: say so (and stop the old one).
+  function watchStart(vid) {
+    clearTimeout(watchT);
+    watchT = setTimeout(() => {
+      if (destroyed || !ready) return;
+      try {
+        const now = player.getVideoData?.()?.video_id;
+        const state = player.getPlayerState?.();
+        if (now === vid && state !== -1) return;
+        showFail(vid, 'It didn’t load.');
+      } catch {}
+    }, 9000);
+  }
+  const songName = (vid) => queue().find((q) => q.vid === vid)?.title || 'this song';
+  function showFail(vid, reason) {
+    clearTimeout(watchT);
+    failed = { vid, reason };
+    try { player.pauseVideo?.(); } catch {}
+    toast(`Couldn’t play “${songName(vid)}” — ${reason}`, { tone: 'error', ms: 5000 });
+    paint();
+  }
+  // What plays after this one in the active mode: shuffle → a random other song; otherwise the next song, and
+  // after the last one the first again when Loop is on (or nothing).
+  function nextAfter(vid) {
+    const vids = queue().length ? qVids() : (player.getPlaylist?.() || []);
+    const n = vids.length;
+    if (!n) return null;
+    let i = vids.indexOf(vid);
+    if (i < 0) i = player.getPlaylistIndex?.() ?? 0;
+    let j;
+    if (st().shuffle && n > 1) j = pickRandom(n, i);
+    else if (i < n - 1) j = i + 1;
+    else if (st().loop) j = 0;
+    else return null;
+    return { index: j, vid: vids[j] };
+  }
+  function advanceFrom(vid) {
+    const nx = nextAfter(vid);
+    if (!nx) { act({ playing: false }); return; }
+    tunedIn = true;
+    act({ index: nx.index, vid: nx.vid, t: 0, playing: true });
   }
 
   // "Tune in": join what's playing live.
@@ -247,19 +251,14 @@ export function mountRadio(body, el, w) {
   async function setSource() {
     const src = await askSource(w.current().src || '');
     if (!src) return;
-    if (src.ext?.provider === 'Spotify' && await spotifyFrom(src.url)) return;
     tunedIn = true;
-    if (src.ext) { // a link from another platform starts a fresh queue
-      w.live({ src: src.url, list: null, vid0: null, queue: [src.ext], st: { by: me.id, name: me.username, index: 0, vid: null, link: src.ext.id, t: 0, playing: true, at: Date.now() } });
-      fillTitles(); apply(st(), true);
-      return;
-    }
+    pickAt = Date.now(); failed = null;
     wantPlay = true; // you just picked it: start playing as soon as it's loaded
     const items = await itemsFor(src);
     if (!items.length) { toast('That playlist came back empty. Is it public or unlisted?', { tone: 'error', ms: 5000 }); return; }
     const wasQueue = builtFor === 'queue' && ready;
     if (wasQueue) loadedSig = items.map((q) => q.vid).join(','); // loaded right below, not by update()
-    w.live({ src: src.url, list: src.list, vid0: items[0].vid, queue: items, st: { by: me.id, name: me.username, index: 0, vid: items[0].vid, link: null, t: 0, playing: false, at: Date.now() } });
+    w.live({ src: src.url, list: src.list, vid0: items[0].vid, queue: items, st: { by: me.id, name: me.username, index: 0, vid: items[0].vid, t: 0, playing: false, at: Date.now() } });
     if (wasQueue) {
       wantPlay = false;
       try { applying = true; player.loadPlaylist(qVids(), 0, 0); } catch {}
@@ -289,18 +288,12 @@ export function mountRadio(body, el, w) {
       for (let round = 0; round < 50; round++) {
         const missing = queue().filter((q) => !q.title && !q.noTitle).slice(0, 6);
         if (!missing.length || destroyed) break;
-        const got = await Promise.all(missing.map(async (q) => [q.id, q.ext ? await linkTitle(q) : await videoTitle(q.vid)]));
+        const got = await Promise.all(missing.map(async (q) => [q.id, await videoTitle(q.vid)]));
         const by = new Map(got);
         w.live({ queue: queue().map((q) => (by.has(q.id) ? (by.get(q.id) ? { ...q, title: by.get(q.id).title, author: by.get(q.id).author } : { ...q, noTitle: true }) : q)) });
         paintQueue();
       }
     } finally { filling = false; }
-  }
-
-  async function linkTitle(q) {
-    const u = await unfurl(q.url).catch(() => null);
-    const t = (u?.title || '').trim();
-    return t ? { title: t.slice(0, 120), author: q.provider } : null;
   }
 
   // The queue as it is now. A Radio from before the queue existed takes its list from the player once.
@@ -327,25 +320,11 @@ export function mountRadio(body, el, w) {
     paintQueue();
   }
   async function addLink(raw) {
-    if (await spotifyFrom(raw)) return true;
     const src = parseSource(raw);
-    let items;
-    if (!src) {
-      const it = linkItem(raw);
-      if (!it) { toast('That isn’t a link the Radio can play.', { tone: 'error', ms: 3500 }); return false; }
-      if (it.error) { toast(it.error, { tone: 'error', ms: 6000 }); return false; }
-      if (!w.current().src) {
-        tunedIn = true;
-        w.live({ src: it.url, list: null, vid0: null, queue: [it], st: { by: me.id, name: me.username, index: 0, vid: null, link: it.id, t: 0, playing: true, at: Date.now() } });
-        apply(st(), true);
-      } else setQueue([...(queue().length ? queue() : ensureQueue()), it]);
-      toast(`Added ${it.label || 'the link'}.`, { ms: 1800 });
-      fillTitles();
-      return true;
-    }
+    if (!src) { toast('That isn’t a YouTube video or playlist link.', { tone: 'error', ms: 3500 }); return false; }
     if (src.error) { toast(src.error, { tone: 'error', ms: 6000 }); return false; }
     const base = ensureQueue();
-    items = await itemsFor(src);
+    const items = await itemsFor(src);
     if (!items.length) { toast('Nothing to add from that link.', { tone: 'error' }); return false; }
     const fresh = !w.current().src;
     if (fresh) {
@@ -360,33 +339,21 @@ export function mountRadio(body, el, w) {
     const q = queue()[i];
     if (!q) return;
     tunedIn = true;
-    if (q.ext) { act({ link: q.id, playing: true, t: 0 }); return; }
-    if (!ready) return;
-    const yi = Math.max(0, qVids().indexOf(q.vid));
-    act({ link: null, index: yi, vid: q.vid, t: 0, playing: true });
-  }
-
-  // The link from another platform that's on (if any): one embed player, rebuilt only when it changes.
-  let ext = null, extId = null;
-  function syncExt(s = st()) {
-    const q = linkNow(s);
-    if (!q) {
-      if (ext) { ext.destroy(); ext = null; extId = null; }
-      holder.style.visibility = '';
+    pickAt = Date.now();
+    failed = null;
+    if (!ready) { // the player is still loading: start this song as soon as it's ready
+      wantPlay = true;
+      w.live({ st: { ...st(), index: i, vid: q.vid, t: 0, playing: true, by: me.id, name: me.username || 'Someone', at: Date.now() } });
+      paint();
       return;
     }
-    holder.style.visibility = 'hidden';
-    if (extId === q.id && ext) return;
-    ext?.destroy();
-    extId = q.id;
-    ext = mountLinkPlayer(extBox, q, { autoplay: !!(s.playing && tunedIn) });
+    act({ index: i, vid: q.vid, t: 0, playing: true });
   }
 
   // Load the queue into the player in place (no rebuild), keeping the song that's on.
   let loadedSig = null;
   function syncQueue() {
-    if (!queue().some((q) => !q.ext) && builtFor === 'queue' && !ready) { builtFor = null; build(true); return; } // first YouTube item joined a links-only queue
-    if (!ready || !qVids().length) return;
+    if (!ready || !queue().length) return;
     const sig = qSig();
     if (sig === loadedSig) return;
     loadedSig = sig;
@@ -407,7 +374,7 @@ export function mountRadio(body, el, w) {
   function openQueue(anchor) {
     if (qPanel?.isConnected) { closeFloating(); return; }
     ensureQueue();
-    const input = h('input', { class: 'input rq-input', placeholder: 'YouTube, X, Threads, TikTok, Instagram, Facebook…', spellcheck: false, 'aria-label': 'Video or playlist link' });
+    const input = h('input', { class: 'input rq-input', placeholder: 'Paste a video or playlist link', spellcheck: false, 'aria-label': 'Video or playlist link' });
     const addRow = h('div', { class: 'rq-row-add', hidden: true }, input);
     const add = async () => {
       const v = input.value.trim();
@@ -418,7 +385,7 @@ export function mountRadio(body, el, w) {
       if (ok) { input.value = ''; addRow.hidden = true; } else input.focus();
     };
     input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); add(); } if (e.key === 'Escape') { e.preventDefault(); addRow.hidden = true; } });
-    input.addEventListener('paste', () => setTimeout(() => { if (parseSource(input.value) || parseMediaLink(input.value)) add(); }, 0));
+    input.addEventListener('paste', () => setTimeout(() => { if (parseSource(input.value)) add(); }, 0));
     const addBtn = h('button', { class: 'rq-addbtn', type: 'button', onclick: () => { addRow.hidden = !addRow.hidden; if (!addRow.hidden) input.focus(); } }, icon('plus', 13), h('span', {}, 'Add video'));
     const shuf = h('button', {
       class: ['rq-switch', st().shuffle && 'is-on'], type: 'button', role: 'switch', 'aria-checked': String(!!st().shuffle), 'aria-label': 'Shuffle',
@@ -430,8 +397,7 @@ export function mountRadio(body, el, w) {
       qList,
       addBtn, addRow,
       h('div', { class: 'rq-foot' }, h('span', {}, 'SHUFFLE'), shuf),
-      linkNow() ? h('button', { class: 'rq-yt', type: 'button', onclick: () => window.open(linkNow().url, '_blank', 'noopener') }, icon('external', 12), h('span', {}, `Open on ${linkNow().provider}`))
-        : w.current().src && /youtu/.test(w.current().src) ? h('button', { class: 'rq-yt', type: 'button', onclick: () => window.open(w.current().src, '_blank', 'noopener') }, icon('external', 12), h('span', {}, 'Open on YouTube')) : null);
+      w.current().src ? h('button', { class: 'rq-yt', type: 'button', onclick: () => window.open(w.current().src, '_blank', 'noopener') }, icon('external', 12), h('span', {}, 'Open on YouTube')) : null);
     content.addEventListener('pointerdown', (e) => e.stopPropagation());
     content.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
     qPanel = content;
@@ -448,19 +414,18 @@ export function mountRadio(body, el, w) {
   function paintQueue() {
     if (!qPanel?.isConnected || !qList) return;
     const items = queue();
-    const on = linkNow()?.id || currentPos().vid || st().vid;
+    const on = currentPos().vid || st().vid;
     qPanel.querySelector('.rq-count').textContent = items.length ? `${items.length}` : '';
     if (qList.dataset.dragging) return;
     qList.replaceChildren(...(items.length ? items.map((q, i) => {
-      const isOn = q.ext ? q.id === on : q.vid === on;
+      const isOn = q.vid === on;
       const li = h('li', { class: ['rq-item', isOn && 'is-on'], 'data-id': q.id, title: 'Click to play · drag to reorder' },
         h('i', { class: 'rq-now-dot', 'aria-hidden': 'true' }),
         h('button', { class: 'rq-play', type: 'button', onclick: () => { if (!li.dataset.moved) playItem(i); } },
-          q.ext ? h('span', { class: 'rq-thumb is-ext', title: q.provider }, q.short || '↗')
-            : h('span', { class: 'rq-thumb' }, h('img', { src: thumb(q.vid), alt: '', loading: 'lazy', draggable: false, onerror: (e) => e.currentTarget.remove() })),
+          h('span', { class: 'rq-thumb' }, h('img', { src: thumb(q.vid), alt: '', loading: 'lazy', draggable: false, onerror: (e) => e.currentTarget.remove() })),
           h('span', { class: 'rq-text' },
-            h('span', { class: 'rq-title' }, q.title || (q.ext ? q.label : q.noTitle ? q.vid : 'Loading…')),
-            h('small', { class: 'rq-dur' }, q.author || (q.ext ? q.provider : '')))),
+            h('span', { class: 'rq-title' }, q.title || (q.noTitle ? q.vid : 'Loading…')),
+            h('small', { class: 'rq-dur' }, q.author || ''))),
         isOn ? h('span', { class: 'rq-now' }, 'NOW') : null,
         h('button', { class: 'rq-x', type: 'button', 'aria-label': 'Remove from queue', title: 'Remove', onclick: () => setQueue(queue().filter((x) => x.id !== q.id)) }, icon('close', 13)));
       li.addEventListener('pointerdown', (e) => { if (!e.target.closest('.rq-x')) dragItem(e, li); });
@@ -512,11 +477,6 @@ export function mountRadio(body, el, w) {
     const key = keyOf(cur);
     if (!cur.src || (!force && builtFor === key)) { paint(); return; }
     builtFor = key;
-    const ytOnly = (Array.isArray(cur.queue) ? cur.queue : []).filter((x) => !x.ext);
-    if (Array.isArray(cur.queue) && cur.queue.length && !ytOnly.length) { // only links from other platforms
-      try { player?.destroy?.(); } catch {}
-      player = null; ready = false; holder.replaceChildren(h('div')); syncExt(); paint(); return;
-    }
     const my = ++gen;
     ready = false;
     errors = 0;
@@ -528,7 +488,7 @@ export function mountRadio(body, el, w) {
     try { YT = await loadYT(); } catch (e) { if (my === gen) { title.textContent = 'Couldn’t reach YouTube'; artist.textContent = e.message; } return; }
     if (destroyed || my !== gen) return; // a newer link was set meanwhile
     const vars = { playsinline: 1, rel: 0, modestbranding: 1, controls: 1, fs: 1, iv_load_policy: 3, origin: location.origin };
-    const q = ytOnly;
+    const q = Array.isArray(cur.queue) ? cur.queue : [];
     const startAt = q.length ? Math.max(0, Math.min(q.length - 1, q.findIndex((x) => x.vid === cur.st?.vid))) : 0;
     if (q.length) vars.playlist = q.map((x) => x.vid).filter((_, i) => i !== startAt).join(',');
     else if (cur.list) { vars.listType = 'playlist'; vars.list = cur.list; }
@@ -565,7 +525,7 @@ export function mountRadio(body, el, w) {
           if (destroyed || my !== gen) return;
           const vid = player.getVideoData?.()?.video_id || null;
           // The song changed on its own (end of track): whoever has the aux tells everyone.
-          if (e.data === 1) errors = 0;
+          if (e.data === 1) { errors = 0; if (failed && vid !== failed.vid) failed = null; if (failed?.vid === vid) failed = null; clearTimeout(watchT); }
           // A press on YouTube's own controls (pointer over the frame, or the frame focused) takes the aux.
           const framed = document.activeElement?.tagName === 'IFRAME' && stage.contains(document.activeElement);
           if (!applying && (stage.matches(':hover') || framed) && (e.data === 1 || e.data === 2)) {
@@ -577,11 +537,13 @@ export function mountRadio(body, el, w) {
             lastVid = vid;
             if (fromAuto && streaming() && iControl()) w.live({ st: { ...st(), index: player.getPlaylistIndex?.() ?? 0, vid, t: 0, playing: true, at: Date.now() } });
           }
-          if (e.data === 0) { // ended
-            const n = (player.getPlaylist?.() || []).length;
-            const i = player.getPlaylistIndex?.() ?? 0;
-            if (st().shuffle && n > 1 && (!streaming() || iControl())) step(1);
-            else if (st().loop && (i >= n - 1 || !n) && (!streaming() || iControl())) act({ index: 0, vid: (player.getPlaylist?.() || [])[0] || null, t: 0, playing: true });
+          if (e.data === 0) { // ended → the next song in the active mode
+            // Nov 29e: whoever has the aux moves everyone on. If the aux holder has gone quiet (the shared song
+            // hasn't changed a moment later), the first listener whose song ended takes over, so the Radio never
+            // sits on a finished track.
+            const ended = vid;
+            if (!streaming() || iControl()) advanceFrom(ended);
+            else if (tunedIn) setTimeout(() => { if (!destroyed && (st().vid === ended || !st().vid)) advanceFrom(ended); }, 900 + Math.random() * 700);
           }
           paint();
         },
@@ -589,10 +551,14 @@ export function mountRadio(body, el, w) {
         onError: (e) => {
           if (destroyed || my !== gen) return;
           errors++;
-          const n = (player.getPlaylist?.() || []).length;
-          if (n > 1 && errors < Math.min(n, 8) && (!streaming() || iControl())) { setTimeout(() => step(1), 800); return; }
-          title.textContent = 'Can’t play this here';
-          artist.textContent = { 2: 'The link looks broken.', 5: 'This video can’t play in a browser player.', 100: 'Video not found, or it’s private.', 101: 'The owner turned off playing on other sites.', 150: 'The owner turned off playing on other sites.' }[e?.data] || 'YouTube refused to play it.';
+          const bad = player.getVideoData?.()?.video_id || st().vid;
+          const reason = { 2: 'The link looks broken.', 5: 'This video can’t play in a browser player.', 100: 'Video not found, or it’s private.', 101: 'The owner turned off playing on other sites.', 150: 'The owner turned off playing on other sites.' }[e?.data] || 'YouTube refused to play it.';
+          // Nov 29e: always say which song failed. A song you just picked stays on the error (nothing else starts
+          // behind your back); a song reached on its own is skipped after the message — but not forever.
+          showFail(bad, reason);
+          const n = (queue().length ? qVids() : (player.getPlaylist?.() || [])).length;
+          const picked = Date.now() - pickAt < 6000;
+          if (!picked && n > 1 && errors < Math.min(n, 8) && (!streaming() || iControl())) setTimeout(() => { if (!destroyed) advanceFrom(bad); }, 1600);
         },
       },
     });
@@ -602,35 +568,33 @@ export function mountRadio(body, el, w) {
   function paint() {
     const cur = w.current();
     const has = !!cur.src;
-    card.hidden = !has && !spot;
-    empty.hidden = has || !!spot;
+    card.hidden = !has;
+    empty.hidden = has;
     burger.hidden = !has;
     w.setTitle('RADIO');
-    card.classList.toggle('is-spotify', !!spot);
-    if (spot) {
-      holder.style.visibility = 'hidden'; extBox.hidden = true;
-      title.textContent = spot.title || `Spotify ${spot.what || 'playlist'}`;
-      artist.textContent = ` · Spotify · ${spot.scope === 'shared' ? 'Shared' : 'Personal'}`;
-      live.replaceChildren(h('span', {}, 'Only you'));
-      live.title = 'Spotify plays for you alone — nobody else’s Radio changes.';
-      tune.hidden = true;
-      return;
-    }
-    extBox.hidden = !linkNow(st());
     const s = st();
     const data = ready ? (player.getVideoData?.() || {}) : {};
     const n = queue().length;
-    const lk = linkNow(s);
-    syncExt(s);
-    title.textContent = lk ? (lk.title || lk.label || lk.provider) : data.title || (has ? 'Loading…' : 'Radio');
-    artist.textContent = lk ? ` · ${lk.provider}${n > 1 ? ` · ${n} in queue` : ''}` : n > 1 ? ` · Playlist · ${n} songs` : data.author ? ` · ${data.author}` : '';
+    if (failed) { title.textContent = `Can’t play “${songName(failed.vid)}”`; artist.textContent = ` · ${failed.reason}`; }
+    else {
+      title.textContent = data.title || (has ? 'Loading…' : 'Radio');
+      artist.textContent = n > 1 ? ` · Playlist · ${n} songs` : data.author ? ` · ${data.author}` : '';
+    }
+    card.classList.toggle('is-failed', !!failed);
+    paintProg();
     paintQueue();
     live.replaceChildren(...(s.by ? [h('i', { class: ['rd-dot', s.playing && 'is-on'] }), h('span', {}, s.by === me.id ? 'You' : (s.name || 'Live'))] : []));
     live.title = s.by ? (s.by === me.id ? 'You control the stream' : `${s.name || 'Someone'} controls the stream`) : '';
-    tune.hidden = tunedIn || !has || !s.playing || !!lk;
+    tune.hidden = tunedIn || !has || !s.playing;
   }
 
+  function paintProg() {
+    let k = 0;
+    try { if (ready && !failed) { const d = player.getDuration?.() || 0; const c = player.getCurrentTime?.() || 0; k = d ? Math.min(1, c / d) : 0; } } catch {}
+    progFill.style.width = `${(k * 100).toFixed(2)}%`;
+  }
   // Drift correction: listeners follow whoever has the aux. Your volume is remembered.
+  let seenVid = null;
   const tick = setInterval(() => {
     if (!ready || destroyed) return;
     try {
@@ -640,14 +604,17 @@ export function mountRadio(body, el, w) {
       if (streaming() && tunedIn && !iControl() && !applying && st().at) {
         const s = st();
         const curVid = player.getVideoData?.()?.video_id;
-        if ((s.vid && curVid && s.vid !== curVid) || Math.abs(c - expected(s)) > 3 || (s.playing !== (player.getPlayerState?.() === 1) && player.getPlayerState?.() !== 3)) apply(s);
+        const d = player.getDuration?.() || 0;
+        // Nov 29e: the aux holder's song should have ended by now but nobody moved on — take over.
+        if (s.playing && s.vid && s.vid === curVid && d && expected(s) > d + 4) advanceFrom(curVid);
+        else if (!failed && ((s.vid && curVid && s.vid !== curVid) || Math.abs(c - expected(s)) > 3 || (s.playing !== (player.getPlayerState?.() === 1) && player.getPlayerState?.() !== 3))) apply(s);
       }
+      // the title, the NOW row and the progress line follow the song that's really playing
+      const nowVid = player.getVideoData?.()?.video_id || null;
+      if (nowVid && nowVid !== seenVid) { seenVid = nowVid; paint(); } else paintProg();
       if (qPanel?.isConnected) paintNowTime();
     } catch {}
   }, 1000);
-
-  const onSpotReq = (e) => { if (e.detail?.id === el.id && e.detail.url) spotifyFrom(e.detail.url); };
-  window.addEventListener('architect:radio-spotify', onSpotReq);
 
   build();
   paint();
@@ -665,6 +632,6 @@ export function mountRadio(body, el, w) {
       if (streaming() && tunedIn && !iControl() && next.st?.at) apply(next.st);
       else paint();
     },
-    destroy() { destroyed = true; clearInterval(tick); ext?.destroy(); spotPlayer?.destroy(); window.removeEventListener('architect:radio-spotify', onSpotReq); try { player?.destroy?.(); } catch {} },
+    destroy() { destroyed = true; clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
   };
 }

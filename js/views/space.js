@@ -702,9 +702,13 @@ export function mountSpace(root) {
     if (!useWindow) { go(`board/${boardId}`); return; }
     if (bpWin?.boardId === boardId) return;
     bpWin?.close();
+    // Nov 29e: while a Blueprint is open in Compact Mode only its own toolbar shows — the Architect Space's rail
+    // (Undo / Redo included) hides, and comes back docked as before when the window closes. The sidebar stays.
+    page.classList.add('bp-compact-open');
+    const done = () => { bpWin = null; if (!page.querySelector('.bp-window')) page.classList.remove('bp-compact-open'); };
     bpWin = openBoardWindow(page, boardId, {
-      onClose: () => { bpWin = null; },
-      onExpand: () => { bpWin = null; go(`board/${boardId}`); },
+      onClose: () => { done(); setTimeout(done, 200); },
+      onExpand: () => { done(); go(`board/${boardId}`); },
     });
   }
 

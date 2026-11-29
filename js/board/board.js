@@ -18,6 +18,7 @@ import { pdfInfo, openPdfViewer, PDF_HEAD } from './pdf.js';
 import { startCollab, colorFor, initials } from './collab.js';
 import { myAvatar } from '../data/profile.js';
 import { mountLive } from './live27.js';
+import { dockRail } from '../space/dock.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
 import { benchOnReady } from './bench.js';
 import { pickTask } from './taskcard.js';
@@ -33,7 +34,7 @@ const SHAPE_NAMES = { rect: 'Rectangle', round: 'Rounded', ellipse: 'Ellipse', t
 export function mountBoard(root, boardId, opts = {}) {
   const space = !!opts.space;
   const win = opts.windowed || null;
-  const page = h('div', { class: ['bp-page', space && 'is-world', win && 'is-window'] });
+  const page = h('div', { class: ['bp-page', space && 'is-world', win && 'is-window', win?.inline && 'is-inline-bp'] });
   root.append(page);
   page.append(h('div', { class: 'bp-loading' }, h('span', { class: 'dots-loader' }, h('i'), h('i'), h('i'))));
 
@@ -191,14 +192,16 @@ export function mountBoard(root, boardId, opts = {}) {
     const top = h('div', { class: ['bp-top', space && 'is-space-top'] },
       h('div', { class: 'bp-pill bp-pill-home' },
         win ? null : h('a', { class: 'bp-icon', href: '#/', 'aria-label': 'Back to the Space', 'data-tip': kbd('Space (Ctrl+Esc)'), 'data-tip-pos': 'bottom' }, icon('back', 18)),
+        win?.onAll ? h('button', { class: 'bp-icon bp-allbp', type: 'button', 'aria-label': 'All Blueprints', 'data-tip': 'All Blueprints', 'data-tip-pos': 'bottom', onclick: () => win.onAll() }, icon('back', 18), h('span', {}, 'All Blueprints')) : null,
         h('span', { class: 'bp-mark', 'aria-hidden': 'true' }, 'Blueprint'),
         title,
         status),
       // Nov 28: one compact pill — Timer + Reactions, camera, monitor, your avatar ⌄. Collaborators show as small
       // overlapping faces on the avatar (never a wide badge), and only when someone else is here.
-      space ? h('div', { class: 'bp-pill bp-pill-live' },
-        live.reactBtn, live.camBtn, live.presentBtn,
-        h('span', { class: 'lv-peers-wrap' }, peoplePill),
+      // Nov 29e: just Call, Present Board and your profile, in that order — Reactions, Timer and the presence
+      // faces are gone. Each button is the left toolbar's square size.
+      space ? h('div', { class: 'bp-pill bp-pill-live is-29e' },
+        live.camBtn, live.presentBtn,
         live.profileBtn) : h('div', { class: 'bp-pill' },
         topUndo, topRedo,
         h('span', { class: 'bp-psep show-sm', 'aria-hidden': 'true' }),
@@ -209,9 +212,10 @@ export function mountBoard(root, boardId, opts = {}) {
         topBtn('share', 'Share board', () => openShare()),
         topBtn('more', 'Board options', (a) => boardMenu(a)),
         // Nov 24: a windowed Blueprint has no bar of its own — full screen and close live here.
-        win ? h('span', { class: 'bp-psep', 'aria-hidden': 'true' }) : null,
-        win ? topBtn('expand', 'Full screen', () => win.onExpand(), { class: 'bp-icon bp-win-btn' }) : null,
-        win ? topBtn('close', 'Close window (Ctrl+Esc)', () => win.onClose(), { class: 'bp-icon bp-win-btn' }) : null));
+        // Nov 29e: a Blueprint opened inside the Blueprints sidebar view has neither (opts.windowed.inline).
+        win?.onExpand || win?.onClose ? h('span', { class: 'bp-psep', 'aria-hidden': 'true' }) : null,
+        win?.onExpand ? topBtn('expand', 'Full screen', () => win.onExpand(), { class: 'bp-icon bp-win-btn' }) : null,
+        win?.onClose ? topBtn('close', 'Close window (Ctrl+Esc)', () => win.onClose(), { class: 'bp-icon bp-win-btn' }) : null));
     page.append(top);
 
     /* ---------- live collaboration ---------- */
@@ -378,14 +382,17 @@ export function mountBoard(root, boardId, opts = {}) {
     const history = h('div', { class: 'bp-tools bp-history', role: 'toolbar', 'aria-label': 'Undo and redo' }, undoBtn, redoBtn);
     // Nov 29 — Architect Space: the Moment Zone tool sets where Fleeting Moments live on the board.
     const mzBtn = space ? tbtn(null, 'momentZone', 'Moment Zone — where Fleeting Moments are saved', () => setMZ(!mz)) : null;
+    // Nov 29e: Border (the dashed square) and Moment Zone (the dashed square in a frame) live in + Insert now,
+    // so the rail is shorter. Their icons and behavior are unchanged; the buttons stay as the menus' anchors
+    // for state (is-on) but aren't on the rail.
     toolbar.append(
       tbtn('select', 'pointerFill', 'Select (V)', () => editor.setTool('select')),
       stickyBtn,
       tbtn('text', 'text', 'Text (T)', () => editor.setTool('text')),
       arrowBtn,
       penBtn,
-      areaBtn,
-      ...[shapeBtn, mzBtn, insertBtn].filter(Boolean));
+      ...[shapeBtn, insertBtn].filter(Boolean));
+    void areaBtn;
     /* ---------- Moment Zone: a transparent outline with handles, only while the tool is on ---------- */
     let mz = null;
     function fmEl() { return editor.els.find((e) => e.type === 'widget' && e.kind === 'fleeting' && e.fmBg) || editor.els.find((e) => e.type === 'widget' && e.kind === 'fleeting'); }
@@ -446,6 +453,8 @@ export function mountBoard(root, boardId, opts = {}) {
     void lineBtn; void sep;
     const rail = h('div', { class: 'bp-rail' }, toolbar, history);
     page.append(rail);
+    // Nov 29e: on the Architect Space and in the Blueprints view the rail docks beside the sidebar's ⋮ button.
+    if (space || win?.inline) cleanups.push(dockRail(rail));
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => toolbar.classList.toggle('is-clipped', toolbar.scrollHeight > toolbar.clientHeight + 2 && toolbar.scrollTop + toolbar.clientHeight < toolbar.scrollHeight - 2));
       ro.observe(toolbar);
@@ -459,7 +468,13 @@ export function mountBoard(root, boardId, opts = {}) {
         row('video', space ? 'Video' : 'Video or embed', () => openEmbed()),
         space ? null : row('frame', 'Frame', () => editor.setTool('frame')),
         space ? null : h('button', { type: 'button', class: 'tool-opt wide', onclick: (e) => { const a = e.currentTarget; templateFly(anchor || a); } }, icon('templates', 18), h('span', {}, 'Templates')),
-        opts.objects ? row('widget', 'Objects', () => opts.objects(editor.viewCenter())) : null)), flyOpts);
+        opts.objects ? row('widget', 'Objects', () => opts.objects(editor.viewCenter())) : null,
+        h('button', { type: 'button', class: ['tool-opt wide', editor.tool === 'border' && 'is-on'], onclick: () => {
+          closeFloating();
+          if (![...editor.sel].some((id) => editor.byId.get(id)?.type === 'border')) editor.setTool('border');
+          requestAnimationFrame(() => borderFly(insertBtn));
+        } }, icon('borderBox', 18), h('span', {}, 'Border')),
+        mzBtn ? h('button', { type: 'button', class: ['tool-opt wide', mz && 'is-on'], onclick: () => { closeFloating(); setMZ(!mz); } }, icon('momentZone', 18), h('span', {}, 'Moment Zone')) : null)), flyOpts);
     }
     // Nov 29 — Border: a Line (divide two areas) or a Box (outline one), Standard or Glass, any colour. The
     // choice previews here before you draw and is saved on each border; with borders selected it restyles them.
@@ -507,6 +522,7 @@ export function mountBoard(root, boardId, opts = {}) {
         b.setAttribute('aria-pressed', String(k === active));
       }
       shapeBtn.replaceChildren(icon('shapesGroup', 20));
+      insertBtn.classList.toggle('is-on', editor.tool === 'border'); // Border is drawn from + Insert (Nov 29e)
       penBtn.replaceChildren(icon(editor.tool === 'eraser' ? 'eraser' : editor.opts.pen === 'highlighter' ? 'highlighter' : 'pen', 20));
       stickyBtn.querySelector('.ic')?.style.setProperty('color', editor.tool === 'sticky' ? '' : '');
     }
@@ -544,7 +560,9 @@ export function mountBoard(root, boardId, opts = {}) {
         const mode = editor.tool === 'eraser' ? 'eraser' : editor.opts.pen;
         const isHl = mode === 'highlighter';
         const colorKey = isHl ? 'hlColor' : 'penColor';
-        body.replaceChildren(
+        // Nov 29e: replaceChildren() doesn't flatten arrays — passing the colour/thickness group as one array
+        // printed "[object HTMLDivElement]" under the rail. Build the list flat and drop the empty slots.
+        body.replaceChildren(...[
           h('div', { class: 'seg seg-sm' },
             ...[['pen', 'pen', 'Pen'], ['highlighter', 'highlighter', 'Highlighter'], ['eraser', 'eraser', 'Eraser']].map(([v, ic, label]) => h('button', {
               type: 'button', class: mode === v ? 'is-on' : null, 'aria-label': label, title: label,
@@ -561,7 +579,7 @@ export function mountBoard(root, boardId, opts = {}) {
               type: 'button', class: editor.opts.penWidth === w ? 'is-on' : null, 'aria-label': `${w} px`,
               onclick: () => { editor.setOpt('penWidth', w); paint(); },
             }, h('span', { class: 'thick', style: { height: `${Math.min(w, 10)}px` } })))) : null,
-          ]);
+          ]].flat().filter(Boolean));
       };
       paint();
       popover(anchor, body, flyOpts);
@@ -918,11 +936,11 @@ export function mountBoard(root, boardId, opts = {}) {
         '-',
         { label: 'Clear board', icon: 'trash', danger: true, disabled: !editor.els.length, onSelect: clearBoard },
         '-',
-        win
+        win?.inline ? { label: 'All Blueprints', icon: 'back', onSelect: () => win.onAll() } : win
           ? { label: 'Full screen', icon: 'expand', onSelect: () => win.onExpand() }
           : { label: 'Open as a window', icon: 'collapse', onSelect: () => { setPref('bpCompact', true).catch(() => {}); try { sessionStorage.setItem('architect.openWin', boardId); } catch {} go(''); } },
-        win ? { label: 'Close window', icon: 'close', kbd: 'Ctrl+Esc', onSelect: () => win.onClose() } : null,
-        { label: 'Blueprints open as a window', icon: 'layers', checked: getPref('bpCompact', true) !== false, onSelect: () => setPref('bpCompact', getPref('bpCompact', true) === false).catch(() => {}) },
+        win?.onClose ? { label: 'Close window', icon: 'close', kbd: 'Ctrl+Esc', onSelect: () => win.onClose() } : null,
+        win?.inline ? null : { label: 'Blueprints open as a window', icon: 'layers', checked: getPref('bpCompact', true) !== false, onSelect: () => setPref('bpCompact', getPref('bpCompact', true) === false).catch(() => {}) },
       ].filter(Boolean);
     }
 

@@ -304,6 +304,7 @@ export function mountVariables(root, el0, w) {
     free?.destroy(); free = null;
     gfree?.destroy(); gfree = null;
     if (!entry && w?.chatTools) w.chatTools.replaceChildren();
+    w?.chatToggle?.replaceChildren(); // filled again by the chat dock, when there is one
     box.replaceChildren(entry ? chat(entry) : grid(t));
     if (keep && !entry) box.querySelector('.vr-grid').scrollTop = keep;
     if (entry && !free && !query) requestAnimationFrame(() => { const l = box.querySelector('.vr-msgs'); if (l) l.scrollTop = l.scrollHeight; });
@@ -927,12 +928,23 @@ export function mountVariables(root, el0, w) {
     const shown = store.get('architect.vr.dock', true);
     const pos = x.free?.pos || {};
     const list = h('div', { class: 'vr-msgs sc-list vr-dock-list', role: 'log' }, msgRows(x, (x.notes || []).filter((m) => !pos[m.id])));
-    const dock = h('div', { class: 'vr-dock', hidden: !shown }, list, editingHere ? editBar(x) : null, compose);
-    const tab = h('button', {
+    // Nov 29e: drag the open chat's left edge to resize it (left = wider). The width is remembered and fitted to
+    // the window when it opens again; closed, the canvas takes the space.
+    const edge = h('div', { class: 'vr-dock-edge', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat', tabindex: 0, title: 'Drag to resize' });
+    const dock = h('div', { class: 'vr-dock', hidden: !shown }, edge, list, editingHere ? editBar(x) : null, compose);
+    const flip = () => { dockScroll = list.scrollTop; store.set('architect.vr.dock', !shown); render(); };
+    // In the sidebar the Show / Hide chat button sits in the header, right of Shared (no chevron on the edge).
+    const inHeader = !!w?.chatToggle;
+    const tab = inHeader ? null : h('button', {
       type: 'button', class: ['vr-dock-tab', shown && 'is-open'], 'aria-pressed': String(shown),
       'aria-label': shown ? 'Hide the chat' : 'Show the chat', 'data-tip': shown ? 'Hide the chat' : 'Show the chat',
-      onclick: () => { dockScroll = list.scrollTop; store.set('architect.vr.dock', !shown); render(); },
+      onclick: flip,
     }, icon(shown ? 'chevronRight' : 'chevronLeft', 15));
+    if (inHeader) w.chatToggle.replaceChildren(h('button', {
+      type: 'button', class: ['sbv-chatbtn', shown && 'is-on'], 'aria-pressed': String(shown),
+      'aria-label': shown ? 'Hide chat' : 'Show chat', 'data-tip': shown ? 'Hide chat' : 'Show chat', 'data-tip-pos': 'bottom',
+      onclick: flip,
+    }, icon('chat', 16)));
     list.addEventListener('scroll', () => { dockScroll = list.scrollTop; }, { passive: true });
     requestAnimationFrame(() => { list.scrollTop = dockScroll ?? list.scrollHeight; });
     // drag a bubble out of the dock and onto the canvas
@@ -963,7 +975,8 @@ export function mountVariables(root, el0, w) {
     // Nov 29 — collapsed, it opens when you hover along its edge (the arrow still toggles it). It stays open
     // while the pointer is in it, while you're typing in it, or while one of its menus is open.
     const split = h('div', { class: ['vr-fv-split', !shown && 'is-dock-off'] }, fv.el, tab, dock);
-    if (!shown) {
+    wireDockResize(split, dock, edge);
+    if (!shown && !inHeader) {
       const hot = h('div', { class: 'vr-dock-hot', 'aria-hidden': 'true' });
       split.append(hot);
       let t = 0;
@@ -993,6 +1006,34 @@ export function mountVariables(root, el0, w) {
       ]);
     });
     return split;
+  }
+  function wireDockResize(split, dock, edge) {
+    const KEY = 'architect.vr.dockW';
+    const MIN = 280; // keeps the composer usable
+    const maxW = () => Math.max(MIN, Math.round((split.clientWidth || innerWidth) - 320)); // room for the canvas
+    const fit = () => { const w0 = Number(store.get(KEY, 0)) || 0; dock.style.width = w0 ? `${Math.min(maxW(), Math.max(MIN, w0))}px` : ''; };
+    requestAnimationFrame(fit);
+    edge.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, w0 = dock.getBoundingClientRect().width;
+      edge.setPointerCapture(e.pointerId); edge.classList.add('is-drag'); split.classList.add('is-dock-sizing');
+      const mv = (ev) => { dock.style.width = `${Math.round(Math.min(maxW(), Math.max(MIN, w0 + (x0 - ev.clientX))))}px`; };
+      const up = () => {
+        edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); edge.removeEventListener('pointercancel', up);
+        edge.classList.remove('is-drag'); split.classList.remove('is-dock-sizing');
+        store.set(KEY, Math.round(dock.getBoundingClientRect().width));
+        window.dispatchEvent(new Event('resize'));
+      };
+      edge.addEventListener('pointermove', mv); edge.addEventListener('pointerup', up); edge.addEventListener('pointercancel', up);
+    });
+    edge.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const w1 = Math.min(maxW(), Math.max(MIN, dock.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? 24 : -24)));
+      dock.style.width = `${w1}px`; store.set(KEY, Math.round(w1));
+    });
+    edge.addEventListener('dblclick', () => { store.set(KEY, 0); dock.style.width = ''; });
   }
   function paintDockBg(dock, id) {
     const bg = store.get(`architect.vr.dockbg.${id}`, null);

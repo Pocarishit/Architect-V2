@@ -219,11 +219,15 @@ export function present(cube, { onSaveSeq = null } = {}) {
   const side = h('aside', { class: 'zn-seq' });
   const bar = h('div', { class: 'zn-bar' });
   const stage = h('div', { class: 'zn-stage', hidden: true, 'aria-live': 'polite' });
-  layer.append(bar, h('div', { class: 'zn-present' }, h('div', { class: 'zn-present-main' }, view.vp, stage), side));
+  // Nov 29e: during playback the header and the Edit Order list are gone (no space kept for them) and the
+  // controls sit in a compact dock at the bottom. Edit Order lives only in the setup step before Play.
+  const dock = h('div', { class: 'zn-dock', role: 'toolbar', 'aria-label': 'Presentation controls', hidden: true });
+  layer.append(bar, h('div', { class: 'zn-present' }, h('div', { class: 'zn-present-main' }, view.vp, stage, dock), side));
   requestAnimationFrame(() => view.fit());
 
   let mode = 'plan', step = -1, paused = false, utter = null, silentT = 0;
   let rate = Math.min(2, Math.max(0.5, Number(store.get('zn.tts.rate', 1)) || 1));
+  let vol = (() => { const v = Number(store.get('zn.tts.vol', 1)); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; })();
   // Show alongside: what each message brings onto the screen with it (it isn't read).
   const along = new Map();
   for (const l of content.links || []) { if (!l.side || !byId.has(l.a) || !byId.has(l.b)) continue; (along.get(l.a) || along.set(l.a, []).get(l.a)).push(l.b); }
@@ -266,7 +270,7 @@ export function present(cube, { onSaveSeq = null } = {}) {
     stage.replaceChildren(); stage.hidden = true;
     if (!zoom || !it) return;
     const extra = (along.get(id) || []).map((x) => byId.get(x)).filter(Boolean);
-    if (!extra.length) { view.fit({ x: it.x - 40, y: it.y - 40, w: it.w + 80, h: it.h + 80 }, 60, 1.8); return; }
+    if (!extra.length) { view.fit({ x: it.x - 40, y: it.y - 40 + (mode === 'play' ? 30 : 0), w: it.w + 80, h: it.h + 80 }, mode === 'play' ? 72 : 60, 1.8); return; }
     // Nov 29 — Show alongside: the active message and what it links to appear together, side by side and fully
     // visible, on a presentation stage over the canvas. They're shown, not moved or copied onto the canvas, so
     // the same picture can appear beside several messages in turn. The canvas behind stays where it is.
@@ -283,25 +287,34 @@ export function present(cube, { onSaveSeq = null } = {}) {
     stage.append(row);
     stage.hidden = false;
     requestAnimationFrame(() => {
-      const W = stage.clientWidth - 96, H = stage.clientHeight - 96;
+      const W = stage.clientWidth - 96, H = stage.clientHeight - (mode === 'play' ? 168 : 96);
       const k = Math.min(1.6, W / Math.max(1, row.scrollWidth), H / Math.max(1, row.scrollHeight));
       row.style.transform = `scale(${k})`;
     });
   }
   function paintPlay() {
     const list = steps();
-    bar.replaceChildren(
-      h('span', { class: 'zn-chip', style: { '--zc': cube.color } }, h('i'), cube.name),
-      h('span', { class: 'zn-count' }, `${Math.max(1, step + 1)} / ${list.length}`),
-      h('span', { class: 'zn-flex' }),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous', title: 'Previous (←)', disabled: step <= 0, onclick: () => go(step - 1) }, icon('chevronLeft', 16)),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': paused ? 'Resume' : 'Pause', title: paused ? 'Resume (Space)' : 'Pause (Space)', onclick: togglePause }, icon(paused ? 'play' : 'pause', 16)),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Replay this step', title: 'Replay (R)', onclick: () => go(step) }, icon('undo', 16)),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Next', title: 'Next (→)', disabled: step >= list.length - 1, onclick: () => go(step + 1) }, icon('chevronRight', 16)),
+    const pct = list.length ? Math.round(((Math.max(0, step) + 1) / list.length) * 100) : 0;
+    const b = (ic, label, tip, fn, dis) => h('button', { type: 'button', class: 'zn-dbtn', 'aria-label': label, title: tip, disabled: !!dis, onclick: fn }, icon(ic, 16));
+    dock.replaceChildren(
+      b('chevronLeft', 'Previous', 'Previous (←)', () => go(step - 1), step <= 0),
+      b(paused ? 'play' : 'pause', paused ? 'Resume' : 'Pause', paused ? 'Resume (Space)' : 'Pause (Space)', togglePause),
+      b('undo', 'Replay this step', 'Replay (R)', () => go(step)),
+      b('chevronRight', 'Next', 'Next (→)', () => go(step + 1), step >= list.length - 1),
+      h('div', { class: 'zn-prog', role: 'progressbar', 'aria-label': 'Progress', 'aria-valuemin': 1, 'aria-valuemax': list.length, 'aria-valuenow': Math.max(1, step + 1) },
+        h('span', { class: 'zn-prog-track' }, h('i', { style: { width: `${pct}%` } })),
+        h('b', { class: 'zn-count' }, `${Math.max(1, step + 1)}/${list.length}`)),
       speedCtl(),
-      h('button', { type: 'button', class: 'btn sm', onclick: () => { stopSpeech(); mode = 'plan'; view.sec.classList.remove('has-focus'); stage.replaceChildren(); stage.hidden = true; paintPlan(); view.fit(); } }, 'Edit order'),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: close }, icon('close', 16)));
+      volumeCtl(),
+      b('close', 'Exit', 'Exit (Esc)', close));
     side.querySelectorAll('.zn-seq-row').forEach((r) => r.classList.remove('is-now'));
+  }
+  function volumeCtl() {
+    const inp = h('input', { type: 'range', min: 0, max: 1, step: 0.05, value: vol, 'aria-label': 'Volume' });
+    const ic = h('span', { class: 'zn-vol-ic' }, icon(vol === 0 ? 'mute' : 'speaker', 14));
+    inp.addEventListener('input', () => { vol = Number(inp.value); });
+    inp.addEventListener('change', () => { store.set('zn.tts.vol', vol); ic.replaceChildren(icon(vol === 0 ? 'mute' : 'speaker', 14)); if (mode === 'play' && !paused && utter) speak(byId.get(steps()[step]?.id)); });
+    return h('label', { class: 'zn-rate zn-vol', title: 'Volume' }, ic, inp);
   }
   const stopSpeech = () => { clearTimeout(silentT); try { speechSynthesis.cancel(); } catch {} utter = null; };
   // Narration speed: changes apply right away (the current message restarts at the new speed); the
@@ -311,7 +324,7 @@ export function present(cube, { onSaveSeq = null } = {}) {
     const inp = h('input', { type: 'range', min: 0.5, max: 2, step: 0.05, value: rate, 'aria-label': 'Narration speed' });
     inp.addEventListener('input', () => { rate = Number(inp.value); val.textContent = `${rate.toFixed(2).replace(/0$/, '')}×`; });
     inp.addEventListener('change', () => { store.set('zn.tts.rate', rate); if (mode === 'play' && !paused && utter) speak(byId.get(steps()[step]?.id)); });
-    return h('label', { class: 'zn-rate', title: 'Narration speed' }, icon('speaker', 14), inp, val);
+    return h('label', { class: 'zn-rate', title: 'Narration speed' }, h('span', { class: 'zn-rate-x' }, 'TTS'), inp, val);
   }
   function speak(it) {
     stopSpeech();
@@ -321,6 +334,7 @@ export function present(cube, { onSaveSeq = null } = {}) {
     if (!text || !('speechSynthesis' in window)) { silentT = setTimeout(next, it.kind === 'img' ? 2200 : 1400); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.rate = rate;
+    u.volume = vol;
     u.onend = () => { if (utter === u && !paused) setTimeout(() => { if (utter === u && !paused) go(step + 1); }, 450); };
     utter = u;
     speechSynthesis.speak(u);
@@ -340,7 +354,11 @@ export function present(cube, { onSaveSeq = null } = {}) {
     try { if (paused) speechSynthesis.pause(); else if (speechSynthesis.paused) speechSynthesis.resume(); else go(step); } catch {}
     paintPlay();
   }
-  function start() { mode = 'play'; go(0); }
+  function setPlaying(on) {
+    layer.classList.toggle('is-playing', on);
+    bar.hidden = on; side.hidden = on; dock.hidden = !on;
+  }
+  function start() { mode = 'play'; setPlaying(true); requestAnimationFrame(() => go(0)); }
   layer.addEventListener('keydown', (e) => {
     if (mode !== 'play') return;
     if (e.key === 'ArrowRight') { e.preventDefault(); go(step + 1); }

@@ -2,7 +2,7 @@
 // Network first (you always get the newest deploy when online), the cached copy when offline or when the
 // network hangs for more than 6 seconds. Supabase, R2 and other APIs are never touched here — your data's
 // offline copy lives in js/data/offline.js.
-const VERSION = 'architect-shell-2026-11-29d';
+const VERSION = 'architect-shell-2026-11-29e';
 const SHELL = [
   "./",
   "assets/favicon.svg",
@@ -66,6 +66,7 @@ const SHELL = [
   "js/main.js",
   "js/space/backgrounds.js",
   "js/space/chat.js",
+  "js/space/dock.js",
   "js/space/er.js",
   "js/space/fleeting.js",
   "js/space/freeview.js",

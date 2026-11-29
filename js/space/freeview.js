@@ -23,6 +23,7 @@ import { icon } from '../core/icons.js';
 import { menu, confirmDialog, promptDialog, popover, closeFloating, toast } from '../core/ui.js';
 import { uid, store } from '../core/util.js';
 import { ZONE_COLORS, zoneColor, overlaps, renderSection, openLibrary, openHere, present, exportSection, colorPicker, getClip } from './zones.js';
+import { dockRail } from './dock.js';
 
 const scrollMem = new Map(); // entry id → { left, top } so a repaint doesn't throw you back
 const selMem = new Map();    // entry id → the selection, so it survives the chat repainting after a save
@@ -84,6 +85,9 @@ export function mountFreeView(o) {
   const hist = histMem.get(x.id) || { undo: [], redo: [] };
   histMem.set(x.id, hist);
   const stage = h('div', { class: ['vr-fv-stage', o.stageClass, railOff && 'is-rail-off'] }, scroller, tools, railTab, selbar);
+  // Nov 29e: in the sidebar's Variables view the rail is bottom-aligned with the sidebar's ⋮ (space/dock.js
+  // decides per layout; elsewhere it keeps its spot).
+  const undock = o.preview ? null : dockRail(tools);
 
   const items = new Map(); // msg id → element (row)
   const cardEls = new Map(); // card id → element
@@ -1586,6 +1590,6 @@ export function mountFreeView(o) {
       setTool(tool);
       requestAnimationFrame(() => { size(); scroller.scrollLeft = (keep.left + L) * zoom; scroller.scrollTop = atEnd ? scroller.scrollHeight : keep.top * zoom; });
     },
-    destroy() { ro.disconnect(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); },
+    destroy() { ro.disconnect(); undock?.(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); },
   };
 }

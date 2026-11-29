@@ -13,7 +13,7 @@
 // back to the board when you leave it — one instance, never two. Path is mounted fresh (it's account data).
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { menu, toast, promptDialog, confirmDialog, closeFloating } from '../core/ui.js';
+import { menu, popover, toast, promptDialog, confirmDialog, closeFloating } from '../core/ui.js';
 import { store, uid } from '../core/util.js';
 import { openSpaceLibrary } from './zones.js';
 import { api, friendlyError } from '../data/api.js';
@@ -460,6 +460,28 @@ export function mountSidebar(ctx) {
     let adding = null;             // { parent } — the inline "new chat" field is open under this section
     let renaming = null;           // { kind: 'entry' | 'sec', id } — renaming in place
     const remember = () => store.set(vmem, { cat, open, sideHidden });
+    // Nov 29e — Sidebar icon size: entry logos and avatars (profile pictures in Network too) from the compact
+    // 20 px up to 48 px; rows grow with them. Saved on your account.
+    const IC_MIN = 20, IC_MAX = 48;
+    const icSize = () => Math.min(IC_MAX, Math.max(IC_MIN, Number(getPref('sbvIconSize', IC_MIN)) || IC_MIN));
+    const applyIc = (px = icSize()) => v.style.setProperty('--sbv-ic', `${px}px`);
+    applyIc();
+    function iconSizer(anchor) {
+      const val = h('b', { class: 'sbv-icsz-val' }, `${icSize()} px`);
+      const inp = h('input', { type: 'range', min: IC_MIN, max: IC_MAX, step: 1, value: icSize(), 'aria-label': 'Sidebar icon size' });
+      let t = 0;
+      inp.addEventListener('input', () => {
+        const px = Number(inp.value);
+        val.textContent = `${px} px`;
+        applyIc(px); // live in the list
+        clearTimeout(t); t = setTimeout(() => setPref('sbvIconSize', px).catch(() => {}), 400);
+      });
+      inp.addEventListener('keydown', (e) => e.stopPropagation());
+      popover(anchor, h('div', { class: 'pop sbv-icsz' },
+        h('div', { class: 'sbv-icsz-head' }, h('span', { class: 'pop-label' }, 'Sidebar icon size'), val),
+        inp,
+        h('div', { class: 'sbv-icsz-ends', 'aria-hidden': 'true' }, h('span', {}, 'Compact'), h('span', {}, `${IC_MAX} px`))), { side: 'right', align: 'start', gap: 10 });
+    }
     // Nov 25 — subsections fold away (the toggle beside each one); remembered on this device.
     const foldKey = `architect.sb.folded.${me.id}`;
     const folded = new Set(store.get(foldKey, []) || []);
@@ -493,6 +515,7 @@ export function mountSidebar(ctx) {
 
     // The chat pane is a standard Variables object, driven from here (on whichever source is current).
     const chatTools = h('span', { class: 'sbv-chattools' });
+    const chatToggle = h('span', { class: 'sbv-chattoggle' }); // Nov 29e: the side chat's Show / Hide, right of Shared
     const chatHost = h('div', { class: 'sbv-chat' });
     const organHost = h('div', { class: 'sbv-organs', hidden: true });
     let chatCtl = null, chatKey = null;
@@ -502,7 +525,7 @@ export function mountSidebar(ctx) {
       try { chatCtl?.destroy?.(); } catch {}
       chatHost.replaceChildren();
       chatKey = key;
-      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, source: S() });
+      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S() });
       return chatCtl;
     }
     const side = h('aside', { class: 'sbv-side' });
@@ -592,7 +615,7 @@ export function mountSidebar(ctx) {
       }, icon(s.share?.item ? 'users' : 'lock', 15), h('span', {}, s.share?.item ? 'SHARED' : 'PRIVATE'))
         : s?.organs ? h('span', { class: 'sbv-share is-ro', title: 'The Organ chats are private to you' }, icon('lock', 15), h('span', {}, 'PRIVATE'))
           : isForeign() ? h('span', { class: 'sbv-share is-ro' }, icon('users', 15), h('span', {}, `SHARED BY ${(foreignItem()?.data?.owner || '').toUpperCase()}`)) : null;
-      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '');
+      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
     }
     // Spaces are added from a right-click on the row of tiles.
     top.addEventListener('contextmenu', (e) => {
@@ -620,7 +643,10 @@ export function mountSidebar(ctx) {
       list = h('div', { class: 'sbv-list', role: 'list' });
       // Nov 28: the space's Library — every chat's Zone Cubes on one zoomable map (shared spaces share it).
       const libBtn = rootId() && !isOrgans() ? h('button', { type: 'button', class: 'icon-btn sm sbv-libbtn', 'aria-label': 'Library — Zone Cubes', 'data-tip': 'Library', 'data-tip-pos': 'bottom', onclick: () => openSpaceLib() }, icon('layers', 16)) : null;
-      side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick, libBtn, sideToggle()), list, mapCard(), sizer);
+      // Nov 29e: no map preview at the bottom — the list uses the sidebar's full height. (Open map stays in the
+      // space's menu.)
+      side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick, libBtn, sideToggle()), list, sizer);
+      destroyMini();
       paintList();
     }
     let list = null;
@@ -857,6 +883,7 @@ export function mountSidebar(ctx) {
       main.querySelector('.sbv-blank')?.remove();
       if (isOrgans()) {
         chatHost.hidden = true; organHost.hidden = false;
+        chatToggle.replaceChildren();
         chatTools.replaceChildren(h('button', { type: 'button', class: 'sbv-icon', title: 'Organs options', 'aria-label': 'Organs options', onclick: (e) => ensureOrgans().options(e.currentTarget) }, icon('more', 14)));
         ensureOrgans();
         return;
@@ -866,7 +893,7 @@ export function mountSidebar(ctx) {
       const ctl = ensureChat();
       chatHost.hidden = !x;
       if (!x) {
-        chatTools.replaceChildren();
+        chatTools.replaceChildren(); chatToggle.replaceChildren();
         main.append(blank(rootId() ? (sideHidden ? 'Open the sidebar to pick a chat.' : 'Pick a chat on the left — or make a new one.') : 'Right-click the top bar to add a space.'));
         return;
       }
@@ -926,6 +953,7 @@ export function mountSidebar(ctx) {
         s.img ? { label: 'Remove cover', icon: 'eyeOff', onSelect: () => patchSec(s.id, { img: null }) } : null,
         theirs ? null : { label: s.share?.item ? 'Make private' : 'Share with your Space', icon: s.share?.item ? 'lock' : 'users', onSelect: () => toggleShare(s) },
         { label: 'Open map', icon: 'grid', onSelect: () => openMap('compact') },
+        { label: 'Sidebar icon size…', icon: 'image', onSelect: () => iconSizer(anchor instanceof Element ? anchor : side.querySelector('.sbv-spacepick') || side) },
         '-',
         undoItem(),
         theirs ? null : { label: 'New space…', icon: 'plus', onSelect: newCategory },

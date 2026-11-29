@@ -13,6 +13,7 @@ import {
 } from './kami-brain.js';
 import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine, microphones, micTest, previewVoice, VOICE_CHOICES } from './kami-voice.js';
 import * as kv from './kami-voice.js';
+import { libraryMeta } from './kami-library.js';
 
 // css/kami.css, loaded once next to the app's own styles
 (() => {
@@ -51,7 +52,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30n';
+export const KAMI_BUILD = '2026-11-30u';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -194,7 +195,8 @@ export function mountKami({ me } = {}) {
     if (m.role === 'user') return el('div', { class: 'km-msg is-me' }, el('div', { class: 'km-bubble', text: m.content }));
     if (m.role === 'error') return el('div', { class: 'km-msg is-err' }, el('div', { class: 'km-err', text: m.content }),
       m.retry ? el('button', { type: 'button', class: 'km-link', text: 'Retry', onclick: () => send(m.retry, { retry: true }) }) : null);
-    return el('div', { class: 'km-msg is-kami' }, richText(m.content), goChips(m.go));
+    return el('div', { class: 'km-msg is-kami' }, richText(m.content),
+      m.lib?.length ? el('div', { class: 'km-lib', text: `Library · ${m.lib.join(' · ')}` }) : null, goChips(m.go));
   }
   function paint() {
     list.replaceChildren(...(log.length ? log.map(row) : [el('div', { class: 'km-empty' },
@@ -247,7 +249,7 @@ export function mountKami({ me } = {}) {
         if (getSettings().speak || spoken) speak(reply.replace(/ › /g, ', '));
         return;
       }
-      const { context, searched, top } = await knowledgeFor(text, history);
+      const { context, searched, top, library } = await knowledgeFor(text, history);
       const voice = getSettings().speak || spoken ? speakLive() : null;
       // Nov 30: the answer streams in as it's written
       const paintLive = () => {
@@ -269,7 +271,10 @@ export function mountKami({ me } = {}) {
       const acts = parseActions(answer);
       const named = (top || []).filter((t) => said.includes(t.where) || said.includes(t.where.split(' › ').pop()));
       const go = acts.length ? [] : named.length ? named.slice(0, 3) : (top || []).slice(0, 2);
-      add({ role: 'assistant', content: said, searched, go });
+      // Nov 30 (t): show the lessons he drew on (the ones his answer names; else the best match)
+      const libNamed = (library || []).filter((l) => said.toLowerCase().includes(l.split(' › ').pop().toLowerCase()));
+      const lib = [...new Set(libNamed.length ? libNamed : (library || []).slice(0, 1))].slice(0, 3);
+      add({ role: 'assistant', content: said, searched, go, lib });
       setState('idle');
       voice?.done(said.replace(/ › /g, ', '));
       // his hands: carry out what he said he'd do
@@ -319,6 +324,7 @@ export function mountKami({ me } = {}) {
   let savedTimer = 0;
   function buildSettings() {
     const s = getSettings();
+    const libLine = el('p', { class: 'km-note km-libstat', text: 'Library: checking…' });
     const saved = el('span', { class: 'km-saved', 'aria-live': 'polite' });
     const flash = () => { saved.textContent = 'Saved'; clearTimeout(savedTimer); savedTimer = setTimeout(() => { saved.textContent = ''; }, 1400); };
     const save = (patch) => { saveSettings(patch); flash(); };
@@ -518,7 +524,10 @@ export function mountKami({ me } = {}) {
         toggleRow('Sync settings to my account', 'On: add keys once, every device has them.', s.sync !== false, (v) => save({ sync: v })),
         el('div', { class: 'km-actions' },
           el('button', { type: 'button', class: 'km-btn is-danger', text: 'Clear conversation', onclick: () => { log = []; writeLog(log); paint(); showSettings(false); } }))),
-      el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }));
+      el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }),
+      libLine);
+    libraryMeta().then((m) => { libLine.textContent = `Library: ${m.docs.length.toLocaleString()} lessons loaded ✓`; libLine.classList.add('is-ok'); })
+      .catch(() => { libLine.textContent = 'Library: not found on the site — upload the kami-kb folder.'; libLine.classList.add('is-bad'); });
   }
 
   // ── open / close ──

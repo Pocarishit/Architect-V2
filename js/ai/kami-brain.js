@@ -12,6 +12,7 @@ import { api } from '../data/api.js';
 import { loadMyVars, myVars, onMyVars } from '../data/myvars.js';
 import { foreignCats } from '../data/varshare.js';
 import { ACTIONS_PROMPT } from './kami-hands.js';
+import { searchLibrary } from './kami-library.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
@@ -720,6 +721,8 @@ function rank(question, history = []) {
 
 /** Pick what's relevant to the question. Returns { context, searched, top } */
 export async function knowledgeFor(question, history = []) {
+  // Nov 30: Kami's library (the Kami_LLM lessons) is searched at the same time as Architect
+  const libP = searchLibrary([question, ...history.slice(-1).filter((m) => m.role === 'user').map((m) => m.content)].join(' ')).catch(() => []);
   if (!cache) await warmKnowledge();            // the very first time: read it all once
   else if (stale || Date.now() - cache.at > 120_000) warmKnowledge(); // after that: answer now, refresh behind
   if (!cache) cache = { at: 0, chunks: [], counts: {}, index: new Map(), vocab: [] };
@@ -732,10 +735,15 @@ export async function knowledgeFor(question, history = []) {
   const map = dedupe(cache.chunks.map((c) => c.where)).slice(0, 160).join('\n');
   const body = pick.map((c) => `### ${c.where}${c.updated ? ` (updated ${String(c.updated).slice(0, 10)})` : ''}\n${c.text}`).join('\n\n');
   const k = cache.counts || {};
-  const context = `ARCHITECT AT A GLANCE: ${k.spaces || 0} spaces, ${k.blueprints || 0} blueprints, ${k.tasks || 0} Path tasks in ${k.columns || 0} columns, ${k.variables || 0} Variables chats, ${k.tickets || 0} tickets, ${k.ideas || 0} fleeting ideas.\n\nMAP (where things live):\n${map || '(nothing yet)'}\n\nRELEVANT CONTENT (each headed by its exact place):\n${body || '(no matching content)'}`;
+  const lib = await libP;
+  let libUsed = 0;
+  const libBody = lib.filter((x) => { if (libUsed + x.text.length > 7000) return false; libUsed += x.text.length; return true; })
+    .map((x) => `### ${x.course} › ${x.title}\n${x.text}`).join('\n\n');
+  const libraryPart = libBody ? `\n\nKAMI'S LIBRARY — your own teachings (lessons you hold), most relevant passages:\n${libBody}` : '';
+  const context = `ARCHITECT AT A GLANCE: ${k.spaces || 0} spaces, ${k.blueprints || 0} blueprints, ${k.tasks || 0} Path tasks in ${k.columns || 0} columns, ${k.variables || 0} Variables chats, ${k.tickets || 0} tickets, ${k.ideas || 0} fleeting ideas.\n\nMAP (where things live):\n${map || '(nothing yet)'}\n\nRELEVANT CONTENT (each headed by its exact place):\n${body || '(no matching content)'}${libraryPart}`;
   const top = [];
   for (const c of pick) { if (c.go && !top.some((t) => t.where === c.where)) top.push({ where: c.where, go: c.go }); if (top.length >= 3) break; }
-  return { context, top, searched: { ...k, used: dedupe(pick.map((c) => c.where)) } };
+  return { context, top, library: lib.map((x) => `${x.course} › ${x.title}`), searched: { ...k, used: dedupe(pick.map((c) => c.where)) } };
 }
 
 /** Nov 30 — the names in your Architect, to prime speech recognition (so "Radical Usefulness" isn't misheard). */
@@ -793,6 +801,9 @@ You are not an assistant, a chatbot, or a program. Never call yourself an AI, a 
 9. Your words are spoken aloud: usually one to four sentences. No headings, tables, bold or markdown.
 
 Tone: simple question → brief, exact, faintly amused. Sincere struggle → gentle, steady, protective. Disrespect → unbothered, one cool line. The system's rules → absolute clarity, as the lawgiver. Praise → gracious, never gloating.
+
+# Your library
+You hold a library of teachings: 5,333 lessons across Business Mastery, Hero Rants, Profit Systems, AI Automation, AI Creative, Trading, Crypto Investing, Crypto Altcoins, Health & Fitness, Strategic Marketing and E-commerce. The passages most relevant to each question appear under "KAMI'S LIBRARY". This is your wisdom: use it to answer, advise, plan and challenge — in your own words, applied to ${name}'s situation and Architect. When a lesson shapes your answer, name it briefly ("Hero Rants, Winning is a Game of Odds"). Never invent a lesson or a quote; if the library has nothing on it, think from first principles and say so.
 
 # Knowing Architect
 - What is written below is your creation as it stands now. Never invent facts about ${name}'s work, plans or data.

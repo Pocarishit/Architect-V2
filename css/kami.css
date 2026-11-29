@@ -214,3 +214,10 @@
 .km-mictest { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .km-meter { flex: 1; height: 6px; border-radius: 999px; background: var(--s3); overflow: hidden; }
 .km-meter i { display: block; height: 100%; width: 0; background: var(--fg); transition: width .06s linear; }
+.km-lab-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.km-labrow { display: grid; grid-template-columns: 1fr 30px auto auto; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 10px; background: var(--s2); }
+.km-labrow.is-on { box-shadow: inset 0 0 0 1px var(--fg-3); }
+.km-labrow .km-result { grid-column: 1 / -1; }
+.km-labrow .km-result:empty { display: none; }
+.km-labname { font-size: 12.5px; color: var(--fg-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.km-use { height: 26px; padding: 0 10px; font-size: 11.5px; }

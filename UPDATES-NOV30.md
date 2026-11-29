@@ -93,3 +93,8 @@ What was wrong (followed a word from the mic to Whisper):
 4. The browser's weaker recogniser ran alongside and showed its guesses — removed; Whisper's live text shows instead (about once a second).
 5. A new mic isn't always the one Chrome uses → Settings → Speech to text → Microphone: pick it, watch the level meter, press "Test microphone" and see exactly what Kami heard.
 Also: "I heard nothing" now tells you to check the microphone instead of failing silently.
+
+## Nov 30m — Kami's voice lab
+- Settings → Voice now lists every voice Kami can use (Gemini: Algenib, Gacrux, Charon, Orus, Alnilam, Rasalgethi · Groq: Daniel, Austin, Troy). ▶ plays it with Kami's effect, "raw" plays it without, "Use" makes it his voice.
+- If a voice service refuses (no key, out of quota, Groq terms not accepted) the row says so right there.
+- Default Gemini voice is now Algenib (gravelly) instead of Charon.

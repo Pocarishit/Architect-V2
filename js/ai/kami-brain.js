@@ -24,7 +24,7 @@ export const DEFAULTS = {
   voiceStyle: 'male, middle-aged, very low pitch',
   voiceSpeed: 0.92,
   voiceSource: 'auto', // auto (Gemini → VoiceStudio → browser) | gemini | studio | browser
-  geminiVoice: 'Charon',
+  geminiVoice: 'Algenib',
   voiceDepth: 0.9, // (unused since Nov 30)
   voiceRate: 1.15, // Nov 30: how fast Kami talks (pitch unchanged)
   nickname: '', // what Kami calls you
@@ -59,7 +59,9 @@ export function getSettings() {
   if ((settings.godV || 0) < 1) { settings.organs = true; settings.godV = 1; }
   // Nov 30: the most accurate Whisper for the final pass (hearing fix)
   if (settings.godV < 2) { settings.sttModel = 'whisper-large-v3'; settings.godV = 2; }
+  if (settings.godV < 4) { if (!settings.geminiVoice || settings.geminiVoice === 'Charon') settings.geminiVoice = 'Algenib'; }
   if (settings.godV < 3) { if (settings.voicePitch == null || Number(settings.voicePitch) === -3) settings.voicePitch = -4; settings.godV = 3; }
+  if (settings.godV < 4) settings.godV = 4;
   return settings;
 }
 export function saveSettings(patch) {

@@ -11,7 +11,7 @@ import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
-import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine, microphones, micTest } from './kami-voice.js';
+import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine, microphones, micTest, previewVoice, VOICE_CHOICES } from './kami-voice.js';
 import * as kv from './kami-voice.js';
 
 // css/kami.css, loaded once next to the app's own styles
@@ -51,7 +51,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30l';
+export const KAMI_BUILD = '2026-11-30m';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -421,8 +421,28 @@ export function mountKami({ me } = {}) {
         toggleRow('Speak replies', 'Kami reads each answer aloud. Voice questions are always answered aloud.', s.speak, (v) => { save({ speak: v }); if (!v) stopSpeaking(); }),
         select('Voice source', s.voiceSource || 'auto', [['auto', 'Auto — Groq (fastest), then Gemini, then browser'], ['groq', 'Groq voice (fastest)'], ['gemini', 'Gemini voice'], ['studio', 'VoiceStudio (on this PC)'], ['browser', 'Browser voice']], (v) => { save({ voiceSource: v }); paintSource(v); }),
         select('Depth', String(s.voicePitch ?? -4), [['-4', 'God (default)'], ['-3', 'Deep'], ['-5', 'Deeper'], ['-7', 'Abyss'], ['-2', 'A little deeper'], ['0', 'Natural']], (v) => save({ voicePitch: Number(v) })),
-        select('Groq voice', s.groqVoice || 'troy', [['troy', 'Troy — deep, steady'], ['daniel', 'Daniel — calm'], ['austin', 'Austin — warm'], ['autumn', 'Autumn'], ['diana', 'Diana'], ['hannah', 'Hannah']], (v) => save({ groqVoice: v })),
-        geminiBox,
+        (() => {
+          // Nov 30 — the voice lab: hear every voice Kami can use, with and without his effect, and pick one
+          const lab = el('div', { class: 'km-lab-list' });
+          const isOn = (c) => { const st = getSettings(); return st.voiceSource === c.engine && (c.engine === 'groq' ? st.groqVoice : st.geminiVoice) === c.voice; };
+          const paintLab = () => lab.replaceChildren(...VOICE_CHOICES.map((c) => {
+            const res = el('div', { class: 'km-result', 'aria-live': 'polite' });
+            const play = (raw) => async (e) => {
+              const b = e.currentTarget; b.disabled = true; res.dataset.ok = ''; res.textContent = raw ? 'Playing the raw voice…' : 'Playing with Kami’s effect…';
+              const r = await previewVoice({ engine: c.engine, voice: c.voice, raw });
+              b.disabled = false; res.dataset.ok = r.ok ? '1' : '0';
+              res.textContent = r.ok ? (raw ? 'Raw voice, no effect.' : `With effect: ${r.fx}`) : r.error;
+            };
+            return el('div', { class: `km-labrow${isOn(c) ? ' is-on' : ''}` },
+              el('span', { class: 'km-labname', text: c.label }),
+              el('button', { type: 'button', class: 'km-ibtn', title: 'Play with Kami’s effect', 'aria-label': `Play ${c.voice} with effect`, onclick: play(false) }, ic('play', 13)),
+              el('button', { type: 'button', class: 'km-link', text: 'raw', title: 'Play without the effect', onclick: play(true) }),
+              el('button', { type: 'button', class: 'km-btn km-use', text: isOn(c) ? 'In use' : 'Use', disabled: isOn(c), onclick: () => { save(c.engine === 'groq' ? { voiceSource: 'groq', groqVoice: c.voice } : { voiceSource: 'gemini', geminiVoice: c.voice }); paintLab(); } }),
+              res);
+          }));
+          paintLab();
+          return el('div', { class: 'km-field' }, el('span', { class: 'km-lab', text: 'Kami’s voice — press ▶ to hear, Use to choose' }), lab);
+        })(),
         studioBox,
         field('Speed (1 normal · 1.15 default · 1.6 fastest)', s.voiceRate ?? 1.15, (v) => save({ voiceRate: Math.min(1.6, Math.max(0.8, Number(v) || 1.15)) }), { type: 'number', step: '0.05', min: '0.8', max: '1.6' }),
         el('div', { class: 'km-actions' },

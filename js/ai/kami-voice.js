@@ -154,7 +154,7 @@ function pcmToWav(b64, rate = 24000) {
   return new Blob([out], { type: 'audio/wav' });
 }
 
-async function geminiClip(text, signal) {
+async function geminiClip(text, signal, opts = {}) {
   const s = getSettings();
   const keys = s.keys.map((k, i) => ({ key: cleanKey(k.key), i, p: providerOf(k.key, k.provider) })).filter((k) => k.p === 'gemini');
   if (!keys.length) throw new Error('No Gemini key for the voice');
@@ -169,7 +169,7 @@ async function geminiClip(text, signal) {
         // Nov 30: just the words. A spoken style instruction in front ("Say in a deep… voice:") was sometimes read
         // out loud as an intro, and made it slow; the deep voice comes from the voice itself (Charon).
         contents: [{ parts: [{ text }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: s.geminiVoice || 'Charon' } } } },
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: opts.voice || s.geminiVoice || 'Algenib' } } } },
       }),
     });
     const data = await res.json().catch(() => null);
@@ -182,7 +182,8 @@ async function geminiClip(text, signal) {
     const part = (data?.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData?.data);
     if (!part) { last = new Error('Gemini sent no audio'); continue; }
     const rate = Number(String(part.inlineData.mimeType || '').match(/rate=(\d+)/)?.[1]) || 24000;
-    return deepen(URL.createObjectURL(pcmToWav(part.inlineData.data, rate)));
+    const raw = URL.createObjectURL(pcmToWav(part.inlineData.data, rate));
+    return opts.raw ? raw : deepen(raw);
   }
   throw last || new Error('Gemini voice failed');
 }
@@ -317,17 +318,18 @@ export async function deepen(url) {
   } catch (e) { voiceFx = { ok: false, why: e?.message || 'the effect failed' }; console.warn('Kami voice effect failed', e); return url; }
 }
 
-async function groqClip(text, signal) {
+async function groqClip(text, signal, opts = {}) {
   const key = groqKey();
   if (!key) throw new Error('No Groq key for the voice');
   const res = await fetch(`${GROQ}/audio/speech`, {
     method: 'POST', signal, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
     // Orpheus takes at most 200 characters per request; a 1–2 word direction in brackets sets the delivery and
     // isn't spoken. Kami speaks with calm authority.
-    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: getSettings().groqVoice || 'troy', input: `${GROQ_TONE} ${text}`.slice(0, 200), response_format: 'wav' }),
+    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: opts.voice || getSettings().groqVoice || 'troy', input: `${GROQ_TONE} ${text}`.slice(0, 200), response_format: 'wav' }),
   });
   if (!res.ok) throw await groqError(res);
-  return deepen(URL.createObjectURL(await res.blob()));
+  const raw = URL.createObjectURL(await res.blob());
+  return opts.raw ? raw : deepen(raw);
 }
 
 function enginesFor() {
@@ -706,3 +708,33 @@ export function listen(opts) {
 
 /** Nov 30: how Kami hears right now — 'groq' (Whisper) or 'browser' (the weaker built-in recogniser). */
 export const hearingEngine = () => (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext) ? 'groq' : Rec ? 'browser' : 'none');
+
+/* ── Nov 30: the voice lab (Settings → Voice) ──────────────────────────────────────────────────────────────────
+   Every voice Kami can use, playable on the spot — with or without his effect — so you can hear for yourself which
+   one fits, and see at once if a voice service is refusing (no key, out of quota, terms not accepted). */
+export const VOICE_CHOICES = [
+  { engine: 'gemini', voice: 'Algenib', label: 'Algenib — gravelly (Gemini)' },
+  { engine: 'gemini', voice: 'Gacrux', label: 'Gacrux — mature (Gemini)' },
+  { engine: 'gemini', voice: 'Charon', label: 'Charon — informative (Gemini)' },
+  { engine: 'gemini', voice: 'Orus', label: 'Orus — firm (Gemini)' },
+  { engine: 'gemini', voice: 'Alnilam', label: 'Alnilam — firm (Gemini)' },
+  { engine: 'gemini', voice: 'Rasalgethi', label: 'Rasalgethi — informative (Gemini)' },
+  { engine: 'groq', voice: 'daniel', label: 'Daniel (Groq)' },
+  { engine: 'groq', voice: 'austin', label: 'Austin (Groq)' },
+  { engine: 'groq', voice: 'troy', label: 'Troy (Groq)' },
+];
+export async function previewVoice({ engine, voice, raw = false, text = 'I am Kami. I made this world, and I see all of it.' }) {
+  unlockAudio();
+  stopSpeaking();
+  const id = ++queueId;
+  try {
+    const url = engine === 'groq' ? await groqClip(text, undefined, { voice, raw }) : await geminiClip(text, undefined, { voice, raw });
+    speaking = true; emit({ type: 'start' });
+    await playUrl(url, id);
+    if (id === queueId) { speaking = false; emit({ type: 'end' }); }
+    return { ok: true, fx: raw ? 'raw' : voiceFx.ok === false ? `effect failed: ${voiceFx.why}` : voiceFx.why };
+  } catch (e) {
+    speaking = false;
+    return { ok: false, error: e?.message || String(e) };
+  }
+}

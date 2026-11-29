@@ -11,6 +11,29 @@ function stem(w) {
   for (const suf of ['ingly', 'edly', 'ing', 'ed', 'es', 's', 'ly']) if (w.endsWith(suf) && w.length - suf.length >= 3) return w.slice(0, -suf.length);
   return w;
 }
+// Nov 30 (w): what people say → what the lessons say. Phrases are joined first, then each word brings its kin.
+const PHRASES = [[/\b(burn(?:t|ed|ing)?\s*out|burnt|burned out)\b/g, 'burnout'], [/\bworn\s*out\b/g, 'exhausted'], [/\bgive\s*up\b/g, 'quit'], [/\bside\s*hustle\b/g, 'business'], [/\bput(?:ting)?\s*off\b/g, 'procrastinate']];
+const KIN_WORDS = [
+  ['burnout', 'burnt', 'exhausted', 'tired', 'rest', 'recovery'], ['tired', 'exhausted', 'energy', 'sleep'], ['exhausted', 'tired', 'burnout'],
+  ['lazy', 'procrastination', 'procrastinate', 'discipline'], ['procrastinate', 'procrastination', 'procrastinating', 'lazy', 'distraction', 'discipline'],
+  ['procrastination', 'procrastinate', 'lazy', 'discipline'], ['motivation', 'motivated', 'discipline'], ['unmotivated', 'motivation', 'discipline'],
+  ['quit', 'quitting', 'persevere'], ['depressed', 'depression', 'sad', 'lonely'], ['sad', 'depressed'], ['stress', 'stressed', 'anxiety', 'pressure'],
+  ['anxious', 'anxiety', 'stress', 'fear'], ['fear', 'scared', 'courage'], ['money', 'cash', 'income'], ['broke', 'money', 'poor'],
+  ['clients', 'client', 'customers', 'prospects'], ['customers', 'clients'], ['sell', 'sales', 'closing'], ['sales', 'sell', 'closing'],
+  ['focus', 'distraction', 'attention'], ['gym', 'workout', 'training'], ['workout', 'gym', 'training'], ['diet', 'eating', 'food', 'nutrition'], ['fat', 'weight', 'diet'],
+];
+const KIN = {};
+for (const [k, ...rest] of KIN_WORDS) KIN[stem(k)] = [...new Set([k, ...rest].map(stem))];
+// words about asking, not about the subject ("what does the Kami LLM say about…")
+const QUERY_STOP = new Set(['kami', 'llm', 'library', 'lesson', 'lesson', 'teach', 'say', 'said', 'tell', 'hello', 'hi', 'hey', 'yo', 'sup', 'please', 'explain', 'mean', 'means', 'feel', 'handle', 'deal', 'keep', 'help', 'need', 'give', 'show', 'something', 'anything', 'architect', 'thank', 'thanks'].map(stem));
+export function queryTerms(question) {
+  let q = norm(question);
+  for (const [re, to] of PHRASES) q = q.replace(re, to);
+  const base = libTokens(q).filter((w) => !QUERY_STOP.has(w));
+  const out = [];
+  for (const w of base) { out.push(w); for (const k of KIN[w] || KIN[`${w}e`] || []) out.push(k); }
+  return [...new Set(out)].slice(0, 32);
+}
 export const libTokens = (s) => (norm(s).match(/[a-z0-9]+/g) || []).filter((w) => w.length > 1 && !STOP.has(w)).map(stem);
 
 // Nov 30 (s): v4 — compressed and cut into ~1 MB files (GitHub's web uploader refused the big ones): meta.bin, index-N.bin
@@ -69,13 +92,15 @@ function postings(bytes) {
 const dec = new TextDecoder();
 
 /** The best passages for a question: [{ course, title, id, text, score }] (empty when nothing really matches). */
-export async function searchLibrary(question, { k = 6, min = 12 } = {}) {
-  const terms = [...new Set(libTokens(question))].slice(0, 24);
+export async function searchLibrary(question, { k = 6, min = 10 } = {}) {
+  const terms = queryTerms(question);
   if (!terms.length) return [];
   // Nov 30 (v): the built-in library + every knowledge pack added in Kami settings, best passages first
   const [own, packs] = await Promise.all([searchBuiltIn(terms, { k, min }).catch(() => []), searchPacks(terms, { k, min }).catch(() => [])]);
   const seen = new Set();
-  return [...own, ...packs].sort((a, b) => b.score - a.score)
+  const all = [...own, ...packs].sort((a, b) => b.score - a.score);
+  const bar = Math.max(min, (all[0]?.score || 0) * 0.45); // Nov 30 (w): keep what's close to the best match
+  return all.filter((x) => x.score >= bar)
     .filter((x) => { const key = `${x.title}|${x.text.slice(0, 80)}`; if (seen.has(key)) return false; seen.add(key); return true; }) // same lesson in two places
     .slice(0, k);
 }

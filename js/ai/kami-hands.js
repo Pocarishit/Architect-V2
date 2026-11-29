@@ -323,6 +323,12 @@ export function parseActions(text) {
     return (Array.isArray(raw) ? raw : [raw]).filter((a) => a && typeof a.do === 'string' && HANDLERS[a.do]).slice(0, 20);
   } catch { return []; }
 }
+/** Nov 30 (w): Kami asking to search his library: [{ do:"library", q }] */
+export function parseLookups(text) {
+  const m = String(text || '').match(FENCE);
+  if (!m) return [];
+  try { const raw = JSON.parse(m[1].trim()); return (Array.isArray(raw) ? raw : [raw]).filter((a) => a?.do === 'library' && String(a.q || '').trim()).slice(0, 2); } catch { return []; }
+}
 export const needsConfirm = (a) => DANGER.has(a.do);
 const describe = (a) => ({
   delete_task: `Delete the task “${a.task}”`, delete_chat: `Delete the chat “${a.chat}”`,

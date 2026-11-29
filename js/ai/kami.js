@@ -6,14 +6,14 @@
 // Shortcut: Ctrl/⌘ + Shift + K. Esc closes.
 import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
-import { parseActions, runActions, spokenPart, quickCommand } from './kami-hands.js';
+import { parseActions, parseLookups, runActions, spokenPart, quickCommand } from './kami-hands.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
 } from './kami-brain.js';
 import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlockAudio, listen, canListen, studioReachable, listenLevel, testGroqKey, hearingEngine, microphones, micTest, previewVoice, VOICE_CHOICES } from './kami-voice.js';
 import * as kv from './kami-voice.js';
-import { libraryMeta } from './kami-library.js';
+import { libraryMeta, searchLibrary } from './kami-library.js';
 import { listPacks, addPack, removePack, setPackOn } from './kami-packs.js';
 
 // css/kami.css, loaded once next to the app's own styles
@@ -53,7 +53,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30v';
+export const KAMI_BUILD = '2026-11-30w';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -263,9 +263,20 @@ export function mountKami({ me } = {}) {
         if (stick) list.scrollTop = list.scrollHeight;
         if (state === 'thinking') setState('idle', '');
       };
-      const { text: answer } = await complete(systemPrompt(context, me), [...history, { role: 'user', content: text }], {
+      const ask = (ctx) => complete(systemPrompt(ctx, me), [...history, { role: 'user', content: text }], {
         onText: (t) => { liveText = spokenPart(t); voice?.update(liveText.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
       });
+      let { text: answer } = await ask(context);
+      // Nov 30 (w): the passages he was shown didn't cover it — he searches his library himself, then answers
+      const lookups = parseLookups(answer);
+      let looked = [];
+      if (lookups.length) {
+        setState('thinking', 'Searching the library…');
+        looked = (await Promise.all(lookups.map((a) => searchLibrary(String(a.q), { k: 6, min: 6 }).catch(() => [])))).flat();
+        const body = looked.length ? looked.map((x) => `### ${x.course} › ${x.title}\n${x.text}`).join('\n\n').slice(0, 12000) : '(your library holds nothing on this)';
+        liveText = '';
+        ({ text: answer } = await ask(`${context}\n\nLIBRARY SEARCH — you searched for: ${lookups.map((a) => a.q).join('; ')}\n${body}\n\nAnswer now from these passages (name the lesson you use). Do not search again.`));
+      }
       cancelAnimationFrame(raf); live?.remove();
       // Open buttons: the places the answer names first, then the best matches
       const said = spokenPart(answer) || 'Done.';
@@ -273,8 +284,9 @@ export function mountKami({ me } = {}) {
       const named = (top || []).filter((t) => said.includes(t.where) || said.includes(t.where.split(' › ').pop()));
       const go = acts.length ? [] : named.length ? named.slice(0, 3) : (top || []).slice(0, 2);
       // Nov 30 (t): show the lessons he drew on (the ones his answer names; else the best match)
-      const libNamed = (library || []).filter((l) => said.toLowerCase().includes(l.split(' › ').pop().toLowerCase()));
-      const lib = [...new Set(libNamed.length ? libNamed : (library || []).slice(0, 1))].slice(0, 3);
+      const libAll = [...looked.map((x) => `${x.course} › ${x.title}`), ...(library || [])];
+      const libNamed = libAll.filter((l) => said.toLowerCase().includes(l.split(' › ').pop().toLowerCase()));
+      const lib = [...new Set(libNamed.length ? libNamed : libAll.slice(0, 1))].slice(0, 3);
       add({ role: 'assistant', content: said, searched, go, lib });
       setState('idle');
       voice?.done(said.replace(/ › /g, ', '));

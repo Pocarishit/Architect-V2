@@ -4,7 +4,7 @@
 //    grounded and the request stays small.
 // 2) Who answers: up to five API keys, used in order. When one runs out (quota / rate limit) or is refused,
 //    Kami moves to the next and remembers which one is working. Keys are detected from their prefix:
-//    AIza… Gemini · nvapi-… NVIDIA · sk-ant-… Claude · gsk_… Groq · sk-or-… OpenRouter · sk-… OpenAI.
+//    AIza… / AQ.… Gemini · nvapi-… NVIDIA · sk-ant-… Claude · gsk_… Groq · sk-or-… OpenRouter · sk-… OpenAI.
 //    Nov 29h: Gemini and NVIDIA pick their newest chat model by themselves ("auto"); NVIDIA goes through
 //    /api/kami on your Vercel site, because NVIDIA's API refuses calls made straight from a browser.
 import { api } from '../data/api.js';
@@ -37,7 +37,7 @@ export function getSettings() {
   const saved = read(SKEY, {});
   const cfg = (window.ARCHITECT_CONFIG || {}).kami || {};
   settings = { ...DEFAULTS, ...saved };
-  const keys = Array.from({ length: 5 }, (_, i) => ({ key: '', model: '', ...(saved.keys?.[i] || {}) }));
+  const keys = Array.from({ length: 5 }, (_, i) => ({ key: '', model: '', provider: '', ...(saved.keys?.[i] || {}) }));
   // config.js → ARCHITECT_CONFIG.kami = { keys: ['AIza…', 'sk-…'], voiceUrl: '…' } fills any empty slot
   (cfg.keys || []).forEach((k, i) => { if (i < 5 && !keys[i].key) keys[i] = typeof k === 'string' ? { key: k, model: '' } : { key: k.key || '', model: k.model || '' }; });
   settings.keys = keys;
@@ -68,10 +68,13 @@ export const PROVIDERS = {
   openrouter: { label: 'OpenRouter', model: 'openrouter/auto' },
   openai: { label: 'OpenAI', model: 'gpt-4.1-mini' },
 };
-export function providerOf(key) {
-  const k = String(key || '').trim();
+export const cleanKey = (key) => String(key || '').replace(/^["'\s]+|["'\s,;]+$/g, '').replace(/\s+/g, '');
+export function providerOf(key, forced) {
+  if (forced && PROVIDERS[forced]) return cleanKey(key) ? forced : null;
+  const k = cleanKey(key);
   if (!k) return null;
-  if (k.startsWith('AIza')) return 'gemini';
+  // Gemini: classic keys start with AIza; Google AI Studio now issues "auth keys" that start with AQ.
+  if (k.startsWith('AIza') || k.startsWith('AQ.')) return 'gemini';
   if (k.startsWith('nvapi-')) return 'nvidia';
   if (k.startsWith('sk-ant-')) return 'anthropic';
   if (k.startsWith('gsk_')) return 'groq';
@@ -222,10 +225,10 @@ async function ask(provider, key, model, system, messages) {
 /** Send a tiny request with one slot's key. → { ok, model, message } */
 export async function testSlot(i) {
   const k = getSettings().keys[i];
-  const p = providerOf(k?.key);
-  if (!p) return { ok: false, message: k?.key ? 'Unknown key type.' : 'Empty.' };
+  const p = providerOf(k?.key, k?.provider);
+  if (!p) return { ok: false, message: k?.key ? 'Unknown key type — pick the service from the menu on the right.' : 'Empty.' };
   try {
-    const r = await ask(p, k.key.trim(), (k.model || '').trim(), 'Reply with the single word: ready', [{ role: 'user', content: 'Status?' }]);
+    const r = await ask(p, cleanKey(k.key), (k.model || '').trim(), 'Reply with the single word: ready', [{ role: 'user', content: 'Status?' }]);
     resetSlot(i);
     return { ok: true, model: r.model, message: r.text ? `Works · ${r.model}` : `Answered empty · ${r.model}` };
   } catch (e) {
@@ -240,8 +243,8 @@ const setRotation = (r) => write(RKEY, r);
 export function resetSlot(i) { const r = rotation(); delete r.cool[i]; delete r.dead[i]; setRotation(r); }
 export function slotStatus(i) {
   const s = getSettings().keys[i];
-  if (!s?.key?.trim()) return 'empty';
-  if (!providerOf(s.key)) return 'unknown';
+  if (!cleanKey(s?.key)) return 'empty';
+  if (!providerOf(s.key, s.provider)) return 'unknown';
   const r = rotation();
   if (r.dead[i]) return 'refused';
   if (r.cool[i] && r.cool[i] > Date.now()) return 'resting';
@@ -251,7 +254,7 @@ export function slotStatus(i) {
 /** Ask the first working key; rotate on quota / refusal. Returns { text, slot, provider }. */
 export async function complete(system, messages) {
   const keys = getSettings().keys;
-  const usable = keys.map((k, i) => ({ ...k, i, p: providerOf(k.key) })).filter((k) => k.p);
+  const usable = keys.map((k, i) => ({ ...k, key: cleanKey(k.key), i, p: providerOf(k.key, k.provider) })).filter((k) => k.p);
   if (!usable.length) throw new KeyError('Add an API key in Kami’s settings first.', 'nokey', 0);
   const r = rotation();
   const start = Math.max(0, usable.findIndex((k) => k.i === r.active));

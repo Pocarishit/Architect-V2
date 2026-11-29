@@ -6,7 +6,7 @@
 // into sentences; the next one is generated while the current one plays, so Kami starts talking quickly.
 // If VoiceStudio can't be reached, Kami says so (a chip in the panel) and uses the deepest browser voice
 // instead — never silently. Listening uses the browser's speech recognition (Chrome / Edge).
-import { getSettings, providerOf, geminiModel } from './kami-brain.js';
+import { getSettings, providerOf, geminiModel, cleanKey } from './kami-brain.js';
 
 let ctx = null, analyser = null, audio = null, buf = null;
 let synthLevel = 0, synthTimer = 0;
@@ -135,7 +135,7 @@ function speakBrowser(parts, id) {
 const TTS_COOL = 'architect.kami.ttscool';
 const coolMap = () => { try { return JSON.parse(localStorage.getItem(TTS_COOL)) || {}; } catch { return {}; } };
 const setCool = (m) => { try { localStorage.setItem(TTS_COOL, JSON.stringify(m)); } catch {} };
-export const hasGeminiKey = () => getSettings().keys.some((k) => providerOf(k.key) === 'gemini');
+export const hasGeminiKey = () => getSettings().keys.some((k) => providerOf(k.key, k.provider) === 'gemini');
 
 function pcmToWav(b64, rate = 24000) {
   const bin = atob(b64);
@@ -152,7 +152,7 @@ function pcmToWav(b64, rate = 24000) {
 
 async function geminiClip(text, signal) {
   const s = getSettings();
-  const keys = s.keys.map((k, i) => ({ key: (k.key || '').trim(), i })).filter((k) => providerOf(k.key) === 'gemini');
+  const keys = s.keys.map((k, i) => ({ key: cleanKey(k.key), i, p: providerOf(k.key, k.provider) })).filter((k) => k.p === 'gemini');
   if (!keys.length) throw new Error('No Gemini key for the voice');
   const cool = coolMap();
   let last = null;

@@ -214,15 +214,21 @@ export function mountKami({ me } = {}) {
 
     const testers = [];
     const keyRows = s.keys.map((k, i) => {
-      const chip = el('span', { class: 'km-chip' });
+      const chip = el('select', { class: 'km-chip', 'aria-label': `Service for key ${i + 1}`, title: 'Detected automatically — pick one if it’s wrong' },
+        el('option', { value: '', text: '—' }), Object.entries(PROVIDERS).map(([id, p]) => el('option', { value: id, text: p.label.toUpperCase() })));
       const dot = el('i', { class: 'km-dot' });
       const keyIn = el('input', { class: 'km-in', type: 'password', value: k.key || '', placeholder: `Key ${i + 1}`, autocomplete: 'off', spellcheck: 'false', 'aria-label': `API key ${i + 1}` });
       const modelIn = el('input', { class: 'km-in km-model', type: 'text', value: k.model || '', autocomplete: 'off', spellcheck: 'false', 'aria-label': `Model for key ${i + 1}` });
       const eyeBtn = el('button', { type: 'button', class: 'km-ibtn', 'aria-label': 'Show key', title: 'Show / hide' }, ic('eye', 14));
       eyeBtn.addEventListener('click', () => { keyIn.type = keyIn.type === 'password' ? 'text' : 'password'; });
       const paintRow = () => {
-        const p = providerOf(keyIn.value);
-        chip.textContent = p ? PROVIDERS[p].label.toUpperCase() : keyIn.value.trim() ? 'UNKNOWN' : '—';
+        const forced = getSettings().keys[i]?.provider || '';
+        const p = providerOf(keyIn.value, forced);
+        // shows what's in use; an unrecognised key shows UNKNOWN until you pick its service
+        if (!chip.querySelector('option[value="?"]')) chip.prepend(el('option', { value: '?', text: 'UNKNOWN', hidden: true }));
+        chip.value = p || (keyIn.value.trim() ? '?' : '');
+        chip.classList.toggle('is-unknown', !p && !!keyIn.value.trim());
+        chip.classList.toggle('is-forced', !!forced);
         modelIn.placeholder = p ? `model: ${PROVIDERS[p].model}` : 'model (optional)';
         const st = slotStatus(i);
         dot.dataset.s = st;
@@ -231,7 +237,7 @@ export function mountKami({ me } = {}) {
       const commit = () => {
         const keys = getSettings().keys.map((x) => ({ ...x }));
         const changed = keys[i].key !== keyIn.value.trim();
-        keys[i] = { key: keyIn.value.trim(), model: modelIn.value.trim() };
+        keys[i] = { key: keyIn.value.trim(), model: modelIn.value.trim(), provider: keys[i].provider || '' };
         save({ keys }); if (changed) { resetSlot(i); forgetModels(); result.textContent = ''; } paintRow();
       };
       const result = el('div', { class: 'km-result', 'aria-live': 'polite' });
@@ -242,6 +248,13 @@ export function mountKami({ me } = {}) {
         result.dataset.ok = r.ok ? '1' : '0'; result.textContent = r.message; paintRow();
       });
       keyIn.addEventListener('change', commit); modelIn.addEventListener('change', commit);
+      chip.addEventListener('change', () => {
+        const keys = getSettings().keys.map((x) => ({ ...x }));
+        // choosing the detected service again clears the override
+        const auto = providerOf(keyIn.value);
+        keys[i] = { ...keys[i], provider: chip.value && chip.value !== '?' && chip.value !== auto ? chip.value : '' };
+        save({ keys }); resetSlot(i); forgetModels(); result.textContent = ''; paintRow();
+      });
       keyIn.addEventListener('input', paintRow);
       paintRow();
       return el('div', { class: 'km-keyrow' }, el('span', { class: 'km-num', text: String(i + 1) }), dot, keyIn, eyeBtn, chip, modelIn, result);
@@ -283,7 +296,7 @@ export function mountKami({ me } = {}) {
         el('button', { type: 'button', class: 'km-back', onclick: () => showSettings(false) }, ic('chevronLeft', 16), 'Back'), saved),
       el('section', { class: 'km-sec' },
         el('h3', { text: 'API KEYS' }),
-        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. Gemini, NVIDIA, Claude, OpenAI, Groq and OpenRouter keys are detected automatically, and Gemini / NVIDIA pick their newest model by themselves. Saved on this device.' }),
+        el('p', { class: 'km-note', text: 'Used in order. When one runs out, Kami switches to the next. The service is detected from the key (Gemini AIza… or AQ.…, NVIDIA, Claude, OpenAI, Groq, OpenRouter); if it shows UNKNOWN, pick it from the menu. Gemini and NVIDIA pick their newest model by themselves. Saved on this device.' }),
         el('div', { class: 'km-keys' }, keyRows),
         el('div', { class: 'km-actions' },
           el('button', { type: 'button', class: 'km-btn', text: 'Test keys', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; await Promise.all(testers.map((t) => t())); b.disabled = false; } }))),

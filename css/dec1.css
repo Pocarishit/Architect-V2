@@ -1,0 +1,22 @@
+/* Dec 1 — Variables sidebar scales with its own width (--sbv-k is set from the sidebar's width: 1 at ≤250px,
+   up to 2.6 on a big screen). Names, headings, icons and row heights grow together, so the sidebar reads well at
+   any size of the box it sits in. */
+.sbv-side { --sbv-k: 1; min-width: 0; }
+.sbv-side .sbv-spacebar { min-height: calc(56px * var(--sbv-k)); padding: 0 calc(12px * var(--sbv-k)); }
+.sbv-side .sbv-spacepick { font-size: calc(19px * var(--sbv-k)); }
+.sbv-side .sbv-list { padding: calc(10px * var(--sbv-k)) calc(10px * var(--sbv-k)) calc(14px * var(--sbv-k)); gap: calc(2px * var(--sbv-k)); }
+.sbv-side .sbv-row {
+  min-height: calc(34px * var(--sbv-k)); gap: calc(8px * var(--sbv-k));
+  padding: 0 calc(10px * var(--sbv-k)) 0 calc((12px + var(--d, 0) * 18px) * var(--sbv-k));
+  font-size: calc(13.5px * var(--sbv-k)); border-radius: calc(8px * var(--sbv-k));
+}
+.sbv-side .sbv-row.is-nested::before { left: calc((12px + (var(--d, 1) - 1) * 18px + 2px) * var(--sbv-k)); }
+.sbv-side .sbv-group { min-height: calc(36px * var(--sbv-k)); gap: calc(6px * var(--sbv-k)); padding: 0 calc(8px * var(--sbv-k)) 0 calc((4px + var(--d, 0) * 18px) * var(--sbv-k)); }
+.sbv-side .sbv-group .sbv-group-name { font-size: calc(14px * var(--sbv-k)); }
+.sbv-side .sbv-group .sbv-fold { width: calc(18px * var(--sbv-k)); height: calc(18px * var(--sbv-k)); }
+.sbv-side .sbv-group .sbv-group-add { width: calc(22px * var(--sbv-k)); height: calc(22px * var(--sbv-k)); }
+.sbv-side .sbv-group svg, .sbv-side .sbv-spacebar svg, .sbv-side .sbv-row svg { width: calc(1em + 0px); height: auto; min-width: 12px; }
+.sbv-vars .sbv-side .sbv-thumb { width: calc(var(--sbv-ic) * var(--sbv-k)); height: calc(var(--sbv-ic) * var(--sbv-k)); border-radius: calc(var(--sbv-ic) * var(--sbv-k) * .25); }
+.sbv-vars .sbv-side .sbv-row { min-height: max(calc(34px * var(--sbv-k)), calc((var(--sbv-ic) + 10px) * var(--sbv-k))); }
+.sbv-vars .sbv-side .sbv-group { min-height: max(calc(36px * var(--sbv-k)), calc((var(--sbv-ic) + 10px) * var(--sbv-k))); }
+.sbv-side .sbv-div { margin: calc(8px * var(--sbv-k)) calc(6px * var(--sbv-k)); }

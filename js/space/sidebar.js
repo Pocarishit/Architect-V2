@@ -524,28 +524,46 @@ export function mountSidebar(ctx) {
     const main = h('div', { class: 'sbv-main' }, top, chatHost, organHost);
     const mapLayer = h('div', { class: 'sbv-map', hidden: true });
     v.append(side, main, mapLayer);
-    // Nov 27 — drag the sidebar's right edge to make it wider or narrower (remembered on your account). A wider
-    // sidebar shows more of each name; the hierarchy and layout don't change. The edge never opens a menu.
-    const SW = [180, 520];
-    const applySideW = () => { const w0 = Number(getPref('sbvSideW', 0)) || 0; side.style.width = w0 ? `${Math.min(SW[1], Math.max(SW[0], w0))}px` : ''; };
+    // Nov 27 — drag the sidebar's right edge to make it wider or narrower (remembered on your account).
+    // Dec 1 — the sidebar is a share of the Variables box, not a fixed width: make Architect (or the window)
+    // bigger and it grows with it. Drag it to any size between 12% and 75%. Everything inside — names, headings,
+    // icons, row heights — scales with the sidebar's width (--sbv-k), so a wide sidebar is readable, not tiny.
+    const SR = [0.12, 0.75], SR0 = 0.24, MINPX = 150;
+    const vW = () => v.getBoundingClientRect().width || window.innerWidth;
+    const sideR = () => {
+      const r = Number(getPref('sbvSideR', 0)) || 0;
+      if (r) return r;
+      const px = Number(getPref('sbvSideW', 0)) || 0; // a width saved before Dec 1 → the same share of today's box
+      return px ? Math.min(SR[1], Math.max(SR[0], px / Math.max(600, vW()))) : SR0;
+    };
+    const clampR = (r) => Math.min(SR[1], Math.max(SR[0], r));
+    const setSideR = (r) => { side.style.width = `max(${MINPX}px, ${(clampR(r) * 100).toFixed(2)}%)`; };
+    const applySideW = () => setSideR(sideR());
     applySideW();
+    const scaleSide = () => {
+      const w = side.getBoundingClientRect().width;
+      if (!w) return;
+      side.style.setProperty('--sbv-k', Math.min(2.6, Math.max(1, w / 250)).toFixed(3));
+    };
+    if (window.ResizeObserver) new ResizeObserver(scaleSide).observe(side);
     const sizer = h('div', { class: 'sbv-side-sizer', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat sidebar', tabindex: 0, title: 'Drag to resize · double-click to reset' });
     sizer.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
     sizer.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault(); e.stopPropagation();
-      const x0 = e.clientX, w0 = side.getBoundingClientRect().width;
+      const x0 = e.clientX, w0 = side.getBoundingClientRect().width, W = vW();
       sizer.setPointerCapture(e.pointerId); sizer.classList.add('is-drag');
-      const mv = (ev) => { side.style.width = `${Math.round(Math.min(SW[1], Math.max(SW[0], w0 + ev.clientX - x0)))}px`; };
-      const up = () => { sizer.removeEventListener('pointermove', mv); sizer.removeEventListener('pointerup', up); sizer.classList.remove('is-drag'); setPref('sbvSideW', Math.round(side.getBoundingClientRect().width)).catch(() => {}); window.dispatchEvent(new Event('resize')); };
+      let r = w0 / W;
+      const mv = (ev) => { r = clampR((w0 + ev.clientX - x0) / W); setSideR(r); };
+      const up = () => { sizer.removeEventListener('pointermove', mv); sizer.removeEventListener('pointerup', up); sizer.classList.remove('is-drag'); setPref('sbvSideR', Number(r.toFixed(4))).catch(() => {}); window.dispatchEvent(new Event('resize')); };
       sizer.addEventListener('pointermove', mv); sizer.addEventListener('pointerup', up);
     });
-    sizer.addEventListener('dblclick', () => { setPref('sbvSideW', 0).catch(() => {}); side.style.width = ''; });
+    sizer.addEventListener('dblclick', () => { setPref('sbvSideR', SR0).catch(() => {}); setSideR(SR0); });
     sizer.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
-      const w1 = Math.min(SW[1], Math.max(SW[0], side.getBoundingClientRect().width + (e.key === 'ArrowLeft' ? -16 : 16)));
-      side.style.width = `${w1}px`; setPref('sbvSideW', Math.round(w1)).catch(() => {});
+      const r1 = clampR(side.getBoundingClientRect().width / vW() + (e.key === 'ArrowLeft' ? -0.02 : 0.02));
+      setSideR(r1); setPref('sbvSideR', Number(r1.toFixed(4))).catch(() => {});
     });
     // Right-click on the sidebar's empty background: the current space's own menu (New chat first). Chats and
     // subsections keep their own menus.

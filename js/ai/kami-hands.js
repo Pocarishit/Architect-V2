@@ -7,7 +7,8 @@ import { api } from '../data/api.js';
 import { uid } from '../core/util.js';
 import { myVars, myVarsSource, loadMyVars } from '../data/myvars.js';
 import { foreignCats, sharedSource } from '../data/varshare.js';
-import { invalidateKnowledge, getSettings, saveSettings } from './kami-brain.js';
+import { invalidateKnowledge } from './kami-brain.js';
+import { learn, unlearn, mind, myId } from './kami-mind.js';
 
 /* ---------------- the protocol, for the system prompt ---------------- */
 export const ACTIONS_PROMPT = `# Your hands
@@ -21,13 +22,13 @@ Actions (use the exact names you see in Architect; leave out fields you don't ne
 - add_column {name}
 - add_note {chat, text} — a note in a Variables chat · add_checklist {chat, title?, items:[text]} — a checklist note in a chat
 - create_chat {space, name, note?} — a new Variables chat in that space (or its section) · rename_chat {chat, name} · delete_chat {chat}
-- add_ideas {items:[text]} — Fleeting Ideas
 - create_blueprint {name, title?, checklist?:[text], notes?:[text]} · add_to_board {board ("space" = the Space on screen), title?, checklist?:[text], notes?:[text]}
 - radio {op:"play"|"pause"|"next"|"prev"|"song"|"volume"|"shuffle"|"loop"|"now", song?, volume?:0-100, on?} — the Space's Radio
 - timer {op:"set"|"start"|"pause"|"reset"|"add"|"stopwatch"|"setpoint", minutes?|seconds?|hours?} — the Space's Timer ("start" with a length sets and starts it)
 - theme {name:"dark"|"light"|"blueprint"|"clyde"|"graphite"}
 - go {view:"space"|"personal"|"variables"|"path"|"blueprints"} — switch what's on screen
-- remember {text} — archive something vital about the user or their world (kept across conversations) · forget {text} — erase an archived memory that is obsolete or wrong
+- remember {text, kind?:"vital"|"trait", about?:name} — keep in your memory something that will still matter in a month: a goal, decision, commitment or date (vital), or who someone is (trait). "about" = a person in the Space (default: the user). Never small talk, moods, or what's already in Architect. · forget {text} — erase a kept memory that is obsolete or wrong
+- Never write to Fleeting Moments (there is no action for it): they are the user's alone.
 - open {place} — take the user there
 Only act when asked or clearly implied. Never claim you did something without the block. Deleting asks the user to confirm.`;
 
@@ -231,14 +232,10 @@ const HANDLERS = {
     myVarsSource.set({ entries: (myVars().entries || []).filter((e) => e.id !== keep.id) });
     return { label: `Deleted the chat ${keep.name}`, undo: () => myVarsSource.set({ entries: [...(myVars().entries || []), keep], gone: (myVars().gone || []).filter((g) => g !== keep.id) }) };
   },
-  async add_ideas(a) {
-    try { await loadMyVars(); } catch {}
-    const now = Date.now();
-    const fresh = (a.items || []).map(String).filter(Boolean).slice(0, 30).map((text) => ({ id: uid(), text, by: meId(), t0: now, parked: false, mv: meId(), x: 0.1 + Math.random() * 0.8, y: 0.15 + Math.random() * 0.6, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.5) * 0.3 }));
-    if (!fresh.length) throw new Error('No ideas given.');
-    myVarsSource.set({ ideas: [...(myVars().ideas || []), ...fresh] });
-    const ids = new Set(fresh.map((q) => q.id));
-    return { label: `Dropped ${fresh.length} idea${fresh.length === 1 ? '' : 's'} into Fleeting Ideas`, go: { kind: 'space', mode: 'shared' }, undo: () => myVarsSource.set({ ideas: (myVars().ideas || []).filter((q) => !ids.has(q.id)) }) };
+  // Dec 1: Fleeting Moments are yours alone — Kami may read them but never adds one (an old reply asking still
+  // gets a clear no instead of writing)
+  async add_ideas() {
+    throw new Error('Fleeting Moments are yours alone — I don’t add to them.');
   },
   async create_blueprint(a) {
     const els = piecesAt({ x: 0, y: 0 }, { title: a.title || a.name, checklist: a.checklist || [], notes: a.notes || [] });
@@ -258,21 +255,25 @@ const HANDLERS = {
     const r = await addToBoard(target, { title: a.title, checklist: a.checklist || [], notes: a.notes || [] });
     return { label: `Added to ${name}`, go: target === 'space' ? { kind: 'space' } : { kind: 'board', id: target }, undo: r.undo };
   },
+  // Dec 1: memories go into Kami's mind (kami-mind.js) — only what's worth keeping, newest wins over a repeat
   async remember(a) {
-    const text = String(a.text || '').trim().slice(0, 400);
+    const text = String(a.text || '').trim();
     if (!text) throw new Error('Nothing to remember.');
-    const mem = getSettings().memory || [];
-    if (mem.some((m) => norm(m.text) === norm(text))) return { label: 'Already archived' };
-    const item = { id: uid(), text, at: Date.now() };
-    saveSettings({ memory: [...mem, item].slice(-200) });
-    return { label: `Archived: ${text}`, undo: () => saveSettings({ memory: (getSettings().memory || []).filter((m) => m.id !== item.id) }) };
+    let who = myId(), name;
+    if (a.about && !/^(me|myself|the user|user|you)$/i.test(String(a.about).trim())) {
+      const hit = best(Object.entries(mind().people).map(([id, p]) => ({ id, name: p.name })), a.about);
+      if (hit) { who = hit.id; name = hit.name; }
+    }
+    const kind = a.kind === 'trait' ? 'trait' : 'vital';
+    const r = learn({ who, name, text, kind });
+    if (!r.ok) throw new Error(r.why);
+    const list = () => mind().people[who][kind === 'trait' ? 'traits' : 'vital'];
+    return { label: `${r.replaced ? 'Updated' : kind === 'trait' ? 'Learned' : 'Archived'}: ${r.item.t}`, undo: () => { const l = list(); const i = l.findIndex((x) => x.id === r.item.id); if (i >= 0) l.splice(i, 1); } };
   },
   async forget(a) {
-    const mem = getSettings().memory || [];
-    const hit = best(mem, a.text, (m) => m.text);
-    if (!hit) throw new Error(`Nothing archived like “${a.text}”.`);
-    saveSettings({ memory: mem.filter((m) => m.id !== hit.id) });
-    return { label: `Erased: ${hit.text}`, undo: () => saveSettings({ memory: [...(getSettings().memory || []), hit] }) };
+    const hit = unlearn(String(a.text || ''));
+    if (!hit) throw new Error(`Nothing kept like “${a.text}”.`);
+    return { label: `Erased: ${hit.x.t}`, undo: () => hit.restore() };
   },
   async open(a) {
     return { label: `Opening ${a.place}`, open: a.place };

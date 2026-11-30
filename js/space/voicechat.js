@@ -39,9 +39,31 @@ export function waveIcon(size = 18) {
  */
 export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   const logKey = `architect.vc.log.${me?.id || 'me'}`;
+  const pendKey = `architect.vc.pending.${me?.id || 'me'}`;
   let dest = { kind: 'space' };
   let open = false;
-  const log = () => (store.get(logKey, []) || []).slice(-200);
+  // Dec 1 — the conversation clears every day (saves storage). Yesterday's messages aren't kept here: they wait
+  // in a small queue until Kami summarises the day into his mind (kami-mind.js), then they're gone for good.
+  // (The messages themselves still live where they were sent — the Space's Voice chat or the Variables chat.)
+  const today = () => new Date().toDateString();
+  function rollover() {
+    const all = store.get(logKey, []) || [];
+    const old = all.filter((m) => new Date(m.ts).toDateString() !== today());
+    if (!old.length) return all;
+    const keep = all.filter((m) => !old.includes(m));
+    // plain localStorage (JSON) — Kami's mind reads this key directly
+    let prev = []; try { prev = JSON.parse(localStorage.getItem(pendKey)) || []; } catch {}
+    const pend = [...prev, ...old.map((m) => ({ ts: m.ts, text: String(m.text || '').slice(0, 500), toLabel: m.toLabel || '' }))];
+    try { localStorage.setItem(pendKey, JSON.stringify(pend.slice(-400))); } catch {}
+    store.set(logKey, keep);
+    return keep;
+  }
+  const log = () => rollover().slice(-200);
+  let dayTimer = 0;
+  (function atMidnight() {
+    const d = new Date(); const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 5);
+    dayTimer = setTimeout(() => { rollover(); if (open) paintLog(); atMidnight(); }, next - d);
+  })();
 
   /* ---------- where you can send ---------- */
   const srcOf = (key) => (key === 'mine' ? myVarsSource : sharedSource(key));
@@ -165,7 +187,7 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   function paintLog() {
     const items = log();
     if (!items.length) {
-      list.replaceChildren(h('div', { class: 'vc-empty' }, waveIcon(22), h('b', {}, 'Voice Chat is ready'), h('span', {}, 'Use the box below to start.')));
+      list.replaceChildren(h('div', { class: 'vc-empty' }, waveIcon(22), h('b', {}, 'Voice Chat is ready'), h('span', {}, 'Use the box below to start. It clears each day.')));
       return;
     }
     list.replaceChildren(...items.map((m) => h('div', { class: 'vc-msg' },
@@ -241,6 +263,6 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
       b.classList.toggle('is-on', open);
       return b;
     },
-    destroy() { window.removeEventListener('keydown', onKey, true); panel.remove(); },
+    destroy() { window.removeEventListener('keydown', onKey, true); clearTimeout(dayTimer); panel.remove(); },
   };
 }

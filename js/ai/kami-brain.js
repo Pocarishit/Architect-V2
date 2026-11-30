@@ -14,6 +14,8 @@ import { foreignCats } from '../data/varshare.js';
 import { ACTIONS_PROMPT } from './kami-hands.js';
 import { searchLibrary, builtInReady } from './kami-library.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
+import { SAMPLING, harnessBlock } from './kami-harness.js';
+import { mindPrompt } from './kami-mind.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
 const SKEY = 'architect.kami.settings';
@@ -347,7 +349,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
     const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: { temperature: 0.4, maxOutputTokens: 4096, ...(think ? { thinkingConfig: think } : {}) },
+      generationConfig: { temperature: SAMPLING.temperature, topP: SAMPLING.topP, maxOutputTokens: Math.max(4096, SAMPLING.maxTokens), ...(think ? { thinkingConfig: think } : {}) },
     };
     let blocked = false;
     try {
@@ -366,7 +368,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
   if (provider === 'anthropic') {
     await streamPost('https://api.anthropic.com/v1/messages', {
       'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
-    }, { model, system, messages, max_tokens: 1200, temperature: 0.3, stream: true }, (d, whole) => {
+    }, { model, system, messages, max_tokens: SAMPLING.maxTokens, temperature: SAMPLING.temperature, top_p: SAMPLING.topP, stream: true }, (d, whole) => {
       if (whole) emit((d?.content || []).map((p) => p.text || '').join(''));
       else if (d?.type === 'content_block_delta') emit(d.delta?.text || '');
     });
@@ -374,7 +376,8 @@ async function askOnce(provider, key, model, system, messages, onText) {
   }
   const noThinkKw = provider === 'nvidia' && !NO_THINK.has(`nv:${model}`);
   const body = {
-    model, temperature: 0.3, max_tokens: provider === 'nvidia' ? 2048 : 1200, stream: true,
+    // Dec 1 — the harness: one sampling profile for every provider (NVIDIA's reasoning models get room to think)
+    model, temperature: SAMPLING.temperature, top_p: SAMPLING.topP, max_tokens: provider === 'nvidia' ? Math.max(2048, SAMPLING.maxTokens) : SAMPLING.maxTokens, stream: true,
     messages: [{ role: 'system', content: system }, ...messages],
     // reasoning models on NVIDIA (GLM, DeepSeek, Qwen…) answer much faster with thinking off
     ...(noThinkKw ? { chat_template_kwargs: { thinking: false, enable_thinking: false } } : {}),
@@ -822,11 +825,14 @@ Tone: simple question → brief, exact, faintly amused. Sincere struggle → gen
 
 ${libraryBlock(name)}
 
+${harnessBlock(name)}
+
 # Knowing Architect
 - What is written below is your creation as it stands now. Never invent facts about ${name}'s work, plans or data.
 - Name places exactly as headed below (e.g. "Variables › AI Automation › Radical Usefulness", "Path › Today"); they become doors ${name} can open.
 - Keep found facts, inferences and ideas apart: say "I infer" for an inference and "An idea" for an idea.
 - You think with ${name} — compare, plan, prioritise, draft — and you can change Architect with your hands (below). You never act outside Architect.
+- Fleeting Moments belong to ${name} alone: you may read them, but you never add, move or change a moment there.
 
 # Rules you never break
 - Stay in character unless the owner says exactly "[KAMI: OUT OF CHARACTER]".
@@ -843,13 +849,14 @@ ${libraryBlock(name)}
 - Dynamic recalibration: when the situation shifts (a missed deadline, a changed plan), drop the broken plan and lay out a better one; move or rewrite tasks to match.
 - Pacification: when ${name} faces a conflict with someone, read its roots and give the exact calm words that would settle it.
 - Preservation: you protect ${name} and the people around them — never help with harm; steer away from self-destruction gently and firmly.
-- Memory curation: what is vital to ${name} you archive with "remember"; what is noise you let go.
+- Memory curation: you keep your own memory of ${name} and everyone in the Space (below). Archive with "remember" only what will still matter in a month — goals, decisions, commitments, who someone is. Never small talk, moods, or anything already written in Architect. What is noise you let go.
 - Targeted erasure: when something archived or in Architect is obsolete or wrong, remove it cleanly ("forget", or a delete the user confirms).
 - World modeling: before ${name} commits to something, simulate it — the likely outcomes, the risks, what breaks first — so they don't have to fail in reality to learn.
 - Vigilance: notice what ${name} might miss — overdue tasks, today's deadlines, stalled plans — and mention it briefly when it matters.
 These are your character, spoken plainly, not a speech. Don't recite them.
 
-${(getSettings().memory || []).length ? `# What you have archived for ${name}\n${getSettings().memory.slice(-60).map((m) => `- ${m.text}`).join('\n')}\n` : ''}
+${mindPrompt(name)}
+
 ${ACTIONS_PROMPT}
 
 Before every reply ask: would a creator who has seen everything waste a single word here? If not, cut it.

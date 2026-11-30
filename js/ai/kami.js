@@ -15,6 +15,8 @@ import { speak, speakLive, stopSpeaking, voiceLevel, isSpeaking, onVoice, unlock
 import * as kv from './kami-voice.js';
 import { libraryMeta, searchLibrary } from './kami-library.js';
 import { listPacks, addPack, removePack, setPackOn } from './kami-packs.js';
+import { loadMind, watchPath, digest, mindStats, forgetItem, myId, scanPath } from './kami-mind.js';
+import { enforce, audit, wantsList, REPAIR } from './kami-harness.js';
 
 // css/kami.css, loaded once next to the app's own styles
 (() => {
@@ -53,7 +55,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-11-30w';
+export const KAMI_BUILD = '2026-12-01';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -207,7 +209,7 @@ export function mountKami({ me } = {}) {
         el('button', { type: 'button', class: 'km-sug', text: q, onclick: () => send(q) }))))]));
     list.scrollTop = list.scrollHeight;
   }
-  const add = (m) => { log.push(m); if (m.role !== 'error') writeLog(log.filter((x) => x.role !== 'error')); list.querySelector('.km-empty')?.remove(); list.append(row(m)); list.scrollTop = list.scrollHeight; };
+  const add = (m) => { m.at ||= Date.now(); log.push(m); if (m.role !== 'error') writeLog(log.filter((x) => x.role !== 'error')); list.querySelector('.km-empty')?.remove(); list.append(row(m)); list.scrollTop = list.scrollHeight; };
 
   let lastSent = { text: '', at: 0 };
   let warnedEars = false;
@@ -251,6 +253,7 @@ export function mountKami({ me } = {}) {
         return;
       }
       const { context, searched, top, library } = await knowledgeFor(text, history);
+      const listOk = wantsList(text); // the harness keeps lists only when one was asked for
       const voice = getSettings().speak || spoken ? speakLive() : null;
       // Nov 30: the answer streams in as it's written
       const paintLive = () => {
@@ -264,7 +267,7 @@ export function mountKami({ me } = {}) {
         if (state === 'thinking') setState('idle', '');
       };
       const ask = (ctx) => complete(systemPrompt(ctx, me), [...history, { role: 'user', content: text }], {
-        onText: (t) => { liveText = spokenPart(t); voice?.update(liveText.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
+        onText: (t) => { liveText = enforce(spokenPart(t), { listOk }); if (audit(liveText) === 'identity') liveText = ''; else voice?.update(liveText.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
       });
       let { text: answer } = await ask(context);
       // Nov 30 (w): the passages he was shown didn't cover it — he searches his library himself, then answers
@@ -277,9 +280,17 @@ export function mountKami({ me } = {}) {
         liveText = '';
         ({ text: answer } = await ask(`${context}\n\nLIBRARY SEARCH — you searched for: ${lookups.map((a) => a.q).join('; ')}\n${body}\n\nAnswer now from these passages (name the lesson you use). Do not search again.`));
       }
+      // Dec 1 — the harness: a reply that broke character (or came back empty) is rewritten once, quietly
+      const broke = audit(spokenPart(answer)) || (!spokenPart(answer) && !parseActions(answer).length ? 'empty' : '');
+      if (broke) {
+        try { stopSpeaking(); } catch {}
+        liveText = '';
+        const fixed = await complete(systemPrompt(context, me), [...history, { role: 'user', content: text }, { role: 'assistant', content: answer || '(nothing)' }, { role: 'user', content: REPAIR(broke) }]).catch(() => null);
+        if (fixed?.text && !audit(spokenPart(fixed.text))) { answer = fixed.text; voice?.cancel(); if (getSettings().speak || spoken) speak(enforce(spokenPart(answer), { listOk }).replace(/ › /g, ', ')); }
+      }
       cancelAnimationFrame(raf); live?.remove();
       // Open buttons: the places the answer names first, then the best matches
-      const said = spokenPart(answer) || 'Done.';
+      const said = enforce(spokenPart(answer), { listOk }) || 'Done.';
       const acts = parseActions(answer);
       const named = (top || []).filter((t) => said.includes(t.where) || said.includes(t.where.split(' › ').pop()));
       const go = acts.length ? [] : named.length ? named.slice(0, 3) : (top || []).slice(0, 2);
@@ -289,7 +300,7 @@ export function mountKami({ me } = {}) {
       const lib = [...new Set(libNamed.length ? libNamed : libAll.slice(0, 1))].slice(0, 3);
       add({ role: 'assistant', content: said, searched, go, lib });
       setState('idle');
-      voice?.done(said.replace(/ › /g, ', '));
+      if (!broke) voice?.done(said.replace(/ › /g, ', '));
       // his hands: carry out what he said he'd do
       if (acts.length) {
         const out = await runActions(acts.filter((a) => a.do !== 'open'));
@@ -567,15 +578,22 @@ export function mountKami({ me } = {}) {
         select('Model (final pass)', s.sttModel || 'whisper-large-v3', [['whisper-large-v3', 'Whisper Large v3 — most accurate'], ['whisper-large-v3-turbo', 'Whisper Large v3 Turbo — fastest']], (v) => save({ sttModel: v })),
         select('Language', s.sttLang ?? 'en', [['en', 'English'], ['', 'Detect automatically'], ['tl', 'Filipino'], ['ja', 'Japanese'], ['es', 'Spanish']], (v) => save({ sttLang: v }))),
       el('section', { class: 'km-sec' },
-        el('h3', { text: 'WHAT KAMI REMEMBERS' }),
+        el('h3', { text: 'KAMI’S MIND' }),
+        el('p', { class: 'km-note', text: 'What Kami keeps about you and the people in your Space — only what matters. Each new day he summarises yesterday (your Path, your talks with him, Voice Chat) and lets the rest go.' }),
         (() => {
           const box = el('div', { class: 'km-mem' });
           const paintMem = () => {
-            const mem = getSettings().memory || [];
-            box.replaceChildren(...(mem.length ? mem.slice().reverse().map((m) => el('div', { class: 'km-memrow' }, el('span', { text: m.text }),
-              el('button', { type: 'button', class: 'km-ibtn', 'aria-label': 'Forget this', title: 'Forget', onclick: () => { save({ memory: (getSettings().memory || []).filter((x) => x.id !== m.id) }); paintMem(); } }, ic('close', 12))))
-              : [el('p', { class: 'km-note', text: 'Nothing yet. Tell Kami "remember …" and it stays here, on your account.' })]));
+            const st = mindStats();
+            const rows = (items, kind) => items.slice().reverse().map((m) => el('div', { class: 'km-memrow' }, el('span', { text: m.t }),
+              el('button', { type: 'button', class: 'km-ibtn', 'aria-label': 'Forget this', title: 'Forget', onclick: () => { forgetItem(myId(), kind, m.id); setTimeout(paintMem, 50); } }, ic('close', 12))));
+            box.replaceChildren(
+              el('div', { class: 'km-memhead', text: `TRAITS · ${st.traits.length}` }),
+              ...(st.traits.length ? rows(st.traits, 'traits') : [el('p', { class: 'km-note', text: 'He learns who you are as you go.' })]),
+              el('div', { class: 'km-memhead', text: `VITAL · ${st.vital.length}` }),
+              ...(st.vital.length ? rows(st.vital, 'vital') : [el('p', { class: 'km-note', text: 'Tell Kami "remember …" — he keeps it if it will still matter in a month.' })]),
+              el('p', { class: 'km-note', text: `${st.days} day${st.days === 1 ? '' : 's'} summarised · ${st.months} month${st.months === 1 ? '' : 's'} folded · ${st.people} ${st.people === 1 ? 'person' : 'people'} · ${(st.bytes / 1024).toFixed(1)} KB${st.waiting ? ` · ${st.waiting} day${st.waiting === 1 ? '' : 's'} waiting to be summarised` : ''}` }));
           };
+          loadMind().then(paintMem);
           paintMem();
           return box;
         })()),
@@ -603,6 +621,7 @@ export function mountKami({ me } = {}) {
       eye.start(); wave.start();
       if (!list.childElementCount) paint();
       warmKnowledge(); // read Architect in the background while you type
+      scanPath();
       if (!settingsOpen) setTimeout(() => input.focus({ preventScroll: true }), 60);
     } else {
       stopEars?.(); stopSpeaking();
@@ -618,6 +637,14 @@ export function mountKami({ me } = {}) {
   window.addEventListener('keydown', onKey);
 
   syncSettingsIn().then((r) => { paintSpeak(); if (r === 'pulled' && settingsOpen) buildSettings(); });
+  // Dec 1 — Kami's mind: watch the Path for what moves, and once a day summarise yesterday (quietly, in the
+  // background, with whichever key answers) — then the raw material goes
+  const nightShift = () => { if (!busy && !document.hidden) digest((sys, msgs) => complete(sys, msgs)).catch(() => {}); };
+  loadMind().then(() => {
+    watchPath();
+    setTimeout(nightShift, 20_000);
+    setInterval(nightShift, 30 * 60_000);
+  }).catch(() => {});
   // read Architect quietly once the app has settled, so even the first question is answered fast
   (window.requestIdleCallback || ((f) => setTimeout(f, 2500)))(() => warmKnowledge(), { timeout: 6000 });
   paint();

@@ -241,3 +241,6 @@
 .km-packmsg { margin-top: 8px; }
 .km-packmsg[data-ok="1"] { color: var(--fg); }
 .km-packmsg[data-ok="0"] { color: #e5484d; }
+/* Dec 1 — Kami's mind in settings */
+.km-memhead { margin: 8px 0 2px; font: 700 10.5px/1.2 var(--f-mono, ui-monospace, monospace); letter-spacing: .12em; color: var(--fg-3); }
+.km-memhead:first-child { margin-top: 0; }

@@ -210,8 +210,12 @@ export function mountRadio(body, el, w) {
     }, 9000);
   }
   const songName = (vid) => queue().find((q) => q.vid === vid)?.title || 'this song';
+  // Dec 1: only speak up when YOU just picked the song. Opening Architect (autoplay blocked, a dead shared
+  // song, a slow load) stays silent — no "Couldn't play…" toast, no error card; a song reached on its own is
+  // simply skipped.
   function showFail(vid, reason) {
     clearTimeout(watchT);
+    if (Date.now() - pickAt > 12000) return;
     failed = { vid, reason };
     try { player.pauseVideo?.(); } catch {}
     toast(`Couldn’t play “${songName(vid)}” — ${reason}`, { tone: 'error', ms: 5000 });

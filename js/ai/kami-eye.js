@@ -6,6 +6,10 @@
 // while listening and spins faster while thinking. 'mini' is the same eye, small, for the floating button;
 // 'wave' is the Voice Mode strip: a few soft wave strands that swell while Kami speaks or listens.
 // Cheap on purpose: one ImageData blit per frame, DPR capped, frame-rate capped, paused while hidden.
+// Dec 1 — thinking: the eye opens into the thinking orb (your orb GIF read into ASCII, kami-think-data.js). The
+// pupil widens, then the orb blooms out from the centre, cell by cell, and pulses while Kami thinks; when the
+// answer starts, it folds back into the centre and the eye re-forms around it. Stillness (from Kami's library):
+// while Kami listens or speaks his gaze holds steady on you — no darting — and settles back to centre.
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FONT = 'ui-monospace,"SF Mono",Menlo,Consolas,"Courier New",monospace';
@@ -36,6 +40,28 @@ function noise(x, y, z) {
   return (y0 + (y1 - y0) * fz) / 255;
 }
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/* ---------- the thinking orb (decoded once, on first use) ---------- */
+let thinkData = null, thinkLoading = null;
+function loadThink() {
+  if (thinkData || thinkLoading) return thinkLoading;
+  thinkLoading = (async () => {
+    try {
+      if (typeof DecompressionStream !== 'function') return null;
+      const { THINK, THINK_B64 } = await import('./kami-think-data.js');
+      const bin = Uint8Array.from(atob(THINK_B64), (c) => c.charCodeAt(0));
+      const ds = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
+      const buf = new Uint8Array(await new Response(ds).arrayBuffer());
+      if (buf.length !== THINK.cols * THINK.rows * THINK.frames) return null;
+      thinkData = { ...THINK, buf };
+    } catch { thinkData = null; }
+    return thinkData;
+  })();
+  return thinkLoading;
+}
+// the orb's outer ring in the GIF sits at ~0.84 of its half-width; in eye space it lands at ~0.96
+const ORB_R = 0.84 / 0.96;
+const hash2 = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /* ---------- theme colour ---------- */
 function fgRGB(node) {
@@ -155,6 +181,8 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
   const IR = mini ? 0.46 : 0.42;
   let gx = 0, gy = 0, tgx = 0, tgy = 0, mouseT = -99, nextSacc = 0;
   let pupil = 0.165, constrict = 0, lv = 0, lastBeat = 0, now = Math.random() * 50;
+  let tm = 0, thinkT = 0; // Dec 1: how far the eye has turned into the thinking orb (0..1), and the orb's own clock
+  loadThink();
   let waves = [];
   let EV = 0, ED = -1;
 
@@ -221,19 +249,27 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     // a loud beat while speaking sends a ripple through the web
     if (st === 'speaking' && target > 0.42 && t - lastBeat > 0.32) { lastBeat = t; waves.push({ t0: t, a: Math.min(1, target) }); }
     // gaze: the pointer if it moved lately, otherwise little saccades (quicker while thinking)
-    if (t - mouseT > 2.5 && t > nextSacc) {
+    // Dec 1 — stillness: listening or speaking, he holds your eye (centre, no saccades); idle, he looks around
+    // slowly and deliberately
+    const still = st === 'speaking' || st === 'listening';
+    if (still && t - mouseT > 1.2) { tgx *= 0.9; tgy *= 0.9; nextSacc = t + 1.5; }
+    else if (t - mouseT > 2.5 && t > nextSacc) {
       const a = rnd() * 6.28, m = rnd() < 0.3 ? 0 : 0.03 + rnd() * 0.08;
       tgx = Math.cos(a) * m; tgy = Math.sin(a) * m * 0.8;
-      nextSacc = t + (st === 'thinking' ? 0.3 + rnd() * 0.6 : 0.8 + rnd() * 2.6);
+      nextSacc = t + (st === 'thinking' ? 0.3 + rnd() * 0.6 : 1.4 + rnd() * 3.2);
     }
-    const gk = 1 - Math.exp(-dt * 18);
+    const gk = 1 - Math.exp(-dt * (still ? 6 : 18));
     gx += (tgx - gx) * gk; gy += (tgy - gy) * gk;
     // pupil: breathing, light reflex, tight while listening, wide on loud speech
     constrict *= Math.exp(-dt * 0.9);
     if (st === 'listening') constrict = Math.max(constrict, 0.55);
-    const pT = (0.165 + 0.022 * Math.sin(t * 0.6) + 0.012 * Math.sin(t * 1.7 + 1)) * (1 - 0.45 * constrict) * (1 + 0.35 * lv);
+    // Dec 1 — thinking: ease into the orb (≈0.7 s) and back out (≈0.9 s); the pupil opens wide on the way
+    const tTarget = st === 'thinking' && thinkData ? 1 : 0;
+    tm += (tTarget - tm) * (1 - Math.exp(-dt * (tTarget ? 2.3 : 2.1)));
+    if (tm < 0.002 && !tTarget) { tm = 0; thinkT = 0; } else thinkT += dt;
+    const pT = (0.165 + 0.022 * Math.sin(t * 0.6) + 0.012 * Math.sin(t * 1.7 + 1)) * (1 - 0.45 * constrict) * (1 + 0.35 * lv) * (1 + 1.3 * ss(0, 0.55, tm));
     pupil += (pT - pupil) * (1 - Math.exp(-dt * (constrict > 0.5 || lv > 0.2 ? 14 : 3)));
-    const spinK = st === 'thinking' ? 3.2 : 1 + lv;
+    const spinK = st === 'thinking' ? 1 + 2.2 * (1 - tm) : 1 + lv;
 
     for (let k = 0; k < N; k++) trail[k] *= 0.8;
     waves = waves.filter((w) => t - w.t0 < 1.6);
@@ -300,11 +336,34 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     const eyeR = IR * 1.6;
     const i0 = Math.max(0, Math.floor((cx - eyeR * R) / cw)), i1 = Math.min(cols - 1, Math.ceil((cx + eyeR * R) / cw));
     const j0 = Math.max(0, Math.floor((cy - eyeR * R) / ch)), j1 = Math.min(rows - 1, Math.ceil((cy + eyeR * R) / ch));
+    // the orb's frame for this step (it starts on the dim beat, so it swells in with the transition)
+    const TD = tm > 0 ? thinkData : null;
+    let tf = 0, tScale = 1, tGrow = 0;
+    if (TD) {
+      tf = (Math.floor(thinkT * TD.fps) % TD.frames) * TD.cols * TD.rows;
+      tScale = ORB_R / (0.8 + 0.2 * ss(0, 1, tm)); // grows out of the pupil
+      tGrow = tm * 1.3 - 0.15;
+    }
     for (let j = 0; j < rows; j++) {
       const y = ((j + 0.5) * ch - cy) / R - ty;
       for (let i = 0; i < cols; i++) {
         const k = j * cols + i;
         let v = trail[k], dir = -1;
+        let tv = 0, tg = -1, rev = 0;
+        if (TD) {
+          const x0 = ((i + 0.5) * cw - cx) / R;
+          const rr0 = Math.hypot(x0, y);
+          // bloom from the centre outward (and fold back in), with a ragged per-cell edge
+          const thr = 0.5 * hash2(i, j) + 0.5 * Math.min(1, rr0 / 1.05);
+          rev = ss(thr - 0.14, thr + 0.14, tGrow);
+          if (rev > 0) {
+            const u = (x0 * tScale + 1) / 2, w2 = (y * tScale + 1) / 2;
+            if (u >= 0 && u < 1 && w2 >= 0 && w2 < 1) {
+              const b = TD.buf[tf + ((w2 * TD.rows) | 0) * TD.cols + ((u * TD.cols) | 0)];
+              if (b) { tg = b >> 3; tv = Math.min(1, (2.5 + (b & 7) * 2) / 15); }
+            }
+          }
+        }
         if (v > 0.3 && dirB[k] >= 0 && v < 0.9) dir = dirB[k];
         if (j >= j0 && j <= j1 && i >= i0 && i <= i1) {
           const x = ((i + 0.5) * cw - cx) / R - tx;
@@ -313,9 +372,15 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
           if (EV > v) dir = ED;
           v = Math.max(v, EV) + Math.min(v, EV) * 0.3;
         }
+        let gl = -1;
+        if (rev > 0) { // the eye gives way to the orb, cell by cell
+          v *= 1 - rev;
+          const ov = tv * rev;
+          if (ov > v) { v = ov; gl = tg; }
+        }
         if (v < 0.035) continue;
         const L = Math.max(1, Math.min(LEVELS - 1, Math.round(Math.pow(Math.min(1, v), 0.75) * (LEVELS - 1))));
-        const tile = tiles[dir >= 0 && L > 3 && L < 12 ? RAMP.length + dir : L][L];
+        const tile = tiles[gl > 0 ? gl : dir >= 0 && L > 3 && L < 12 ? RAMP.length + dir : L][L];
         let o = j * chD * WD + i * cwD, q = 0;
         for (let yy = 0; yy < chD; yy++, o += WD) for (let xx = 0; xx < cwD; xx++) pix[o + xx] = tile[q++];
       }

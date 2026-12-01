@@ -160,7 +160,7 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
   // Dec 1 — smooth thinking: the spin eases between speeds instead of jumping 1× → 3.2× (which made the glyph
   // grid strobe, so the rotation looked like a stuttering loop), and the gaze circles slowly while he thinks
   // instead of darting every half second.
-  let spinNow = 1, think = 0, irisRot = 0, orbit = 0;
+  let spinNow = 1, think = 0, irisRot = 0, orbit = 0, sweep = 0;
 
   function eyeAt(x, y, t) {
     ED = -1;
@@ -298,6 +298,20 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
       } else {
         const rr = p.r + (noise(p.a * 2, p.ph, t * 0.2) - 0.5) * 0.12;
         deposit(Math.cos(p.a) * rr, Math.sin(p.a) * rr, mini ? 0.05 : 0.028);
+      }
+    }
+    // Dec 1e — the processing animation: while Kami thinks, a bright comet sweeps round the iris in a smooth,
+    // steady circle (speed added up over time, so it never jumps or loops visibly), with a fading tail.
+    if (think > 0.02) {
+      sweep += dt * 3.4 * think;
+      const rr = IR * 1.32, steps = Math.ceil((rr * 2 * Math.PI * R) / Math.min(cw, ch) * 1.4);
+      for (let k = 0; k < steps; k++) {
+        const a = (k / steps) * 6.283;
+        let d = (sweep - a) % 6.283; if (d < 0) d += 6.283; // how far behind the head this point is
+        const v = Math.exp(-d * 1.15) * think;
+        if (v < 0.04) continue;
+        const wob = 1 + 0.03 * Math.sin(a * 5 + now * 2);
+        deposit(Math.cos(a) * rr * wob + gx * 0.5, Math.sin(a) * rr * wob + gy * 0.5, 0.55 * v, -Math.sin(a), Math.cos(a));
       }
     }
     for (let i = 0; i < wR.length; i++) {

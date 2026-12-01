@@ -52,3 +52,25 @@ commit. Then Ctrl+Shift+R. The Kami settings footer should read "build 2026-12-0
 - js/ai/kami-eye.js: smooth thinking (eased spin, slow gaze orbit, fixed-step frames, wave phase fix)
 - css/kami.css: shortcuts list styling
 - sw.js: cache version 2026-12-01
+
+---
+# Dec 1c: on top of the above (this zip contains everything from today)
+
+## X opens Kami
+Press X when you're not typing to open or close Kami. Alt+K still works.
+
+## Hearing, again: the real cause
+Chrome's speech recognition only listens to Windows' **default** microphone. It ignores the mic you picked in
+Kami's settings, so with your new mic it was hearing silence. Now Kami also records the mic you picked, at the
+same time as Chrome:
+- If that mic hears you talking but Chrome hasn't produced any words after about 2 s, Kami switches to Groq
+  Whisper using that recording, from the start of what you said, so nothing is lost.
+- If the picked mic is silent, he says the mic is silent and tells you where to change it.
+- The eye moves with your voice while you talk, so you can see whether he's hearing you.
+This needs your Groq key in Kami's settings (Speech to text · Groq).
+
+## Thinking animation is clearly visible again
+It now comes on within about 0.3 s, eased rather than jumping. The web spins, glows and breathes, the iris
+swirls, and the gaze circles steadily.
+
+Kami settings footer: build 2026-12-01c.

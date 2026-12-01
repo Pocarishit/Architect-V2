@@ -225,8 +225,8 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     // a loud beat while speaking sends a ripple through the web
     if (st === 'speaking' && target > 0.42 && t - lastBeat > 0.32) { lastBeat = t; waves.push({ t0: t, a: Math.min(1, target) }); }
     // gaze: the pointer if it moved lately, otherwise little saccades (quicker while thinking)
-    think += ((st === 'thinking' ? 1 : 0) - think) * (1 - Math.exp(-dt * 2.2));
-    orbit += dt * 0.9 * think;
+    think += ((st === 'thinking' ? 1 : 0) - think) * (1 - Math.exp(-dt * 7)); // in within ~0.3 s, eased
+    orbit += dt * 1.8 * think;
     if (t - mouseT > 2.5 && t > nextSacc && think < 0.5) {
       const a = rnd() * 6.28, m = rnd() < 0.3 ? 0 : 0.03 + rnd() * 0.08;
       tgx = Math.cos(a) * m; tgy = Math.sin(a) * m * 0.8;
@@ -234,20 +234,20 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     }
     let ax = tgx, ay = tgy;
     if (think > 0.01 && t - mouseT > 2.5) { // a slow, steady circle while thinking
-      ax = tgx * (1 - think) + Math.cos(orbit) * 0.055 * think;
-      ay = tgy * (1 - think) + Math.sin(orbit) * 0.045 * think;
+      ax = tgx * (1 - think) + Math.cos(orbit) * 0.07 * think;
+      ay = tgy * (1 - think) + Math.sin(orbit) * 0.055 * think;
     }
-    const gk = 1 - Math.exp(-dt * (think > 0.5 ? 5 : 18));
+    const gk = 1 - Math.exp(-dt * (think > 0.5 ? 9 : 18));
     gx += (ax - gx) * gk; gy += (ay - gy) * gk;
     // pupil: breathing, light reflex, tight while listening, wide on loud speech
     constrict *= Math.exp(-dt * 0.9);
     if (st === 'listening') constrict = Math.max(constrict, 0.55);
     const pT = (0.165 + 0.022 * Math.sin(t * 0.6) + 0.012 * Math.sin(t * 1.7 + 1)) * (1 - 0.45 * constrict) * (1 + 0.35 * lv);
     pupil += (pT - pupil) * (1 - Math.exp(-dt * (constrict > 0.5 || lv > 0.2 ? 14 : 3)));
-    const spinTarget = st === 'thinking' ? 2.2 : 1 + lv;
-    spinNow += (spinTarget - spinNow) * (1 - Math.exp(-dt * (st === 'speaking' ? 8 : 1.6)));
+    const spinTarget = st === 'thinking' ? 3.2 : 1 + lv;
+    spinNow += (spinTarget - spinNow) * (1 - Math.exp(-dt * (st === 'speaking' ? 8 : 5)));
     const spinK = spinNow;
-    irisRot += dt * 0.04 * (1 + think * 2.5);
+    irisRot += dt * 0.04 * (1 + think * 5);
 
     // trails fade by time, not by frame, so a slow or skipped frame doesn't flash the web
     const fade = Math.pow(0.8, dt * 45);
@@ -267,7 +267,7 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
       n.y = Math.sin(a) * r * (n.band === 2 ? 0.75 : 1);
       n.r = r;
     }
-    const DMAX = 0.36, gain = 1 + lv * 0.6;
+    const DMAX = 0.36, gain = 1 + lv * 0.6 + think * (0.3 + 0.12 * Math.sin(now * 3)); // thinking: the web glows and breathes
     for (let i = 0; i < nodes.length; i++) {
       const A = nodes[i];
       for (let j = i + 1; j < nodes.length; j++) {

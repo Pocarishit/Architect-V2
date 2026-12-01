@@ -712,33 +712,77 @@ export function listen(opts) {
   if (hearingEngine() === 'groq') return listenGroq(opts);
   return listenChrome(opts);
 }
+/* Dec 1b — still couldn't hear you. Chrome's recogniser only ever listens to Windows' DEFAULT microphone and
+   ignores the mic picked in Kami's settings, so with a new mic it heard silence. Now, alongside Chrome, Kami
+   records the mic you picked himself:
+   · if that mic hears you talking but Chrome hasn't produced a word after ~2 s, Kami takes over with Groq
+     Whisper on that recording (from the very start of what you said) — you don't lose anything
+   · if the picked mic is silent, he tells you the mic is silent instead of "didn't catch anything"
+   · the eye moves with your voice while you talk, so you can see he's hearing you */
+const SILENCE_GUESS = /^(thanks? (you )?for watching[.!]?|thank you\.?|you\.?|bye\.?|\.+|subtitles? by.*)$/i;
 function listenChrome(opts) {
   const { onPartial, onFinal, onEnd, onError } = opts;
-  if (!Rec) { onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); onEnd?.(); return () => {}; }
+  const canWhisper = !!(groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext));
+  if (!Rec) {
+    if (canWhisper) return listenGroq(opts);
+    onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); onEnd?.(); return () => {};
+  }
   const my = ++listenSession;
   try { rec?.abort(); } catch {}
-  let r = null, ended = false, handed = null, errMsg = '', fatal = false;
+  let r = null, ended = false, errMsg = '', fatal = false, whisperMode = false;
   let prev = '', fin = '', partial = '', heard = false, lastHeard = 0, restarts = 0;
   const startedAt = performance.now();
   const text = () => [prev, fin, partial].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
   let quietT = 0;
-  const shut = () => { clearInterval(quietT); if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} } if (rec === r) rec = null; micLevel = 0; };
+  let own = null; // Kami's own recording of the picked mic: { mic, sink, parts, voiced, first, last }
+  const stopChrome = () => { if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} } if (rec === r) rec = null; };
+  const stopOwn = () => { if (own) { own.mic.sinks.delete(own.sink); releaseLater(); own = null; } };
+  const shut = () => { clearInterval(quietT); stopChrome(); stopOwn(); micLevel = 0; };
   const end = (why) => {
     if (ended) return; ended = true;
     const t = tidy(text());
+    const silentMic = own && !own.voiced;
     shut();
     if (my !== listenSession) return; // a newer session took over — this one says nothing
     if (t) onFinal?.(t);
-    else if (why) onError?.(why);
+    else if (why) onError?.(silentMic && !fatal ? 'Your microphone is silent — I got no sound at all. Pick the right one in my settings (Speech to text → Microphone), or set it as the default input in Windows sound settings.' : why);
     onEnd?.();
   };
-  const toWhisper = () => {
-    if (!(groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext))) return false;
-    ended = true; shut();
-    if (my !== listenSession) return true;
-    handed = listenGroq({ ...opts, onPartial: (t) => onPartial?.([prev, fin, t].filter(Boolean).join(' ').trim()) });
-    return true;
+  const endWhisper = async () => {
+    if (ended) return; ended = true;
+    clearInterval(quietT);
+    const R = own; own = null;
+    stopChrome();
+    if (R) { R.mic.sinks.delete(R.sink); releaseLater(); }
+    micLevel = 0;
+    if (my !== listenSession) return;
+    let t = '';
+    try { if (R) t = tidy(await whisper(await toWav16(join(R.parts), R.mic.rate), { final: true })); }
+    catch (e) { onError?.(`Groq Whisper couldn’t hear it: ${e?.message || e}`); onEnd?.(); return; }
+    if (t && !SILENCE_GUESS.test(t.trim())) onFinal?.(fixNames(t, opts.names || []));
+    else onError?.('I heard sound but couldn’t make out words — try again a little closer to the mic.');
+    onEnd?.();
   };
+  // Kami's own ears on the picked mic, running alongside Chrome
+  if (canWhisper) (async () => {
+    try {
+      const mic = await openMic();
+      if (ended) { releaseLater(); return; }
+      const R = { mic, parts: [...mic.ring], voiced: false, first: 0, last: 0, floor: 0.004, speechMs: 0, at: performance.now() };
+      R.sink = (f) => {
+        R.parts.push(f);
+        let e = 0; for (let i = 0; i < f.length; i++) e += f[i] * f[i];
+        const rms = Math.sqrt(e / f.length), now = performance.now();
+        if (!R.voiced) R.floor = Math.min(0.05, R.floor * 0.95 + rms * 0.05);
+        micLevel = Math.min(1, rms * 8);
+        if (rms > Math.max(0.006, R.floor * 2.5)) { R.speechMs += now - R.at; if (R.speechMs > 90) { if (!R.voiced) { R.voiced = true; R.first = now; } R.last = now; } }
+        else R.speechMs = Math.max(0, R.speechMs - (now - R.at));
+        R.at = now;
+      };
+      mic.sinks.add(R.sink);
+      own = R;
+    } catch { /* the picked mic wouldn't open — Chrome still listens on the default one */ }
+  })();
   const start = () => {
     r = rec = new Rec();
     r.lang = LANG_TAG[getSettings().sttLang ?? 'en'] || 'en-US';
@@ -750,41 +794,51 @@ function listenChrome(opts) {
       let f = '', p = '';
       for (let i = 0; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) f += ` ${x[0].transcript}`; else p += ` ${x[0].transcript}`; }
       fin = f.trim(); partial = p.trim();
-      if (fin || partial) { heard = true; lastHeard = performance.now(); micLevel = 0.5; setTimeout(() => { if (performance.now() - lastHeard > 250) micLevel = 0; }, 300); }
+      if (fin || partial) { heard = true; lastHeard = performance.now(); if (!own) micLevel = 0.5; }
       onPartial?.(text());
     };
     r.onerror = (e) => {
       if (e.error === 'aborted' || e.error === 'no-speech') return; // onend restarts or reports
-      if ((e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') && !heard && toWhisper()) return;
+      if ((e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') && !heard && canWhisper) {
+        whisperMode = true; stopChrome(); onPartial?.('…'); return; // Chrome's service is out: Kami's own recording carries on
+      }
       fatal = true;
       errMsg = e.error === 'not-allowed' ? 'Microphone access is blocked for this site — allow it in the address bar.'
-        : e.error === 'network' ? 'Chrome’s speech service couldn’t be reached. Check your connection — or add a Groq key and switch my ears to Groq Whisper in settings.'
+        : e.error === 'network' ? 'Chrome’s speech service couldn’t be reached. Check your connection — or add a Groq key in my settings so I can hear you without it.'
         : e.error === 'audio-capture' ? 'No microphone found. Check that it’s plugged in and set as the default input in Windows sound settings.'
         : `Voice input: ${e.error}`;
     };
     r.onend = () => {
-      if (ended) return;
-      // keep what this session heard (even words Chrome never marked final), then carry on listening
-      prev = text(); fin = ''; partial = '';
+      if (ended || whisperMode) return;
+      prev = text(); fin = ''; partial = ''; // keep what this session heard, then carry on listening
       const tooLong = performance.now() - startedAt > 60_000;
       if (!fatal && !tooLong && restarts < 25 && !(PHONE_EARS && heard)) {
         restarts++;
         try { start(); return; } catch {}
       }
-      end(errMsg || (heard ? '' : 'I didn’t catch anything — try again a little closer to the mic.'));
+      end(errMsg || (heard ? '' : 'I didn’t catch anything — Chrome listens to Windows’ default microphone. Set your mic as the default, or add a Groq key so I use the mic picked in my settings.'));
     };
     r.start();
   };
   quietT = setInterval(() => {
     if (ended) return;
     const now = performance.now();
+    if (whisperMode) { // Kami's own recording decides when you've finished
+      if (!own) { if (now - startedAt > 3000) end('The microphone didn’t open — pick another in my settings.'); return; }
+      if ((own.voiced && now - own.last > 1300) || now - startedAt > 60_000 || (!own.voiced && now - startedAt > 9000)) {
+        if (own.voiced) endWhisper(); else end('I didn’t catch anything.');
+      }
+      return;
+    }
+    // your picked mic hears you, Chrome has nothing: Whisper takes over (with everything recorded so far)
+    if (!heard && own?.voiced && now - own.first > 2000) { whisperMode = true; stopChrome(); onPartial?.('…'); return; }
     const said = text().replace(/[.!?]+$/, '');
     const mid = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
     if (heard && now - lastHeard > (mid ? 2100 : 1300)) end();
-    else if (!heard && now - startedAt > 9000) end('I didn’t catch anything — try again a little closer to the mic.');
+    else if (!heard && now - startedAt > 9000) end('I didn’t catch anything — Chrome listens to Windows’ default microphone. Set your mic as the default, or add a Groq key so I use the mic picked in my settings.');
   }, 100);
-  try { start(); } catch { end('Voice input couldn’t start.'); }
-  return () => { if (handed) return handed(); end(); };
+  try { start(); } catch { if (canWhisper) { whisperMode = true; } else end('Voice input couldn’t start.'); }
+  return () => { if (whisperMode && own?.voiced) endWhisper(); else end(''); };
 }
 
 /* ── Nov 30: the voice lab (Settings → Voice) ──────────────────────────────────────────────────────────────────

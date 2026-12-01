@@ -86,6 +86,19 @@ export async function mergeVariables(base, plan, { chats = {}, onStep } = {}) {
 }
 
 const hue = (t) => { let x = 0; for (const c of String(t).trim()) x = (x * 31 + c.charCodeAt(0)) % 360; return x; };
+// Dec 1j: the grid's tiles scale with the panel's width (--vr-k: 1 at ≤760px, up to 2.2).
+function fitVars(el) {
+  if (!window.ResizeObserver) return el;
+  let seen = false;
+  const ro = new ResizeObserver(([e]) => {
+    if (!el.isConnected) { if (seen) ro.disconnect(); return; }
+    seen = true;
+    const w = e.contentRect.width;
+    if (w > 0) el.style.setProperty('--vr-k', Math.min(2.2, Math.max(1, w / 760)).toFixed(3));
+  });
+  ro.observe(el);
+  return el;
+}
 const initials = (n) => String(n).trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?';
 
 /* ---------------- colors (Nov 24) ---------------- */
@@ -501,6 +514,7 @@ export function mountVariables(root, el0, w) {
         item: '.vr-it', bubble: ':scope', noun: 'tile', home: 'the grid', top: true, openRight: true, // no chat here: no wall
         className: 'vr-fv vr-fv-grid', role: 'region', stageClass: 'is-grid',
         lockRatio: true, baseW: 170, // corners keep a tile's shape; its face and name grow with it
+        autoFit: w?.field ? 0 : 760, // Dec 1j: tiles grow with the panel (the map has its own fit)
         media: { pick: pickMedia, upload: uploadMedia, url: urlOf },
         entry: () => ({ id: `sec:${cur}`, notes: items(), free: secById(cur)?.free || {} }),
         flowRows: () => {
@@ -534,10 +548,10 @@ export function mountVariables(root, el0, w) {
     // VARIABLES, like Path's day tabs — the header loses a whole row.
     if (w?.slot) w.slot.replaceChildren(tabs);
     // In the sidebar's map (w.field, Nov 23b) the space is the whole field: no tabs, no other spaces.
-    return h('div', { class: ['vr-home', fvOn && 'is-free', w?.field && 'is-field'] }, w?.slot || w?.field ? null : tabs, w?.field ? null : banner,
+    return fitVars(h('div', { class: ['vr-home', fvOn && 'is-free', w?.field && 'is-field'] }, w?.slot || w?.field ? null : tabs, w?.field ? null : banner,
       w?.field ? null : h('div', { class: 'vr-bar' }, h('div', { class: 'vr-crumb' }, ...bar), fvToggle),
       main,
-      !list.length && !cats.length && !fvOn ? h('p', { class: 'vr-hint' }, 'A teacher, a committee, your family, the office — every influence gets its own space. Right-click here to add one.') : null);
+      !list.length && !cats.length && !fvOn ? h('p', { class: 'vr-hint' }, 'A teacher, a committee, your family, the office — every influence gets its own space. Right-click here to add one.') : null));
   }
 
   // A subsection tile: its image (if any), its name, how many variables live inside (all depths).

@@ -32,3 +32,19 @@
 .sbv-vars .sbv-side .sbv-group { min-height: max(calc(28px * var(--sbv-k, 1)), calc((var(--sbv-ic) + 4px) * var(--sbv-k, 1))); }
 .sbv-side .sbv-div { margin: calc(3px * var(--sbv-k, 1)) calc(6px * var(--sbv-k, 1)); }
 .sbv-side .sbv-group.is-folded { margin-bottom: 0; }
+
+/* Dec 1j — Variables tiles grow with their panel (--vr-k from the panel's width, set in variables.js).
+   Grid view only; Free View scales the whole canvas instead (freeview.js autoFit). Phones keep 2 columns. */
+@media (min-width: 720px) {
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid {
+    grid-template-columns: repeat(auto-fill, minmax(calc(170px * var(--vr-k, 1)), 1fr));
+    grid-auto-rows: minmax(calc(170px * var(--vr-k, 1)), auto);
+    gap: calc(10px * var(--vr-k, 1)); padding: calc(8px * var(--vr-k, 1));
+  }
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid .vr-card { gap: calc(14px * var(--vr-k, 1)); padding: calc(18px * var(--vr-k, 1)) calc(12px * var(--vr-k, 1)); border-radius: calc(14px * var(--vr-k, 1)); }
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid .vr-face { width: calc(92px * var(--vr-k, 1)); height: calc(92px * var(--vr-k, 1)); }
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid .vr-face.is-initials { font-size: calc(26px * var(--vr-k, 1)); }
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid :is(.vr-name, .vr-cat-name) { font-size: calc(14px * (.55 + var(--vr-k, 1) * .45)); }
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid .vr-cat { padding: calc(18px * var(--vr-k, 1)); border-radius: calc(16px * var(--vr-k, 1)); }
+  .vr-home:not(.is-free):not(.is-field) > .vr-grid .vr-cat-img { width: calc(52px * var(--vr-k, 1)); height: calc(52px * var(--vr-k, 1)); border-radius: calc(13px * var(--vr-k, 1)); }
+}

@@ -76,7 +76,12 @@ export function mountFreeView(o) {
   // Zoom (Nov 19): the board scales inside a sizer that carries its zoomed size, so scrolling stays true.
   // Ctrl + middle-mouse drag, Ctrl/⌘ + wheel, or a trackpad pinch drive it — same gesture as every canvas.
   const ZMIN = 0.25, ZMAX = 3;
-  let zoom = Math.min(ZMAX, Math.max(ZMIN, Number(store.get(`vr.fv.zoom.${x.id}`, 1)) || 1));
+  // Dec 1j: o.autoFit (a reference width) makes the canvas grow with its panel: the effective zoom is the
+  // zoom you chose × how much wider the panel is than the reference, so a big panel shows big tiles and
+  // nothing moves relative to anything else. Your own zoom (userZ) is what's saved.
+  let userZ = Math.min(ZMAX, Math.max(ZMIN, Number(store.get(`vr.fv.zoom.${x.id}`, 1)) || 1));
+  let fitK = 1;
+  let zoom = userZ;
   const sizer = h('div', { class: 'vr-fv-sizer' }, board);
   const scroller = h('div', { class: o.className || 'vr-msgs vr-fv', role: o.role || 'log', tabindex: -1 }, sizer);
   const tools = h('div', { class: 'vr-fv-rail', role: 'toolbar', 'aria-label': 'Free view tools', 'aria-orientation': 'vertical' });
@@ -791,6 +796,17 @@ export function mountFreeView(o) {
   // zooming back out. Now zoom only changes what you see; objects keep their places and go off-screen,
   // and you pan to reach them. Only dragging an object changes where it's saved.
   const visW = () => Math.max(1, Math.floor(scroller.clientWidth || 1));
+  const fitOf = () => (o.autoFit && scroller.clientWidth ? Math.min(2.4, Math.max(1, scroller.clientWidth / o.autoFit)) : 1);
+  function applyFit() {
+    if (!o.autoFit) return;
+    const k = fitOf();
+    if (Math.abs(k - fitK) < 0.01) return;
+    const keep = { left: scroller.scrollLeft / zoom, top: scroller.scrollTop / zoom };
+    fitK = k;
+    zoom = Math.min(ZMAX * fitK, Math.max(ZMIN, userZ * fitK));
+    fitSizer(); size(); draw();
+    scroller.scrollLeft = keep.left * zoom; scroller.scrollTop = keep.top * zoom;
+  }
   const wall = () => (openRight ? Infinity : visW()); // the right edge nothing passes
   function viewCenter() {
     return { x: (scroller.scrollLeft + scroller.clientWidth / 2) / zoom - L, y: (scroller.scrollTop + scroller.clientHeight / 2) / zoom };
@@ -807,8 +823,8 @@ export function mountFreeView(o) {
   // The wall stays put at the column's right edge; the canvas grows left (and down) to hold everything.
   function size() {
     if (!flow) return;
-    const V = visW();
-    flow.style.width = `${openRight ? Math.max(1, scroller.clientWidth) : V}px`;
+    const V = openRight ? Math.max(1, Math.floor(visW() / fitK)) : visW();
+    flow.style.width = `${V}px`;
     const nodes = [...world.querySelectorAll('.vr-fv-item, .vr-fv-note')];
     // Anything sitting past the wall (an older layout, or a narrower chat) is shown against it.
     if (!openRight) {
@@ -1139,7 +1155,7 @@ export function mountFreeView(o) {
   }
   // Zoom about a point on screen: what's under the pointer stays under the pointer.
   function zoomTo(next, cx, cy) {
-    next = Math.min(ZMAX, Math.max(ZMIN, next));
+    next = Math.min(ZMAX * fitK, Math.max(ZMIN, next));
     if (Math.abs(next - zoom) < 1e-4) return;
     const r = scroller.getBoundingClientRect();
     const ko = r.width / (scroller.offsetWidth || 1) || 1; // the Space's own zoom around us
@@ -1150,7 +1166,8 @@ export function mountFreeView(o) {
     size(); draw(); // the wall is re-measured at the new zoom
     scroller.scrollLeft = bx * zoom - px;
     scroller.scrollTop = by * zoom - py;
-    store.set(`vr.fv.zoom.${x.id}`, Math.round(zoom * 1000) / 1000);
+    userZ = zoom / fitK;
+    store.set(`vr.fv.zoom.${x.id}`, Math.round(userZ * 1000) / 1000);
     paintZoom();
   }
   // A quiet readout while the zoom changes, then it gets out of the way.
@@ -1158,7 +1175,7 @@ export function mountFreeView(o) {
   stage.append(zoomChip);
   let zoomChipT = 0;
   function paintZoom() {
-    zoomChip.textContent = `${Math.round(zoom * 100)}%`;
+    zoomChip.textContent = `${Math.round((zoom / fitK) * 100)}%`;
     zoomChip.classList.add('is-on');
     clearTimeout(zoomChipT); zoomChipT = setTimeout(() => zoomChip.classList.remove('is-on'), 900);
   }
@@ -1554,12 +1571,13 @@ export function mountFreeView(o) {
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selCount()) { e.preventDefault(); e.stopPropagation(); deleteSel(); }
   });
   scroller.addEventListener('scroll', () => scrollMem.set(x.id, { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom }), { passive: true });
-  const ro = new ResizeObserver(() => { if (!busy) { size(); draw(); } });
+  const ro = new ResizeObserver(() => { if (!busy) { applyFit(); size(); draw(); } });
   ro.observe(scroller);
 
   build();
   setTool(tool);
   requestAnimationFrame(() => {
+    applyFit();
     size();
     const m = scrollMem.get(x.id);
     if (m) { scroller.scrollLeft = (m.left + L) * zoom; scroller.scrollTop = m.top * zoom; }

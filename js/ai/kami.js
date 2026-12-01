@@ -54,7 +54,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-01g';
+export const KAMI_BUILD = '2026-12-01h';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -321,8 +321,7 @@ export function mountKami({ me } = {}) {
   sendBtn.addEventListener('click', () => send(input.value));
 
   function talk() {
-    unlockAudio();
-    if (state === 'speaking') { stopSpeaking(); return; }
+    if (state === 'speaking') { unlockAudio(); stopSpeaking(); return; }
     if (state === 'listening') { stopEars?.(); return; }
     if (busy) return;
     setState('listening');
@@ -334,6 +333,7 @@ export function mountKami({ me } = {}) {
       onEnd: () => { if (stopEars === mine || !mine) stopEars = null; if (state === 'listening') setState('idle'); },
       onError: (m) => { setState('idle'); add({ role: 'error', content: m }); },
     });
+    unlockAudio(); // after the recogniser has started (Notebook starts it first too); still inside your click
   }
   voiceBtn.addEventListener('click', talk);
 

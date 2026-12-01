@@ -64,6 +64,8 @@ export function getSettings() {
   if (settings.godV < 4) { if (!settings.geminiVoice || settings.geminiVoice === 'Charon') settings.geminiVoice = 'Algenib'; }
   if (settings.godV < 3) { if (settings.voicePitch == null || Number(settings.voicePitch) === -3) settings.voicePitch = -4; settings.godV = 3; }
   if (settings.godV < 4) settings.godV = 4;
+  // Dec 1h: Kami's ears go back to Chrome speech (what Notebook uses — it hears you best). Whisper stays a choice.
+  if (settings.godV < 5) { settings.hearing = 'chrome'; settings.godV = 5; try { write(SKEY, settings); } catch {} }
   return settings;
 }
 export function saveSettings(patch) {

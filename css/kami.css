@@ -246,3 +246,4 @@
 .km-keys { display: grid; gap: 6px; }
 .km-key { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--fg-2, inherit); }
 .km-key kbd { min-width: 64px; padding: 2px 7px; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 6px; font: 600 11px/1.6 var(--f-mono, ui-monospace, monospace); text-align: center; color: var(--fg, inherit); background: transparent; }
+.km-err { white-space: pre-wrap; }

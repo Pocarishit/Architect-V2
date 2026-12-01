@@ -730,6 +730,16 @@ function listenChrome(opts) {
   const my = ++listenSession;
   try { rec?.abort(); } catch {}
   let r = null, ended = false, errMsg = '', fatal = false, whisperMode = false;
+  // Dec 1d — a hearing check: when nothing comes through, the message says exactly what happened (which
+  // recogniser, its errors, whether your mic gave any sound, whether a Groq key is set), so a failure can be
+  // pinned down instead of guessed at. Also on window.__kamiHearing for the console.
+  const ua = navigator.userAgent;
+  const diag = { browser: /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'other', errors: [], restarts: 0, mic: 'not opened', peak: 0, groq: canWhisper, mode: 'Chrome speech' };
+  const report = () => {
+    const errs = diag.errors.length ? [...new Set(diag.errors)].map((x) => `${x}×${diag.errors.filter((y) => y === x).length}`).join(', ') : 'none';
+    window.__kamiHearing = { ...diag };
+    return `Hearing check · ${diag.mode} in ${diag.browser} · recogniser errors: ${errs} · restarts: ${diag.restarts} · your mic: ${diag.mic}${diag.mic === 'open' ? `, loudest ${Math.round(diag.peak * 100)}%` : ''} · Groq key: ${diag.groq ? 'yes' : 'no'}`;
+  };
   let prev = '', fin = '', partial = '', heard = false, lastHeard = 0, restarts = 0;
   const startedAt = performance.now();
   const text = () => [prev, fin, partial].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
@@ -745,7 +755,7 @@ function listenChrome(opts) {
     shut();
     if (my !== listenSession) return; // a newer session took over — this one says nothing
     if (t) onFinal?.(t);
-    else if (why) onError?.(silentMic && !fatal ? 'Your microphone is silent — I got no sound at all. Pick the right one in my settings (Speech to text → Microphone), or set it as the default input in Windows sound settings.' : why);
+    else if (why) onError?.(`${silentMic && !fatal ? 'Your microphone is silent — I got no sound at all. Pick the right one in my settings (Speech to text → Microphone), or set it as the default input in Windows sound settings.' : why}\n\n${report()}`);
     onEnd?.();
   };
   const endWhisper = async () => {
@@ -758,7 +768,7 @@ function listenChrome(opts) {
     if (my !== listenSession) return;
     let t = '';
     try { if (R) t = tidy(await whisper(await toWav16(join(R.parts), R.mic.rate), { final: true })); }
-    catch (e) { onError?.(`Groq Whisper couldn’t hear it: ${e?.message || e}`); onEnd?.(); return; }
+    catch (e) { diag.mode = 'Groq Whisper'; onError?.(`Groq Whisper couldn’t hear it: ${e?.message || e}\n\n${report()}`); onEnd?.(); return; }
     if (t && !SILENCE_GUESS.test(t.trim())) onFinal?.(fixNames(t, opts.names || []));
     else onError?.('I heard sound but couldn’t make out words — try again a little closer to the mic.');
     onEnd?.();
@@ -775,19 +785,22 @@ function listenChrome(opts) {
         const rms = Math.sqrt(e / f.length), now = performance.now();
         if (!R.voiced) R.floor = Math.min(0.05, R.floor * 0.95 + rms * 0.05);
         micLevel = Math.min(1, rms * 8);
+        if (micLevel > diag.peak) diag.peak = micLevel;
         if (rms > Math.max(0.006, R.floor * 2.5)) { R.speechMs += now - R.at; if (R.speechMs > 90) { if (!R.voiced) { R.voiced = true; R.first = now; } R.last = now; } }
         else R.speechMs = Math.max(0, R.speechMs - (now - R.at));
         R.at = now;
       };
       mic.sinks.add(R.sink);
-      own = R;
-    } catch { /* the picked mic wouldn't open — Chrome still listens on the default one */ }
+      own = R; diag.mic = 'open';
+    } catch (e) { diag.mic = `failed (${e?.name || e?.message || 'error'})`; /* Chrome still listens on the default mic */ }
   })();
   const start = () => {
     r = rec = new Rec();
     r.lang = LANG_TAG[getSettings().sttLang ?? 'en'] || 'en-US';
     r.interimResults = true;
-    r.continuous = !PHONE_EARS; // phones repeat words in continuous mode — they listen phrase by phrase
+    // Dec 1d: one phrase per session, exactly like Tomo (which hears you fine on this computer). Edge's recogniser
+    // doesn't handle continuous mode well and phones repeat words in it; Kami restarts between phrases instead.
+    r.continuous = false;
     r.maxAlternatives = 1;
     // rebuilt from every result each time — adding up "final" pieces repeats words on Android
     r.onresult = (e) => {
@@ -798,6 +811,7 @@ function listenChrome(opts) {
       onPartial?.(text());
     };
     r.onerror = (e) => {
+      diag.errors.push(e.error || 'unknown');
       if (e.error === 'aborted' || e.error === 'no-speech') return; // onend restarts or reports
       if ((e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') && !heard && canWhisper) {
         whisperMode = true; stopChrome(); onPartial?.('…'); return; // Chrome's service is out: Kami's own recording carries on
@@ -813,8 +827,8 @@ function listenChrome(opts) {
       prev = text(); fin = ''; partial = ''; // keep what this session heard, then carry on listening
       const tooLong = performance.now() - startedAt > 60_000;
       if (!fatal && !tooLong && restarts < 25 && !(PHONE_EARS && heard)) {
-        restarts++;
-        try { start(); return; } catch {}
+        restarts++; diag.restarts = restarts;
+        try { start(); return; } catch (e) { diag.errors.push(`restart failed: ${e?.name || e}`); }
       }
       end(errMsg || (heard ? '' : 'I didn’t catch anything — Chrome listens to Windows’ default microphone. Set your mic as the default, or add a Groq key so I use the mic picked in my settings.'));
     };
@@ -831,7 +845,7 @@ function listenChrome(opts) {
       return;
     }
     // your picked mic hears you, Chrome has nothing: Whisper takes over (with everything recorded so far)
-    if (!heard && own?.voiced && now - own.first > 2000) { whisperMode = true; stopChrome(); onPartial?.('…'); return; }
+    if (!heard && own?.voiced && now - own.first > 2000) { whisperMode = true; diag.mode = 'Groq Whisper (Chrome heard nothing)'; stopChrome(); onPartial?.('…'); return; }
     const said = text().replace(/[.!?]+$/, '');
     const mid = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
     if (heard && now - lastHeard > (mid ? 2100 : 1300)) end();

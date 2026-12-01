@@ -297,6 +297,16 @@ export function mountBoard(root, boardId, opts = {}) {
     const sizeTitle = () => { title.style.width = `${Math.min(420, Math.max(80, title.value.length * 9.2 + 28))}px`; };
     sizeTitle();
     title.addEventListener('input', sizeTitle);
+    // Dec 1n — Compact Mode: the title bar moves the window. A click or drag on the name doesn't start renaming;
+    // a double-click on the name does (Enter or clicking away saves it, Esc cancels).
+    const compactWin = !!win && !win.inline;
+    if (compactWin) {
+      title.readOnly = true;
+      title.classList.add('is-handle');
+      title.title = 'Drag to move · double-click to rename';
+      title.addEventListener('dblclick', (e) => { e.stopPropagation(); title.readOnly = false; title.classList.remove('is-handle'); title.focus(); title.select(); });
+      title.addEventListener('blur', () => { title.readOnly = true; title.classList.add('is-handle'); try { title.setSelectionRange(0, 0); } catch {} });
+    }
     title.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') title.value = board.name; title.blur(); } });
     title.addEventListener('change', async () => {
       const name = title.value.trim() || 'Untitled board';
@@ -352,8 +362,9 @@ export function mountBoard(root, boardId, opts = {}) {
         win ? null : h('a', { class: 'bp-icon', href: '#/', 'aria-label': 'Back to the Space', 'data-tip': kbd('Space (Ctrl+Esc)'), 'data-tip-pos': 'bottom' }, icon('back', 18)),
         win?.onAll ? h('button', { class: 'bp-icon bp-allbp', type: 'button', 'aria-label': 'All Blueprints', 'data-tip': 'All Blueprints', 'data-tip-pos': 'bottom', onclick: () => win.onAll() }, icon('back', 18), h('span', {}, 'All Blueprints')) : null,
         // Nov 29f: no generic BLUEPRINT label — the board's own name starts the header.
-        title,
-        status),
+        title),
+      // Dec 1n: no Saved / Unsaved badge in the title bar (autosave is unchanged; a save that keeps failing
+      // still says so with a message — see save()). `status` stays as an off-screen state holder.
       // Nov 28: one compact pill — Timer + Reactions, camera, monitor, your avatar ⌄. Collaborators show as small
       // overlapping faces on the avatar (never a wide badge), and only when someone else is here.
       // Nov 29e: just Call, Present Board and your profile, in that order — Reactions, Timer and the presence

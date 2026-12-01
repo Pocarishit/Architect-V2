@@ -1,0 +1,23 @@
+/* Dec 1n — Architect SYSTEM Updates (second sheet) */
+
+/* Voice Chat: one universal chat — no route row, no chip; a mic beside Send */
+.vc-routerow, .vc-chip-pick, .vc-pick { display: none !important; }
+.vc-mic { flex: none; width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--fg-3); cursor: pointer; }
+.vc-mic:hover { color: var(--fg); background: var(--s3); }
+.vc-mic.is-on { color: var(--red, #ff5a5a); }
+
+/* Variables sidebar — normal text sizes again (no width scaling), tighter gaps kept (dec01-system.css).
+   Sidebar Icon Size (--sbv-ic, per space, 20 px by default) sizes the chat icons only: rows grow to fit them;
+   space title, subsection headings and their gaps don't change. */
+.sbv-side { --sbv-k: 1 !important; }
+.sbv-vars .sbv-side .sbv-thumb { width: 20px; height: 20px; border-radius: 5px; }
+.sbv-vars .sbv-side .sbv-row .sbv-thumb { width: var(--sbv-ic, 20px); height: var(--sbv-ic, 20px); border-radius: calc(var(--sbv-ic, 20px) * .25); }
+.sbv-vars .sbv-side .sbv-row { min-height: max(34px, calc(var(--sbv-ic, 20px) + 10px)); }
+.sbv-vars .sbv-side .sbv-group { min-height: 28px; }
+
+/* Blueprints title bar — no Saved / Unsaved badge (and no gap where it was); in Compact Mode the name is a
+   handle: drag to move the window, double-click to rename */
+.bp-top .bp-status { display: none !important; }
+.bp-title.is-handle { cursor: grab; caret-color: transparent; user-select: none; -webkit-user-select: none; }
+.bp-title.is-handle:focus { outline: none; }
+.bp-window.is-dragging .bp-title.is-handle { cursor: grabbing; }

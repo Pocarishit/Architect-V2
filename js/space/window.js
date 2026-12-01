@@ -71,10 +71,31 @@ export function openBoardWindow(root, boardId, { onExpand, onClose } = {}) {
   const onHeader = (e) => {
     const t = e.target;
     if (!(t instanceof Element) || !t.closest('.bp-top .bp-pill')) return false;
-    return !t.closest('input, button, a, select, textarea, [contenteditable="true"], .bp-people, [data-noptr]');
+    // Dec 1n: the board name moves the window too (it's read-only until you double-click it)
+    return !t.closest('input:not([readonly]), button, a, select, textarea, [contenteditable="true"], .bp-people, [data-noptr]');
   };
-  body.addEventListener('pointerdown', (e) => { if (onHeader(e)) drag(e, 'move'); });
-  body.addEventListener('dblclick', (e) => { if (onHeader(e)) expand(); });
+  body.addEventListener('pointerdown', (e) => {
+    if (!onHeader(e)) return;
+    if (!e.target.closest('.bp-title')) { drag(e, 'move'); return; }
+    // Dec 1n: on the name, the window moves once the pointer actually travels (so a double-click still reaches
+    // the name to rename it); a press without moving does nothing.
+    if (e.button !== 0 || !e.target.readOnly) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY, g: { ...geo } };
+    let moving = false;
+    const mv = (ev) => {
+      const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+      if (!moving && Math.hypot(dx, dy) < 3) return;
+      if (!moving) { moving = true; node.classList.add('is-dragging'); }
+      geo = fit({ ...start.g, x: start.g.x + dx, y: start.g.y + dy }); paint();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      if (moving) { node.classList.remove('is-dragging'); store.set(GEO, geo); }
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+  });
+  body.addEventListener('dblclick', (e) => { if (onHeader(e) && !e.target.closest('.bp-title')) expand(); }); // a double-click on the name renames it
   grip.addEventListener('pointerdown', (e) => drag(e, 'size'));
   const onResize = () => { geo = fit(geo); paint(); };
   window.addEventListener('resize', onResize);

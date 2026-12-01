@@ -1201,6 +1201,29 @@ export function mountFreeView(o) {
   };
   window.addEventListener('keydown', onSpace, true);
   window.addEventListener('keyup', onSpace, true);
+  // Dec 1n — right-drag pans this canvas once you're inside it (the board hands it over only when this object is
+  // the one you clicked into). The pan stays here even if the pointer crosses other things or leaves the canvas;
+  // a right-click without dragging still opens the menu.
+  scroller.dataset.rpan = '1';
+  let rPannedAt = 0;
+  scroller.addEventListener('contextmenu', (e) => { if (performance.now() - rPannedAt < 450) { e.preventDefault(); e.stopPropagation(); } }, true);
+  scroller.addEventListener('pointerdown', (e) => {
+    if (e.button !== 2 || e.pointerType === 'touch' || e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+    e.stopPropagation();
+    const sx = e.clientX, sy = e.clientY, l0 = scroller.scrollLeft, t0 = scroller.scrollTop;
+    const sr = scroller.getBoundingClientRect();
+    const k = sr.width / (scroller.offsetWidth || 1) || 1;
+    let moved = false;
+    track((ev) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+      if (!moved) { moved = true; scroller.classList.add('is-panning'); }
+      scroller.scrollLeft = l0 - (ev.clientX - sx) / k;
+      scroller.scrollTop = t0 - (ev.clientY - sy) / k;
+    }, () => {
+      scroller.classList.remove('is-panning');
+      if (moved) { rPannedAt = performance.now(); eatClick(); }
+    });
+  }, true);
   scroller.addEventListener('pointerdown', (e) => {
     // Ctrl + middle mouse, drag: zoom (up/right = in) about where you pressed.
     if (e.button === 1 && (e.ctrlKey || e.metaKey)) {

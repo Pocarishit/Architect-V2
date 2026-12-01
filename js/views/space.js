@@ -1325,9 +1325,9 @@ export function mountSpace(root) {
     const id = e.detail?.id;
     if (!id || destroyed) return;
     e.detail.handled = true;
-    bpWin?.close(); bpWin = null; page.classList.remove('bp-compact-open');
-    try { store.set('architect.bpc.open29e', id); } catch {}
-    openBlueprintsCanvas({ openBoard: (b) => openBoard(b), host: page });
+    // Dec 1n: a shortcut opens the Blueprint in Compact Mode (a window over the Space). Fullscreen only when you
+    // expand it yourself.
+    openBoard(id, { window: true });
   };
   window.addEventListener('architect:open-blueprint', onOpenBp);
   offs.push(() => window.removeEventListener('architect:open-blueprint', onOpenBp));

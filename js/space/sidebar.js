@@ -69,6 +69,9 @@ const RAIL_ICONS = {
   route: '<circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="5.5" r="2"/><path d="M7.2 17.2C9 14 11 14.5 13 13s3.2-3.8 4-5.8"/>',
   dots: '<circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/>',
   square: '<rect x="5" y="5" width="14" height="14" rx="3"/>',
+  // Dec 1n — Path is a fountain-pen nib, Blueprints a drafting compass (plain glyphs, same stroke as the rest)
+  nib: '<path d="M12 21 6.6 12.9c-.55-.82-.47-1.9.2-2.62L12 4.6l5.2 5.68c.67.72.75 1.8.2 2.62Z"/><path d="M9.3 4.6h5.4"/><circle cx="12" cy="12.2" r="1.35"/><path d="M12 13.55V21"/>',
+  dcompass: '<circle cx="12" cy="4.9" r="1.55"/><path d="M12 2.2v1.15"/><path d="M11.1 6.25 6.2 20.2M12.9 6.25l4.9 13.95"/><path d="M7.9 15.2c2.6 1.5 5.6 1.5 8.2 0"/>',
 };
 export function railIcon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -159,10 +162,10 @@ export function mountSidebar(ctx) {
     rail.replaceChildren(
       item('space', 'logo', 'Overview', () => show('space')),
       item('variables', 'orbit', 'Variables', () => show('variables')),
-      item('path', 'pencil', 'Path', () => show('path')),
+      item('path', 'nib', 'Path', () => show('path')),
       // Nov 27 — Blueprints opens the Blueprint view (a library-style canvas); Personal Space switches to your
       // personal space (it replaces the action removed from the canvas menu).
-      item('blueprints', 'foldmap', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
+      item('blueprints', 'dcompass', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
       })),
@@ -177,8 +180,8 @@ export function mountSidebar(ctx) {
   const railSpec = () => [
     { id: 'space', svg: railIcon('logo'), label: 'Overview' },
     { id: 'variables', svg: railIcon('orbit'), label: 'Variables' },
-    { id: 'path', svg: railIcon('pencil'), label: 'Path' },
-    { id: 'blueprints', svg: railIcon('foldmap'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
+    { id: 'path', svg: railIcon('nib'), label: 'Path' },
+    { id: 'blueprints', svg: railIcon('dcompass'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
     ...views().map((v) => ({ id: `custom:${v.id}`, svg: railIcon('square'), label: v.name || 'My view' })),
     { id: 'more', svg: railIcon('dots'), label: 'More', bottom: true },
   ];
@@ -540,12 +543,8 @@ export function mountSidebar(ctx) {
     const setSideR = (r) => { side.style.width = `max(${MINPX}px, ${(clampR(r) * 100).toFixed(2)}%)`; };
     const applySideW = () => setSideR(sideR());
     applySideW();
-    const scaleSide = () => {
-      const w = side.getBoundingClientRect().width;
-      if (!w) return;
-      side.style.setProperty('--sbv-k', Math.min(2.6, Math.max(1, w / 250)).toFixed(3));
-    };
-    if (window.ResizeObserver) new ResizeObserver(scaleSide).observe(side);
+    // Dec 1n: the sidebar no longer scales its names, headings and icons with its width (that made a wide
+    // sidebar look oversized). Text keeps its normal size; Sidebar Icon Size is the one control for icons.
     const sizer = h('div', { class: 'sbv-side-sizer', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat sidebar', tabindex: 0, title: 'Drag to resize · double-click to reset' });
     sizer.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); });
     sizer.addEventListener('pointerdown', (e) => {

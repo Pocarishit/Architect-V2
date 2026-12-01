@@ -152,7 +152,7 @@ export function mountShell(root, { session }) {
     e.preventDefault(); e.stopImmediatePropagation();
     const detail = { id, handled: false };
     window.dispatchEvent(new CustomEvent('architect:open-blueprint', { detail }));
-    if (!detail.handled) location.hash = `#/board/${id}`;
+    if (!detail.handled) { try { sessionStorage.setItem('architect.openWin', id); } catch {} location.hash = '#/'; } // Dec 1n: back to the Space, opened in Compact Mode
   };
   window.addEventListener('keydown', onBpKey, true);
   const offSync = api.offline?.on((st) => { net = st; paintSync(); });

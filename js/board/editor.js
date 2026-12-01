@@ -120,6 +120,22 @@ export class Editor {
       target.addEventListener(type, fn, opts);
       (this._unbind ||= []).push(() => target.removeEventListener(type, fn, opts));
     };
+    /* Dec 1n — right-drag navigation comes before any object. The board catches the right button on the way DOWN
+       (capture), before a Radio, a Variables object or any other object can take it, focus, open a menu or
+       react: the drag pans the board wherever it starts. A right-click without dragging still gets the usual
+       menu (onDown/beginPan replays it on what's under the pointer). The one exception: an object you've
+       clicked into (the active one) whose inner canvas is marked [data-rpan] — there the drag pans that canvas.
+       A left press inside an object is what "enters" it (hovering or a right-drag never does). */
+    L(this.vp, 'pointerdown', (e) => {
+      if (!(e.target instanceof Element) || e.pointerType === 'touch') return;
+      const w = e.target.closest('.el-widget');
+      if (e.button === 0) { if (w && e.target.closest('.wg-body') && !this.viewOnly) this.setActiveWidget(w); return; }
+      if (e.button !== 2) return;
+      if (w && w === this.activeWidget && e.target.closest('[data-rpan]')) return; // the entered object's own canvas
+      if (e.target.closest('[contenteditable="true"], input, textarea')) return; // text keeps its own right-click
+      e.stopPropagation();
+      this.onDown(e);
+    }, true);
     L(this.vp, 'pointerdown', (e) => this.onDown(e));
     L(this.vp, 'pointermove', (e) => this.onMove(e));
     L(this.vp, 'pointerup', (e) => this.onUp(e));

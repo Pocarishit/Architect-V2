@@ -739,8 +739,20 @@ function listenChrome(opts) {
   };
   let r = null, ended = false, handed = null, finalText = '', interim = '', fatal = '', restarts = 0;
   const startedAt = performance.now();
+  /* Dec 1i — auto-send. Edge's recogniser often keeps the phrase open long after you stop talking (it doesn't end
+     the session, or only marks words final much later), so the message never went. Kami now watches for a pause
+     himself: once words have come in and nothing new has arrived for ~1.2 s (a little longer if you stopped on
+     "and", "so", "the"…), he sends what he heard. Chrome ending the phrase on its own still sends at once. */
+  let lastWordAt = 0, pauseT = 0;
+  const watchPause = () => {
+    clearTimeout(pauseT);
+    const said = text().replace(/[.!?]+$/, '');
+    const mid = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
+    const wait = mid ? 2000 : 1200;
+    pauseT = setTimeout(() => { if (!ended && text() && performance.now() - lastWordAt >= wait - 50) end(); }, wait);
+  };
   const text = () => `${finalText} ${interim}`.replace(/\s+/g, ' ').trim();
-  const stop = () => { if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} } if (rec === r) rec = null; micLevel = 0; };
+  const stop = () => { clearTimeout(pauseT); if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} } if (rec === r) rec = null; micLevel = 0; };
   const end = (why) => {
     if (ended) return; ended = true;
     const t = tidy(text());
@@ -764,7 +776,9 @@ function listenChrome(opts) {
       }
       interim = part;
       micLevel = 0.6;
+      lastWordAt = performance.now();
       onPartial?.(text());
+      watchPause();
     };
     r.onerror = (e) => {
       diag.errors.push(e.error || 'unknown');

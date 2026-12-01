@@ -58,7 +58,15 @@ const boxAdd = (op) => req('outbox', 'readwrite', (s) => s.add(op));
 const boxPut = (op) => req('outbox', 'readwrite', (s) => s.put(op));
 const boxDel = (seq) => req('outbox', 'readwrite', (s) => s.delete(seq));
 
-const isNetwork = (e) => e?.code === 'network' || /Failed to fetch|NetworkError|Can.t reach/i.test(String(e?.message || ''));
+/* Dec 1o — "sometimes it just doesn't save". When Supabase was overloaded it answered with a statement timeout
+   (57014), a 5xx / 520–524 from its gateway, or a PostgREST connection error (PGRST000–003). Those weren't
+   counted as "can't reach Supabase", so a save was given up instead of kept and retried — and an edit already
+   waiting in the queue was thrown away ("could not be applied and was skipped"). They're temporary: now they're
+   treated like a dropped connection — kept on this device and sent again. */
+const isNetwork = (e) => e?.code === 'network'
+  || /Failed to fetch|NetworkError|Can.t reach|statement timeout|canceling statement|connection|timed? ?out|upstream|Service Unavailable|Bad Gateway|Gateway Time/i.test(String(e?.message || ''))
+  || /^(57014|57P0[1-3]|53\d\d\d|08\d\d\d|PGRST00[0-3])$/.test(String(e?.code || ''))
+  || (Number(e?.status) >= 500) || [408, 425, 429].includes(Number(e?.status));
 const offlineErr = () => new AppError('Can’t reach Supabase. Check your connection.', 'network');
 
 /* ---------------- applying queued edits to cached reads ---------------- */

@@ -1,10 +1,11 @@
 import { createSupabaseBackend } from './supabase.js';
 import { createLocalBackend } from './local.js';
 import { withOffline } from './offline.js';
+import { wrapLibSplit } from './libsplit.js';
 
 const cfg = window.ARCHITECT_CONFIG || {};
 export const configured = Boolean(cfg.supabaseUrl && cfg.supabaseKey);
-export const api = withOffline(configured ? createSupabaseBackend(cfg) : createLocalBackend());
+export const api = wrapLibSplit(withOffline(configured ? createSupabaseBackend(cfg) : createLocalBackend())); // Dec 1o: big Libraries in their own rows
 
 // Turns backend errors into sentences a person can act on.
 export function friendlyError(e) {

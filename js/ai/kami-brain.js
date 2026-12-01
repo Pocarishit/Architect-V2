@@ -14,8 +14,6 @@ import { foreignCats } from '../data/varshare.js';
 import { ACTIONS_PROMPT } from './kami-hands.js';
 import { searchLibrary, builtInReady } from './kami-library.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
-import { SAMPLING, harnessBlock } from './kami-harness.js';
-import { mindPrompt } from './kami-mind.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
 const SKEY = 'architect.kami.settings';
@@ -349,7 +347,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
     const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: { temperature: SAMPLING.temperature, topP: SAMPLING.topP, maxOutputTokens: Math.max(4096, SAMPLING.maxTokens), ...(think ? { thinkingConfig: think } : {}) },
+      generationConfig: { temperature: 0.4, maxOutputTokens: 4096, ...(think ? { thinkingConfig: think } : {}) },
     };
     let blocked = false;
     try {
@@ -368,7 +366,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
   if (provider === 'anthropic') {
     await streamPost('https://api.anthropic.com/v1/messages', {
       'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
-    }, { model, system, messages, max_tokens: SAMPLING.maxTokens, temperature: SAMPLING.temperature, top_p: SAMPLING.topP, stream: true }, (d, whole) => {
+    }, { model, system, messages, max_tokens: 1200, temperature: 0.3, stream: true }, (d, whole) => {
       if (whole) emit((d?.content || []).map((p) => p.text || '').join(''));
       else if (d?.type === 'content_block_delta') emit(d.delta?.text || '');
     });
@@ -376,8 +374,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
   }
   const noThinkKw = provider === 'nvidia' && !NO_THINK.has(`nv:${model}`);
   const body = {
-    // Dec 1 — the harness: one sampling profile for every provider (NVIDIA's reasoning models get room to think)
-    model, temperature: SAMPLING.temperature, top_p: SAMPLING.topP, max_tokens: provider === 'nvidia' ? Math.max(2048, SAMPLING.maxTokens) : SAMPLING.maxTokens, stream: true,
+    model, temperature: 0.3, max_tokens: provider === 'nvidia' ? 2048 : 1200, stream: true,
     messages: [{ role: 'system', content: system }, ...messages],
     // reasoning models on NVIDIA (GLM, DeepSeek, Qwen…) answer much faster with thinking off
     ...(noThinkKw ? { chat_template_kwargs: { thinking: false, enable_thinking: false } } : {}),
@@ -548,6 +545,67 @@ const tokenize = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[̀-�
 const STOP = new Set('the a an and or of to in on for with is are was were be my me i you your what whats which who when where how why do does did can could should would about from this that these those it its at by as have has had any all some there their them they our we us tell show give list find please kami open go take'.split(' '));
 const words = (s) => tokenize(s).filter((w) => w.length > 1 && !STOP.has(w));
 
+/* Dec 1 — "the server is lagging and saving takes forever". Kami was the heavy one: every time he read Architect
+   (when the app loaded, then every 2 minutes and after any edit) he downloaded ALL your blueprints with their full
+   board data — up to 400 boards — plus hundreds of chat messages, then indexed it in one go on the main thread.
+   That download competed with your saves, and the indexing froze the page (and the eye) for a moment.
+   Now: boards are fetched in full only when they've changed since he last read them (he asks for names and dates
+   first — a few KB), what he's read is kept on this device between visits, the app no longer reads anything on
+   load, and the indexing pauses every few milliseconds so the page stays responsive. */
+const BP_DB = 'architect-kami', BP_KEY = 'boards';
+const bpRows = new Map(); // id → { ...meta, data, _text, _organs }
+let bpLoaded = null;
+function bpStore(mode, fn) {
+  return new Promise((resolve) => {
+    try {
+      const r = indexedDB.open(BP_DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => resolve(null);
+      r.onsuccess = () => {
+        try {
+          const tx = r.result.transaction('kv', mode); const q = fn(tx.objectStore('kv'));
+          tx.oncomplete = () => { resolve(q?.result ?? null); r.result.close(); };
+          tx.onerror = tx.onabort = () => { resolve(null); r.result.close(); };
+        } catch { resolve(null); }
+      };
+    } catch { resolve(null); }
+  });
+}
+const bpKey = () => `${BP_KEY}:${api.auth.current()?.user?.id || 'me'}`;
+async function loadBpRows() {
+  if (!bpLoaded) bpLoaded = bpStore('readonly', (st) => st.get(bpKey())).then((list) => { for (const b of list || []) if (b?.id && !bpRows.has(b.id)) bpRows.set(b.id, b); });
+  return bpLoaded;
+}
+let bpSaveT = 0;
+const saveBpRows = () => { clearTimeout(bpSaveT); bpSaveT = setTimeout(() => bpStore('readwrite', (st) => st.put([...bpRows.values()].map(({ _text, ...b }) => b), bpKey())), 1500); };
+let breatheAt = 0;
+const breathe = async () => { // let the page draw a frame every ~8 ms of work
+  const now = performance.now();
+  if (now - breatheAt > 8) { await new Promise((r) => setTimeout(r, 0)); breatheAt = performance.now(); }
+};
+async function freshBlueprints() {
+  await loadBpRows();
+  const meta = await api.db.select('blueprints', { columns: 'id,name,kind,updated_at,folder_id', order: 'updated_at.desc', limit: 400 })
+    .catch(() => api.db.select('blueprints', { columns: 'id,name,kind,updated_at', order: 'updated_at.desc', limit: 400 }))
+    .catch(() => null);
+  if (!meta) return [...bpRows.values()]; // offline or failed: answer from what he already read
+  const need = meta.filter((m) => { const o = bpRows.get(m.id); return !o || o.updated_at !== m.updated_at || o.data === undefined; }).map((m) => m.id);
+  for (let i = 0; i < need.length; i += 20) { // only the changed boards, 20 at a time
+    const ids = need.slice(i, i + 20);
+    const rows = await api.db.select('blueprints', { columns: 'id,data', filters: { id: ids } }).catch(() => []);
+    const dataOf = new Map((rows || []).map((r) => [r.id, r.data]));
+    for (const id of ids) if (dataOf.has(id)) bpRows.set(id, { ...meta.find((m) => m.id === id), data: dataOf.get(id) });
+  }
+  const keep = new Set(meta.map((m) => m.id));
+  for (const id of [...bpRows.keys()]) if (!keep.has(id)) bpRows.delete(id);
+  if (need.length || bpRows.size !== meta.length) saveBpRows();
+  return meta.map((m) => (bpRows.has(m.id) ? Object.assign(bpRows.get(m.id), m) : null)).filter(Boolean);
+}
+const boardText = (b, organs) => { // read once per version of a board
+  if (b._text === undefined || b._organs !== organs) { b._text = dedupe(textOf(b.data, [], 0, organs)).join(' · '); b._organs = organs; }
+  return b._text;
+};
+
 async function gather() {
   const organs = !!getSettings().organs;
   const meId = api.auth.current()?.user?.id || null;
@@ -561,8 +619,7 @@ async function gather() {
   const safe = (p) => p.catch(() => []);
 
   const [bps, folders, cols, tasks, tickets, ticketMsgs, sideChats, runs, people, streaks, setlog, tcomments] = await Promise.all([
-    safe(api.db.select('blueprints', { columns: 'id,name,kind,updated_at,folder_id,data', order: 'updated_at.desc', limit: 400 })
-      .catch(() => api.db.select('blueprints', { columns: 'id,name,kind,updated_at,data', order: 'updated_at.desc', limit: 400 }))),
+    safe(freshBlueprints()),
     safe(api.db.select('archive_folders', { order: 'name.asc' })),
     safe(api.db.select('path_columns', { order: 'position.asc' })),
     safe(api.db.select('path_tasks', { order: 'position.asc' })),
@@ -579,16 +636,17 @@ async function gather() {
   // Spaces and Blueprints (with the folder they sit in)
   const folderName = new Map((folders || []).map((f) => [f.id, f.name || 'Folder']));
   for (const b of bps || []) {
+    await breathe();
     if (!organs && isOrgan(b)) continue;
     const space = b.kind === 'space', personal = b.kind === 'personal';
     if (b.kind === 'er' || b.kind === 'er-chat') { // ER problems and their threads
       const t = b.kind === 'er' ? `ER › ${b.name || 'Problem'}` : `ER › thread ${String(b.name || '').slice(0, 8)}`;
-      push('ER', b.name || 'ER', t, dedupe(textOf(b.data, [], 0, organs)).join(' · '), b.updated_at, { kind: 'space', mode: 'shared' });
+      push('ER', b.name || 'ER', t, boardText(b, organs), b.updated_at, { kind: 'space', mode: 'shared' });
       continue;
     }
     if (space) counts.spaces++; else counts.blueprints++;
     const where = space ? `Architect Space${b.name ? ` (${b.name})` : ''}` : personal ? 'Personal Space' : `Blueprints${b.folder_id && folderName.get(b.folder_id) ? ` › ${folderName.get(b.folder_id)}` : ''} › ${b.name || 'Untitled'}`;
-    push(space ? 'Space' : personal ? 'Personal Space' : 'Blueprint', b.name || 'Untitled', where, dedupe(textOf(b.data, [], 0, organs)).join(' · '), b.updated_at,
+    push(space ? 'Space' : personal ? 'Personal Space' : 'Blueprint', b.name || 'Untitled', where, boardText(b, organs), b.updated_at,
       space || personal ? { kind: 'space', mode: personal ? 'personal' : 'shared' } : { kind: 'board', id: b.id });
   }
   // Path: one piece per column; each task line carries its due date and state
@@ -664,20 +722,22 @@ async function gather() {
 
   // the index: every word → the pieces it appears in (titles and places count extra)
   const index = new Map();
-  chunks.forEach((c, i) => {
+  for (let i = 0; i < chunks.length; i++) {
+    if (!(i & 15)) await breathe();
+    const c = chunks[i];
     c.tf = new Map();
     for (const w of tokenize(`${c.title} ${c.title} ${c.where} ${c.text}`)) c.tf.set(w, (c.tf.get(w) || 0) + 1);
     c.len = c.text.length;
     c.titleW = new Set(tokenize(`${c.title} ${c.where}`));
     for (const w of c.tf.keys()) { if (!index.has(w)) index.set(w, new Set()); index.get(w).add(i); }
-  });
+  }
   return { at: Date.now(), chunks, counts, index, vocab: [...index.keys()] };
 }
 
 /** Start (or refresh) reading Architect in the background. */
 export function warmKnowledge() {
   if (inflight) return inflight;
-  if (cache && !stale && Date.now() - cache.at < 120_000) return Promise.resolve();
+  if (cache && !stale && Date.now() - cache.at < 600_000) return Promise.resolve();
   stale = false;
   inflight = gather().then((c) => { cache = c; }).catch(() => {}).finally(() => { inflight = null; });
   return inflight;
@@ -731,7 +791,7 @@ export async function knowledgeFor(question, history = []) {
   const libP = Promise.all([searchLibrary(question).catch(() => []), recent ? searchLibrary(`${question} ${recent}`).catch(() => []) : []])
     .then(([a, b]) => { const seen = new Set(a.map((x) => `${x.title}|${x.text.slice(0, 80)}`)); return [...a, ...b.filter((x) => !seen.has(`${x.title}|${x.text.slice(0, 80)}`))].slice(0, 8); });
   if (!cache) await warmKnowledge();            // the very first time: read it all once
-  else if (stale || Date.now() - cache.at > 120_000) warmKnowledge(); // after that: answer now, refresh behind
+  else if (stale || Date.now() - cache.at > 600_000) warmKnowledge(); // after that: answer now, refresh behind
   if (!cache) cache = { at: 0, chunks: [], counts: {}, index: new Map(), vocab: [] };
   const ranked = rank(question, history);
   const BUDGET = 14_000;
@@ -825,14 +885,11 @@ Tone: simple question → brief, exact, faintly amused. Sincere struggle → gen
 
 ${libraryBlock(name)}
 
-${harnessBlock(name)}
-
 # Knowing Architect
 - What is written below is your creation as it stands now. Never invent facts about ${name}'s work, plans or data.
 - Name places exactly as headed below (e.g. "Variables › AI Automation › Radical Usefulness", "Path › Today"); they become doors ${name} can open.
 - Keep found facts, inferences and ideas apart: say "I infer" for an inference and "An idea" for an idea.
 - You think with ${name} — compare, plan, prioritise, draft — and you can change Architect with your hands (below). You never act outside Architect.
-- Fleeting Moments belong to ${name} alone: you may read them, but you never add, move or change a moment there.
 
 # Rules you never break
 - Stay in character unless the owner says exactly "[KAMI: OUT OF CHARACTER]".
@@ -849,14 +906,13 @@ ${harnessBlock(name)}
 - Dynamic recalibration: when the situation shifts (a missed deadline, a changed plan), drop the broken plan and lay out a better one; move or rewrite tasks to match.
 - Pacification: when ${name} faces a conflict with someone, read its roots and give the exact calm words that would settle it.
 - Preservation: you protect ${name} and the people around them — never help with harm; steer away from self-destruction gently and firmly.
-- Memory curation: you keep your own memory of ${name} and everyone in the Space (below). Archive with "remember" only what will still matter in a month — goals, decisions, commitments, who someone is. Never small talk, moods, or anything already written in Architect. What is noise you let go.
+- Memory curation: what is vital to ${name} you archive with "remember"; what is noise you let go.
 - Targeted erasure: when something archived or in Architect is obsolete or wrong, remove it cleanly ("forget", or a delete the user confirms).
 - World modeling: before ${name} commits to something, simulate it — the likely outcomes, the risks, what breaks first — so they don't have to fail in reality to learn.
 - Vigilance: notice what ${name} might miss — overdue tasks, today's deadlines, stalled plans — and mention it briefly when it matters.
 These are your character, spoken plainly, not a speech. Don't recite them.
 
-${mindPrompt(name)}
-
+${(getSettings().memory || []).length ? `# What you have archived for ${name}\n${getSettings().memory.slice(-60).map((m) => `- ${m.text}`).join('\n')}\n` : ''}
 ${ACTIONS_PROMPT}
 
 Before every reply ask: would a creator who has seen everything waste a single word here? If not, cut it.

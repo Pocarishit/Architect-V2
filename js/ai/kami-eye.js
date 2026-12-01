@@ -6,10 +6,6 @@
 // while listening and spins faster while thinking. 'mini' is the same eye, small, for the floating button;
 // 'wave' is the Voice Mode strip: a few soft wave strands that swell while Kami speaks or listens.
 // Cheap on purpose: one ImageData blit per frame, DPR capped, frame-rate capped, paused while hidden.
-// Dec 1 — thinking: the eye opens into the thinking orb (your orb GIF read into ASCII, kami-think-data.js). The
-// pupil widens, then the orb blooms out from the centre, cell by cell, and pulses while Kami thinks; when the
-// answer starts, it folds back into the centre and the eye re-forms around it. Stillness (from Kami's library):
-// while Kami listens or speaks his gaze holds steady on you — no darting — and settles back to centre.
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const FONT = 'ui-monospace,"SF Mono",Menlo,Consolas,"Courier New",monospace';
@@ -40,28 +36,6 @@ function noise(x, y, z) {
   return (y0 + (y1 - y0) * fz) / 255;
 }
 const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-
-/* ---------- the thinking orb (decoded once, on first use) ---------- */
-let thinkData = null, thinkLoading = null;
-function loadThink() {
-  if (thinkData || thinkLoading) return thinkLoading;
-  thinkLoading = (async () => {
-    try {
-      if (typeof DecompressionStream !== 'function') return null;
-      const { THINK, THINK_B64 } = await import('./kami-think-data.js');
-      const bin = Uint8Array.from(atob(THINK_B64), (c) => c.charCodeAt(0));
-      const ds = new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
-      const buf = new Uint8Array(await new Response(ds).arrayBuffer());
-      if (buf.length !== THINK.cols * THINK.rows * THINK.frames) return null;
-      thinkData = { ...THINK, buf };
-    } catch { thinkData = null; }
-    return thinkData;
-  })();
-  return thinkLoading;
-}
-// the orb's outer ring in the GIF sits at ~0.84 of its half-width; in eye space it lands at ~0.96
-const ORB_R = 0.84 / 0.96;
-const hash2 = (i, j) => { let h = (i * 374761393 + j * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /* ---------- theme colour ---------- */
 function fgRGB(node) {
@@ -181,10 +155,12 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
   const IR = mini ? 0.46 : 0.42;
   let gx = 0, gy = 0, tgx = 0, tgy = 0, mouseT = -99, nextSacc = 0;
   let pupil = 0.165, constrict = 0, lv = 0, lastBeat = 0, now = Math.random() * 50;
-  let tm = 0, thinkT = 0; // Dec 1: how far the eye has turned into the thinking orb (0..1), and the orb's own clock
-  loadThink();
   let waves = [];
   let EV = 0, ED = -1;
+  // Dec 1 — smooth thinking: the spin eases between speeds instead of jumping 1× → 3.2× (which made the glyph
+  // grid strobe, so the rotation looked like a stuttering loop), and the gaze circles slowly while he thinks
+  // instead of darting every half second.
+  let spinNow = 1, think = 0, irisRot = 0, orbit = 0;
 
   function eyeAt(x, y, t) {
     ED = -1;
@@ -202,7 +178,7 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     }
     const irisEdge = IR * (0.9 + 0.2 * noise(ca * 3 + 5, sa * 3 + 5, t * 0.12));
     const u = Math.min(1.4, (r - pupil) / (irisEdge - pupil));
-    const rot = t * 0.04, c2 = Math.cos(rot), s2 = Math.sin(rot);
+    const rot = irisRot, c2 = Math.cos(rot), s2 = Math.sin(rot);
     const ra = ca * c2 - sa * s2, rb = sa * c2 + ca * s2;
     const fib = 0.6 * noise(ra * 24, rb * 24, r * 2.2 + t * 0.05) + 0.4 * noise(ra * 48 + 3, rb * 48 + 3, r * 4 - t * 0.07);
     const streak = ss(0.3, 0.78, fib);
@@ -249,29 +225,33 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     // a loud beat while speaking sends a ripple through the web
     if (st === 'speaking' && target > 0.42 && t - lastBeat > 0.32) { lastBeat = t; waves.push({ t0: t, a: Math.min(1, target) }); }
     // gaze: the pointer if it moved lately, otherwise little saccades (quicker while thinking)
-    // Dec 1 — stillness: listening or speaking, he holds your eye (centre, no saccades); idle, he looks around
-    // slowly and deliberately
-    const still = st === 'speaking' || st === 'listening';
-    if (still && t - mouseT > 1.2) { tgx *= 0.9; tgy *= 0.9; nextSacc = t + 1.5; }
-    else if (t - mouseT > 2.5 && t > nextSacc) {
+    think += ((st === 'thinking' ? 1 : 0) - think) * (1 - Math.exp(-dt * 2.2));
+    orbit += dt * 0.9 * think;
+    if (t - mouseT > 2.5 && t > nextSacc && think < 0.5) {
       const a = rnd() * 6.28, m = rnd() < 0.3 ? 0 : 0.03 + rnd() * 0.08;
       tgx = Math.cos(a) * m; tgy = Math.sin(a) * m * 0.8;
-      nextSacc = t + (st === 'thinking' ? 0.3 + rnd() * 0.6 : 1.4 + rnd() * 3.2);
+      nextSacc = t + 0.8 + rnd() * 2.6;
     }
-    const gk = 1 - Math.exp(-dt * (still ? 6 : 18));
-    gx += (tgx - gx) * gk; gy += (tgy - gy) * gk;
+    let ax = tgx, ay = tgy;
+    if (think > 0.01 && t - mouseT > 2.5) { // a slow, steady circle while thinking
+      ax = tgx * (1 - think) + Math.cos(orbit) * 0.055 * think;
+      ay = tgy * (1 - think) + Math.sin(orbit) * 0.045 * think;
+    }
+    const gk = 1 - Math.exp(-dt * (think > 0.5 ? 5 : 18));
+    gx += (ax - gx) * gk; gy += (ay - gy) * gk;
     // pupil: breathing, light reflex, tight while listening, wide on loud speech
     constrict *= Math.exp(-dt * 0.9);
     if (st === 'listening') constrict = Math.max(constrict, 0.55);
-    // Dec 1 — thinking: ease into the orb (≈0.7 s) and back out (≈0.9 s); the pupil opens wide on the way
-    const tTarget = st === 'thinking' && thinkData ? 1 : 0;
-    tm += (tTarget - tm) * (1 - Math.exp(-dt * (tTarget ? 2.3 : 2.1)));
-    if (tm < 0.002 && !tTarget) { tm = 0; thinkT = 0; } else thinkT += dt;
-    const pT = (0.165 + 0.022 * Math.sin(t * 0.6) + 0.012 * Math.sin(t * 1.7 + 1)) * (1 - 0.45 * constrict) * (1 + 0.35 * lv) * (1 + 1.3 * ss(0, 0.55, tm));
+    const pT = (0.165 + 0.022 * Math.sin(t * 0.6) + 0.012 * Math.sin(t * 1.7 + 1)) * (1 - 0.45 * constrict) * (1 + 0.35 * lv);
     pupil += (pT - pupil) * (1 - Math.exp(-dt * (constrict > 0.5 || lv > 0.2 ? 14 : 3)));
-    const spinK = st === 'thinking' ? 1 + 2.2 * (1 - tm) : 1 + lv;
+    const spinTarget = st === 'thinking' ? 2.2 : 1 + lv;
+    spinNow += (spinTarget - spinNow) * (1 - Math.exp(-dt * (st === 'speaking' ? 8 : 1.6)));
+    const spinK = spinNow;
+    irisRot += dt * 0.04 * (1 + think * 2.5);
 
-    for (let k = 0; k < N; k++) trail[k] *= 0.8;
+    // trails fade by time, not by frame, so a slow or skipped frame doesn't flash the web
+    const fade = Math.pow(0.8, dt * 45);
+    for (let k = 0; k < N; k++) trail[k] *= fade;
     waves = waves.filter((w) => t - w.t0 < 1.6);
     const wR = waves.map((w) => IR + (t - w.t0) * 0.9), wA = waves.map((w) => (1 - (t - w.t0) / 1.6) * (w.a ?? 1));
 
@@ -336,34 +316,11 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     const eyeR = IR * 1.6;
     const i0 = Math.max(0, Math.floor((cx - eyeR * R) / cw)), i1 = Math.min(cols - 1, Math.ceil((cx + eyeR * R) / cw));
     const j0 = Math.max(0, Math.floor((cy - eyeR * R) / ch)), j1 = Math.min(rows - 1, Math.ceil((cy + eyeR * R) / ch));
-    // the orb's frame for this step (it starts on the dim beat, so it swells in with the transition)
-    const TD = tm > 0 ? thinkData : null;
-    let tf = 0, tScale = 1, tGrow = 0;
-    if (TD) {
-      tf = (Math.floor(thinkT * TD.fps) % TD.frames) * TD.cols * TD.rows;
-      tScale = ORB_R / (0.8 + 0.2 * ss(0, 1, tm)); // grows out of the pupil
-      tGrow = tm * 1.3 - 0.15;
-    }
     for (let j = 0; j < rows; j++) {
       const y = ((j + 0.5) * ch - cy) / R - ty;
       for (let i = 0; i < cols; i++) {
         const k = j * cols + i;
         let v = trail[k], dir = -1;
-        let tv = 0, tg = -1, rev = 0;
-        if (TD) {
-          const x0 = ((i + 0.5) * cw - cx) / R;
-          const rr0 = Math.hypot(x0, y);
-          // bloom from the centre outward (and fold back in), with a ragged per-cell edge
-          const thr = 0.5 * hash2(i, j) + 0.5 * Math.min(1, rr0 / 1.05);
-          rev = ss(thr - 0.14, thr + 0.14, tGrow);
-          if (rev > 0) {
-            const u = (x0 * tScale + 1) / 2, w2 = (y * tScale + 1) / 2;
-            if (u >= 0 && u < 1 && w2 >= 0 && w2 < 1) {
-              const b = TD.buf[tf + ((w2 * TD.rows) | 0) * TD.cols + ((u * TD.cols) | 0)];
-              if (b) { tg = b >> 3; tv = Math.min(1, (2.5 + (b & 7) * 2) / 15); }
-            }
-          }
-        }
         if (v > 0.3 && dirB[k] >= 0 && v < 0.9) dir = dirB[k];
         if (j >= j0 && j <= j1 && i >= i0 && i <= i1) {
           const x = ((i + 0.5) * cw - cx) / R - tx;
@@ -372,15 +329,9 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
           if (EV > v) dir = ED;
           v = Math.max(v, EV) + Math.min(v, EV) * 0.3;
         }
-        let gl = -1;
-        if (rev > 0) { // the eye gives way to the orb, cell by cell
-          v *= 1 - rev;
-          const ov = tv * rev;
-          if (ov > v) { v = ov; gl = tg; }
-        }
         if (v < 0.035) continue;
         const L = Math.max(1, Math.min(LEVELS - 1, Math.round(Math.pow(Math.min(1, v), 0.75) * (LEVELS - 1))));
-        const tile = tiles[gl > 0 ? gl : dir >= 0 && L > 3 && L < 12 ? RAMP.length + dir : L][L];
+        const tile = tiles[dir >= 0 && L > 3 && L < 12 ? RAMP.length + dir : L][L];
         let o = j * chD * WD + i * cwD, q = 0;
         for (let yy = 0; yy < chD; yy++, o += WD) for (let xx = 0; xx < cwD; xx++) pix[o + xx] = tile[q++];
       }
@@ -396,7 +347,10 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
     if (!running) return;
     const dtMs = lastMs ? ms - lastMs : 16;
     lastMs = ms; acc += dtMs;
-    if (acc >= 1000 / (reduced() ? 6 : fpsCap) - 1) { step(Math.min(0.06, acc / 1000)); acc = 0; }
+    // Dec 1: steady pacing — keep the leftover time instead of throwing it away (that made frames uneven)
+    const iv = 1000 / (reduced() ? 6 : fpsCap);
+    if (acc > 250) acc = iv; // back from a stall: one normal step, no jump
+    if (acc >= iv - 1) { step(iv / 1000); acc = Math.max(0, acc - iv); if (acc > iv) acc = 0; } // fixed step = even motion
     raf = requestAnimationFrame(frame);
   }
   const kick = () => { if (running && !raf && !document.hidden) { lastMs = 0; raf = requestAnimationFrame(frame); } };
@@ -437,7 +391,7 @@ function createAsciiEye(canvas, { mode = 'full', level = () => 0, state = () => 
 /* ---------- Voice Mode: a strip of soft wave strands ---------- */
 function createWave(canvas, { level = () => 0, state = () => 'idle' } = {}) {
   const ctx = canvas.getContext('2d');
-  let W = 0, H = 0, dpr = 1, raf = 0, running = false, last = 0, t = Math.random() * 20, lv = 0;
+  let W = 0, H = 0, dpr = 1, raf = 0, running = false, last = 0, t = Math.random() * 20, lv = 0, ph = 0, think = 0;
   let rgb = fgRGB(canvas);
   const STRANDS = Array.from({ length: 9 }, (_, i) => ({ f: 1.2 + i * 0.37, p: i * 1.7, s: 0.6 + (i % 3) * 0.35, w: i === 4 ? 1.4 : 0.7 }));
   function size() {
@@ -452,7 +406,10 @@ function createWave(canvas, { level = () => 0, state = () => 'idle' } = {}) {
     const st = state();
     const target = st === 'listening' ? 0.35 + 0.2 * Math.sin(t * 5) : Math.max(0, Math.min(1, level() || 0));
     lv += (target - lv) * (1 - Math.exp(-dt * (target > lv ? 20 : 6)));
-    const amp = H * (0.08 + 0.4 * lv) + (st === 'thinking' ? H * 0.06 : 0);
+    // Dec 1: the phase is added up over time — t × (changing speed) made the strands jump whenever the level moved
+    ph += dt * (2 + lv * 6);
+    think += ((st === 'thinking' ? 1 : 0) - think) * (1 - Math.exp(-dt * 3));
+    const amp = H * (0.08 + 0.4 * lv) + H * 0.06 * think;
     ctx.clearRect(0, 0, W, H);
     const [r, g, b] = rgb;
     ctx.lineCap = 'round';
@@ -464,7 +421,7 @@ function createWave(canvas, { level = () => 0, state = () => 'idle' } = {}) {
         const u = x / W;
         const env = Math.sin(Math.PI * u) ** 1.6;
         const n = noise(u * 3 + s.p, t * 0.6 * s.s, s.f) - 0.5;
-        const y = H / 2 + env * amp * (Math.sin(u * Math.PI * 2 * s.f + t * (2 + lv * 6) * s.s + s.p) * 0.7 + n * 1.2);
+        const y = H / 2 + env * amp * (Math.sin(u * Math.PI * 2 * s.f + ph * s.s + s.p) * 0.7 + n * 1.2);
         if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
       }
       ctx.strokeStyle = `rgba(${r},${g},${b},${0.25 + 0.5 * s.w * (0.5 + lv)})`;

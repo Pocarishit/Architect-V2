@@ -241,6 +241,8 @@
 .km-packmsg { margin-top: 8px; }
 .km-packmsg[data-ok="1"] { color: var(--fg); }
 .km-packmsg[data-ok="0"] { color: #e5484d; }
-/* Dec 1 — Kami's mind in settings */
-.km-memhead { margin: 8px 0 2px; font: 700 10.5px/1.2 var(--f-mono, ui-monospace, monospace); letter-spacing: .12em; color: var(--fg-3); }
-.km-memhead:first-child { margin-top: 0; }
+
+/* Dec 1 — shortcuts list in settings */
+.km-keys { display: grid; gap: 6px; }
+.km-key { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--fg-2, inherit); }
+.km-key kbd { min-width: 64px; padding: 2px 7px; border: 1px solid var(--line, rgba(127,127,127,.35)); border-radius: 6px; font: 600 11px/1.6 var(--f-mono, ui-monospace, monospace); text-align: center; color: var(--fg, inherit); background: transparent; }

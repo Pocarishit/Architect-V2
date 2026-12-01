@@ -694,32 +694,97 @@ export const hearingEngine = () => {
   if (groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext)) return 'groq';
   return Rec ? 'chrome' : 'none';
 };
+/* Dec 1 — Kami couldn't receive voice messages. Chrome's recogniser was run one phrase at a time
+   (continuous = false), so it ended on its own at the first short breath, after ~5 s of quiet before you
+   started, or on a network blip — and when that happened with nothing final yet, Kami dropped what you'd said
+   and went back to idle without a word. Now:
+   · on a computer it listens continuously and restarts itself whenever Chrome ends a session early, keeping
+     every word heard so far; Kami decides you're done after a real pause (≈1.3 s, longer after "and/so/the…")
+   · the half-heard words are kept if Chrome never marks them final, so nothing you said is lost
+   · tap the button again = send what's been heard right away
+   · it never fails silently: no sound → "I didn't catch anything", blocked mic / no mic / no connection → why
+   · if Chrome's speech service can't be reached and you have a Groq key, Kami switches to Groq Whisper on the
+     spot and keeps listening
+   · an older listening session can no longer end a newer one (that reset Kami to idle mid-sentence) */
+let listenSession = 0;
+const PHONE_EARS = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 export function listen(opts) {
   if (hearingEngine() === 'groq') return listenGroq(opts);
+  return listenChrome(opts);
+}
+function listenChrome(opts) {
   const { onPartial, onFinal, onEnd, onError } = opts;
-  if (!Rec) { onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); return () => {}; }
+  if (!Rec) { onError?.('Voice input needs Chrome or Edge — or add a Groq key in Kami’s settings.'); onEnd?.(); return () => {}; }
+  const my = ++listenSession;
   try { rec?.abort(); } catch {}
-  rec = new Rec();
-  rec.lang = LANG_TAG[getSettings().sttLang ?? 'en'] || 'en-US';
-  rec.interimResults = true;
-  rec.continuous = false; // one phrase; Google decides when you've finished — the natural moment to send
-  rec.maxAlternatives = 1;
-  let finalText = '', lastPartial = '';
-  // rebuilt from every result each time — adding up "final" pieces repeats words on Android
-  rec.onresult = (e) => {
-    const all = [...e.results];
-    finalText = all.filter((r) => r.isFinal).map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
-    lastPartial = all.map((r) => r[0].transcript).join(' ').replace(/\s+/g, ' ').trim();
-    onPartial?.(lastPartial);
+  let r = null, ended = false, handed = null, errMsg = '', fatal = false;
+  let prev = '', fin = '', partial = '', heard = false, lastHeard = 0, restarts = 0;
+  const startedAt = performance.now();
+  const text = () => [prev, fin, partial].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  let quietT = 0;
+  const shut = () => { clearInterval(quietT); if (r) { r.onresult = r.onerror = r.onend = null; try { r.abort(); } catch {} } if (rec === r) rec = null; micLevel = 0; };
+  const end = (why) => {
+    if (ended) return; ended = true;
+    const t = tidy(text());
+    shut();
+    if (my !== listenSession) return; // a newer session took over — this one says nothing
+    if (t) onFinal?.(t);
+    else if (why) onError?.(why);
+    onEnd?.();
   };
-  rec.onerror = (e) => {
-    if (e.error === 'aborted' || e.error === 'no-speech') return;
-    onError?.(e.error === 'not-allowed' ? 'Microphone access is blocked for this site — allow it in the address bar.' : e.error === 'network' ? 'Chrome’s speech service couldn’t be reached. Check your connection — or switch my ears to Groq Whisper in settings.' : e.error === 'audio-capture' ? 'No microphone found. Check that it’s plugged in and chosen in your system sound settings.' : `Voice input: ${e.error}`);
+  const toWhisper = () => {
+    if (!(groqKey() && navigator.mediaDevices?.getUserMedia && (window.AudioContext || window.webkitAudioContext))) return false;
+    ended = true; shut();
+    if (my !== listenSession) return true;
+    handed = listenGroq({ ...opts, onPartial: (t) => onPartial?.([prev, fin, t].filter(Boolean).join(' ').trim()) });
+    return true;
   };
-  let ended = false;
-  rec.onend = () => { if (ended) return; ended = true; const t = (finalText || lastPartial).trim(); if (t) onFinal?.(tidy(t)); onEnd?.(); rec = null; };
-  try { rec.start(); } catch { onError?.('Voice input couldn’t start.'); }
-  return () => { try { rec?.stop(); } catch {} };
+  const start = () => {
+    r = rec = new Rec();
+    r.lang = LANG_TAG[getSettings().sttLang ?? 'en'] || 'en-US';
+    r.interimResults = true;
+    r.continuous = !PHONE_EARS; // phones repeat words in continuous mode — they listen phrase by phrase
+    r.maxAlternatives = 1;
+    // rebuilt from every result each time — adding up "final" pieces repeats words on Android
+    r.onresult = (e) => {
+      let f = '', p = '';
+      for (let i = 0; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) f += ` ${x[0].transcript}`; else p += ` ${x[0].transcript}`; }
+      fin = f.trim(); partial = p.trim();
+      if (fin || partial) { heard = true; lastHeard = performance.now(); micLevel = 0.5; setTimeout(() => { if (performance.now() - lastHeard > 250) micLevel = 0; }, 300); }
+      onPartial?.(text());
+    };
+    r.onerror = (e) => {
+      if (e.error === 'aborted' || e.error === 'no-speech') return; // onend restarts or reports
+      if ((e.error === 'network' || e.error === 'service-not-allowed' || e.error === 'language-not-supported') && !heard && toWhisper()) return;
+      fatal = true;
+      errMsg = e.error === 'not-allowed' ? 'Microphone access is blocked for this site — allow it in the address bar.'
+        : e.error === 'network' ? 'Chrome’s speech service couldn’t be reached. Check your connection — or add a Groq key and switch my ears to Groq Whisper in settings.'
+        : e.error === 'audio-capture' ? 'No microphone found. Check that it’s plugged in and set as the default input in Windows sound settings.'
+        : `Voice input: ${e.error}`;
+    };
+    r.onend = () => {
+      if (ended) return;
+      // keep what this session heard (even words Chrome never marked final), then carry on listening
+      prev = text(); fin = ''; partial = '';
+      const tooLong = performance.now() - startedAt > 60_000;
+      if (!fatal && !tooLong && restarts < 25 && !(PHONE_EARS && heard)) {
+        restarts++;
+        try { start(); return; } catch {}
+      }
+      end(errMsg || (heard ? '' : 'I didn’t catch anything — try again a little closer to the mic.'));
+    };
+    r.start();
+  };
+  quietT = setInterval(() => {
+    if (ended) return;
+    const now = performance.now();
+    const said = text().replace(/[.!?]+$/, '');
+    const mid = /(,|\b(and|but|so|or|because|the|a|an|to|of|for|with|like|um|uh|then|if|that|my|is|are))$/i.test(said);
+    if (heard && now - lastHeard > (mid ? 2100 : 1300)) end();
+    else if (!heard && now - startedAt > 9000) end('I didn’t catch anything — try again a little closer to the mic.');
+  }, 100);
+  try { start(); } catch { end('Voice input couldn’t start.'); }
+  return () => { if (handed) return handed(); end(); };
 }
 
 /* ── Nov 30: the voice lab (Settings → Voice) ──────────────────────────────────────────────────────────────────

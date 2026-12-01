@@ -1,34 +1,54 @@
-# Dec 1 — Kami's mind, harness and thinking eye · Variables that scale · Voice Chat clears daily
+# Dec 1: Kami fixes (voice input, speed, shortcuts, smooth thinking)
 
-## Kami
-**His mind (per person, on your account).** Settings → KAMI'S MIND shows it.
-- Traits: who you are (and everyone else in the Space).
-- Vital: goals, decisions, commitments, dates. Only things that still matter in a month.
-- Days: one short summary per day of your Path, your talks with Kami, and Voice Chat. Other people get their own Path days too.
-- Months: days older than ~6 weeks fold into one line per month.
-- Each new day, Kami quietly summarises yesterday with whichever key answers, keeps only what's important, and deletes the raw material. Greetings, small talk, moods and repeats never go in. A repeat updates the old line instead of adding a duplicate.
-- Your old "What Kami remembers" list moves into Vital automatically.
+## 1. Kami can receive voice messages again
+Chrome's speech recognition was listening one phrase at a time. It stopped on its own at the first short
+breath, after about 5 seconds of quiet, or on a network blip. When that happened before anything was marked
+final, Kami threw away what you'd said and went back to idle without saying anything.
+- On a computer he now listens continuously. If Chrome stops early he restarts by himself and keeps every word
+  heard so far. He sends after a real pause (about 1.3 s, longer after "and / so / the…").
+- Half-heard words are kept, so nothing you said gets lost.
+- Tap the button (or press Alt+M) again to send right away.
+- He never goes quiet on you: no sound gives "I didn't catch anything", and a blocked mic, missing mic or lost
+  connection each say why.
+- If Chrome's speech service is down and you have a Groq key, he switches to Groq Whisper and keeps listening.
+- An older listening session can no longer reset a newer one to idle mid-sentence.
 
-**His brain = his library.** A doctrine distilled from his lessons is now part of every prompt:
-- How he carries himself: Judgement Before Language, Stillness Mechanics.
-- How he speaks: Tonal Control, Language Compression, Authority Through Finality.
-- How he judges: State Primacy, Outcome Discipline, State of Neutrality.
-- His mindset: Hero Rants.
+## 2. Saving was slow because of Kami
+Every time Kami read Architect (when the app loaded, every 2 minutes, and after any edit) he downloaded all your
+blueprints with their full board data (up to 400 boards) plus hundreds of messages. Then he indexed everything
+in one go, which froze the page. That download competed with your saves.
+- Full board data is now downloaded only for boards that changed since he last read them. He checks names and
+  dates first, which is a few KB.
+- What he's read is kept on this device between visits.
+- Nothing is read when the app loads, only when you open Kami. The automatic refresh moved from 2 min to 10 min
+  (edits still mark his knowledge as out of date).
+- Indexing pauses every few milliseconds, so the page and the eye stay smooth.
+- The first time you open Kami after this update he reads everything once. After that it's fast.
 
-**Harness.** Every model gets the same doctrine, the same reply protocol, the same calibration examples, and the same temperature and length. Whatever comes back is cleaned to his voice: no markdown, no emojis, no "As an AI", no "Great question" or "Hope this helps", never "child" or "mortal". A reply that breaks character is rewritten once before you see it.
+## 3. Shortcuts (also listed in Kami settings → SHORTCUTS)
+- Alt + K: open / close Kami (Ctrl/⌘ + Shift + K still works, except in Edge, where it duplicates the tab)
+- Alt + M: talk (press again to send)
+- Alt + S: settings
+- Alt + N: new conversation
+- ↑ in an empty box: edit your last message
+- Esc: stop talking/listening, then close settings, then close Kami
+If you've set a Space camera point to one of these Alt keys, Kami takes it. Change the camera point's key.
 
-**Fleeting Moments.** Kami can read them but can no longer add to them.
-
-**Eye.** The eye sits idle. When he thinks, the pupil opens and the thinking orb (your GIF, rendered through ascii_ref.py's method in your theme colour) blooms out from the centre and pulses. When he starts answering, the orb folds back in and the eye re-forms. While he listens or speaks, his gaze holds still on you.
-
-## Architect
-- **Voice Chat clears each day.** Yesterday's messages wait in a small queue (max 400) until Kami summarises them, then they're gone. Messages still live where they were sent.
-- **Variables sidebar scales.** It's now a share of the box (12–75%, drag the edge; double-click resets) instead of a fixed 180–520px. Names, headings, icons and rows grow with its width.
-- **"Couldn't play…" on opening is gone.** The Radio only shows that message when you just picked the song yourself. On launch it stays silent and skips dead songs.
+## 4. Smooth thinking animation
+- The spin used to jump from 1× to 3.2× instantly, which made the ASCII grid strobe so the rotation looked like a
+  stuttering loop. It now eases between speeds and tops out at 2.2×.
+- While thinking, the gaze makes a slow steady circle instead of darting every half second.
+- Frames are evenly paced (fixed step, leftover time kept), and trails fade by time instead of by frame.
+- Voice wave: the strands no longer jump when the volume changes. Their phase was time × a changing speed.
 
 ## Upload (1 commit)
-Open this folder, Ctrl+A the items inside (css, js, tools, index.html, sw.js, this file), drag them into GitHub's Upload files, commit. Then reload with Ctrl+Shift+R. Kami settings footer should say: build 2026-12-01.
+Open this folder, Ctrl+A the items inside (css, js, sw.js, this file), drag them into GitHub → Upload files,
+commit. Then Ctrl+Shift+R. The Kami settings footer should read "build 2026-12-01".
 
 ## Files
-- New: js/ai/kami-mind.js, js/ai/kami-harness.js, js/ai/kami-think-data.js (the orb frames, about 120 KB, loaded only when the eye first thinks), css/dec1.css, tools/think_data.py (regenerates the orb from a GIF).
-- Changed: js/ai/kami.js, kami-brain.js, kami-hands.js, kami-eye.js, css/kami.css, js/space/voicechat.js, sidebar.js, radio.js, index.html, sw.js.
+- js/ai/kami-voice.js: hearing rebuilt (Chrome continuous + auto-restart, Whisper fallback, no silent fails)
+- js/ai/kami-brain.js: boards fetched only when changed, kept on this device, indexing yields
+- js/ai/kami.js: shortcuts, Alt+M talk, no read on app load, build 2026-12-01
+- js/ai/kami-eye.js: smooth thinking (eased spin, slow gaze orbit, fixed-step frames, wave phase fix)
+- css/kami.css: shortcuts list styling
+- sw.js: cache version 2026-12-01

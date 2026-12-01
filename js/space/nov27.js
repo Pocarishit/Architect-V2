@@ -3,7 +3,7 @@
 // view (an opaque, library-style dot-grid canvas of preview cards), and a "type the name to confirm" dialog.
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { dialog, toast } from '../core/ui.js';
+import { dialog, toast, menu, confirmDialog } from '../core/ui.js';
 import { api, friendlyError } from '../data/api.js';
 import { getPref, setPref } from '../data/prefs.js';
 import { previewSvg } from '../board/preview.js';
@@ -11,6 +11,7 @@ import { uid, store } from '../core/util.js';
 import { mountBoard } from '../board/board.js';
 import { setSurface, getSurface } from '../board/editor.js';
 import { dockRail } from './dock.js';
+import { TOOL_DEFS, toolKeys, setToolKey, resetToolKeys, bpKeys, setBpKey, clashFor } from '../core/keys.js';
 
 /* ---------------- app shortcuts (Settings → Shortcuts) ---------------- */
 // Each action has one key (or none). Tab used to be hardwired to Personal Space; now it's only the default,
@@ -47,49 +48,131 @@ export function comboOf(e) {
 const MOD_ONLY = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
 
 /** Settings → Shortcuts. Click a key box, press the new key. A key that's already taken is flagged; you
- *  choose to move it here (the other action loses it) or keep looking. */
+ *  choose to move it here (the other action loses it) or keep looking.
+ *  Dec 1: also Toolbar shortcuts (every canvas tool, with Restore defaults) and Blueprint shortcuts (a key that
+ *  opens one Blueprint in place). Clashes are checked across all of them before anything is saved. */
 export function shortcutsPane({ extra = null } = {}) {
+  let bpNames = {};
+  const ctx = () => ({ appActions: APP_ACTIONS, appKeysNow: appKeys(), bpNames });
+  // free whichever action holds `combo` (after you chose "Use it here")
+  const release = async (c) => {
+    if (c.kind === 'tool') await setToolKey(c.id, null);
+    else if (c.kind === 'app') await setAppKey(c.id, null);
+    else if (c.kind === 'bp') await setBpKey(c.id, null);
+  };
+  /** One key box: listens for a combo, checks clashes, saves through `save`. */
+  function keyBox({ self, current, label, save, rule = null, onDone }) {
+    const btn = h('button', { type: 'button', class: ['ak-key', !current && 'is-empty'], 'aria-label': `${label}: ${current || 'no key'}. Click, then press a key.` }, current || 'None');
+    const note = h('small', { class: 'ak-note', 'aria-live': 'polite' });
+    btn.addEventListener('click', () => {
+      btn.classList.add('is-listening'); btn.textContent = 'Press a key…';
+      note.textContent = 'Esc cancels.';
+      const onKey = async (e) => {
+        if (MOD_ONLY.has(e.key)) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        window.removeEventListener('keydown', onKey, true);
+        btn.classList.remove('is-listening');
+        if (e.key === 'Escape') { onDone(); return; }
+        const combo = comboOf(e);
+        const bad = rule?.(combo, e);
+        if (bad) { btn.textContent = current || 'None'; note.replaceChildren(h('span', { class: 'ak-clash' }, bad)); return; }
+        const c = clashFor(combo, self, ctx());
+        if (c) {
+          btn.textContent = combo;
+          if (c.kind === 'fixed') { note.replaceChildren(h('span', { class: 'ak-clash' }, `${combo} is used by ${c.label} and can’t be moved. Choose another.`)); return; }
+          note.replaceChildren(
+            h('span', { class: 'ak-clash' }, `${combo} is already used by ${c.label}.`), ' ',
+            h('button', { type: 'button', class: 'btn sm', onclick: async () => { try { await release(c); await save(combo); toast(`${combo} now goes to ${label}. ${c.label[0].toUpperCase()}${c.label.slice(1)} has no key.`, { ms: 2600 }); } catch (err) { toast(friendlyError(err), { tone: 'error' }); } onDone(); } }, 'Use it here'), ' ',
+            h('button', { type: 'button', class: 'btn sm', onclick: () => onDone() }, 'Choose another'));
+          return;
+        }
+        try { await save(combo); } catch (err) { toast(friendlyError(err), { tone: 'error' }); }
+        onDone();
+      };
+      window.addEventListener('keydown', onKey, true);
+    });
+    return { btn, note };
+  }
+
+  /* app actions (Personal Space, Toggle Sidebar) */
   const rows = h('div', { class: 'ak-rows' });
   const paint = () => {
     const keys = appKeys();
     rows.replaceChildren(...APP_ACTIONS.map((a) => {
-      const btn = h('button', { type: 'button', class: ['ak-key', !keys[a.id] && 'is-empty'], 'aria-label': `${a.label}: ${keys[a.id] || 'no key'}. Click, then press a key.` }, keys[a.id] || 'None');
-      const note = h('small', { class: 'ak-note', 'aria-live': 'polite' });
-      btn.addEventListener('click', () => listen(a, btn, note));
-      const clear = keys[a.id] ? h('button', { type: 'button', class: 'icon-btn xs', 'aria-label': `Remove the key for ${a.label}`, title: 'Remove key', onclick: async () => { await setAppKey(a.id, null).catch(() => {}); paint(); } }, icon('close', 13)) : null;
+      const { btn, note } = keyBox({ self: { kind: 'app', id: a.id }, current: keys[a.id], label: a.label, save: (c) => setAppKey(a.id, c), onDone: paintAll });
+      const clear = keys[a.id] ? h('button', { type: 'button', class: 'icon-btn xs', 'aria-label': `Remove the key for ${a.label}`, title: 'Remove key', onclick: async () => { await setAppKey(a.id, null).catch(() => {}); paintAll(); } }, icon('close', 13)) : null;
       return h('div', { class: 'ak-row' }, h('span', { class: 'ak-text' }, h('b', {}, a.label), h('small', {}, a.hint)), h('span', { class: 'ak-ctl' }, btn, clear), note);
     }));
   };
-  function listen(a, btn, note) {
-    btn.classList.add('is-listening'); btn.textContent = 'Press a key…';
-    note.textContent = 'Esc cancels.';
-    const onKey = async (e) => {
-      if (MOD_ONLY.has(e.key)) return;
-      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-      window.removeEventListener('keydown', onKey, true);
-      btn.classList.remove('is-listening');
-      if (e.key === 'Escape') { paint(); return; }
-      const combo = comboOf(e);
-      const owner = actionFor(combo);
-      if (owner && owner !== a.id) {
-        const other = APP_ACTIONS.find((x) => x.id === owner);
-        btn.textContent = combo;
-        note.replaceChildren(
-          h('span', { class: 'ak-clash' }, `${combo} is already used by ${other.label}.`), ' ',
-          h('button', { type: 'button', class: 'btn sm', onclick: async () => { await setAppKey(owner, null).catch(() => {}); await setAppKey(a.id, combo).catch(() => {}); toast(`${combo} now ${a.label.toLowerCase()}. ${other.label} has no key.`, { ms: 2600 }); paint(); } }, `Use it here`), ' ',
-          h('button', { type: 'button', class: 'btn sm', onclick: () => paint() }, 'Choose another'));
-        return;
-      }
-      try { await setAppKey(a.id, combo); } catch (err) { toast(friendlyError(err), { tone: 'error' }); }
-      paint();
-    };
-    window.addEventListener('keydown', onKey, true);
-  }
-  paint();
+
+  /* toolbar */
+  const toolRows = h('div', { class: 'ak-rows' });
+  const toolRule = (combo, e) => (e.ctrlKey || e.metaKey || e.altKey ? 'Toolbar keys are single keys (Shift is fine) — Ctrl, Alt and ⌘ are kept for other commands.' : null);
+  const paintTools = () => {
+    const tk = toolKeys();
+    toolRows.replaceChildren(...TOOL_DEFS.map((t) => {
+      const { btn, note } = keyBox({ self: { kind: 'tool', id: t.id }, current: tk[t.id], label: t.label, rule: toolRule, save: (c) => setToolKey(t.id, c), onDone: paintAll });
+      const clear = tk[t.id] ? h('button', { type: 'button', class: 'icon-btn xs', 'aria-label': `Clear the key for ${t.label}`, title: 'Clear key', onclick: async () => { await setToolKey(t.id, null).catch(() => {}); paintAll(); } }, icon('close', 13)) : null;
+      const reset = tk[t.id] !== t.def ? h('button', { type: 'button', class: 'icon-btn xs', 'aria-label': `Restore the default key for ${t.label}`, title: `Restore default (${t.def})`, onclick: async () => {
+        const c = clashFor(t.def, { kind: 'tool', id: t.id }, ctx());
+        if (c) { toast(`${t.def} is used by ${c.label} now — free it first, or pick another key.`, { tone: 'error', ms: 3200 }); return; }
+        await resetToolKeys(t.id).catch(() => {}); paintAll();
+      } }, icon('repeat', 13)) : null;
+      return h('div', { class: 'ak-row' }, h('span', { class: 'ak-text' }, h('b', {}, t.label), h('small', {}, `Default: ${t.def}`)), h('span', { class: 'ak-ctl' }, btn, reset, clear), note);
+    }));
+  };
+  const resetAll = h('button', { type: 'button', class: 'btn sm', onclick: async () => {
+    // defaults back, unless a default key now belongs to something outside the toolbar
+    const outside = TOOL_DEFS.map((t) => [t, clashFor(t.def, { kind: 'tool', id: t.id }, ctx())]).filter(([, c]) => c && c.kind !== 'tool');
+    if (outside.length) { toast(`${outside.map(([t]) => t.def).join(', ')} ${outside.length === 1 ? 'is' : 'are'} used elsewhere now — free ${outside.length === 1 ? 'it' : 'them'} first.`, { tone: 'error', ms: 3600 }); return; }
+    await resetToolKeys().catch(() => {}); paintAll(); toast('Toolbar shortcuts are back to their defaults.', { ms: 2000 });
+  } }, icon('repeat', 13), 'Restore all defaults');
+
+  /* Blueprints */
+  const bpRows = h('div', { class: 'ak-rows' });
+  const pick = h('select', { class: 'input', 'aria-label': 'Blueprint to give a key' }, h('option', { value: '' }, 'Loading Blueprints…'));
+  let boards = [];
+  const paintBps = () => {
+    const bk = bpKeys();
+    const ids = Object.keys(bk);
+    bpRows.replaceChildren(...(ids.length ? ids.map((id) => {
+      const name = bpNames[id] || (boards.length ? 'Blueprint no longer exists' : 'Blueprint');
+      const { btn, note } = keyBox({ self: { kind: 'bp', id }, current: bk[id], label: name, save: (c) => setBpKey(id, c), onDone: paintAll });
+      const clear = h('button', { type: 'button', class: 'icon-btn xs', 'aria-label': `Remove the key for ${name}`, title: 'Remove', onclick: async () => { await setBpKey(id, null).catch(() => {}); paintAll(); } }, icon('close', 13));
+      return h('div', { class: 'ak-row' }, h('span', { class: 'ak-text' }, h('b', {}, name), h('small', {}, 'Opens this Blueprint in place')), h('span', { class: 'ak-ctl' }, btn, clear), note);
+    }) : [h('p', { class: 'dlg-text' }, 'No Blueprint shortcuts yet.')]));
+    const taken = new Set(ids);
+    pick.replaceChildren(h('option', { value: '' }, boards.length ? 'Choose a Blueprint…' : 'No Blueprints'),
+      ...boards.filter((b) => !taken.has(b.id)).map((b) => h('option', { value: b.id }, b.name || 'Untitled')));
+  };
+  const addRow = h('div', { class: 'ak-row' }, h('span', { class: 'ak-text' }, h('b', {}, 'Add a Blueprint shortcut'), h('small', {}, 'Pick a Blueprint, then press its key')), h('span', { class: 'ak-ctl' }, pick));
+  const addNote = h('small', { class: 'ak-note', 'aria-live': 'polite' });
+  addRow.append(addNote);
+  pick.addEventListener('change', () => {
+    const id = pick.value;
+    if (!id) return;
+    const name = bpNames[id] || 'Untitled';
+    const { btn, note } = keyBox({ self: { kind: 'bp', id }, current: null, label: name, save: (c) => setBpKey(id, c), onDone: paintAll });
+    addRow.querySelector('.ak-ctl').replaceChildren(pick, btn);
+    addNote.replaceWith(note);
+    btn.click();
+  });
+  api.db.select('blueprints', { columns: 'id,name,kind,updated_at', order: 'updated_at.desc', limit: 400 })
+    .then((rows) => { boards = (rows || []).filter((b) => !b.kind || b.kind === 'board'); bpNames = Object.fromEntries(boards.map((b) => [b.id, b.name || 'Untitled'])); paintBps(); })
+    .catch(() => { pick.replaceChildren(h('option', { value: '' }, 'Couldn’t load Blueprints')); });
+
+  function paintAll() { paint(); paintTools(); paintBps(); }
+  paintAll();
   return h('div', { class: 'stack ak' },
     h('section', { class: 'set-section' }, h('h3', {}, 'Shortcuts'),
-      h('p', { class: 'dlg-text' }, 'One key per action. If a key is already taken, you choose which action keeps it.'),
+      h('p', { class: 'dlg-text' }, 'One key per action. If a key is already taken, you choose which action keeps it. Shortcuts never fire while you’re typing.'),
       rows),
+    h('section', { class: 'set-section' }, h('h3', {}, 'Blueprint shortcuts'),
+      h('p', { class: 'dlg-text' }, 'A key that opens one Blueprint right where you are — from the Space, Variables, Path or anywhere in Architect.'),
+      bpRows, addRow),
+    h('section', { class: 'set-section' }, h('h3', {}, 'Toolbar shortcuts'),
+      h('p', { class: 'dlg-text' }, 'The key for each canvas tool. Changes apply straight away, and the toolbar’s tooltips show the new keys.'),
+      toolRows, h('div', { class: 'set-row' }, resetAll)),
     extra);
 }
 
@@ -211,6 +294,14 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
     const n = h('div', { class: 'bpc-card', tabindex: 0, role: 'button', 'aria-label': `Open ${b.name || 'Untitled'}`, style: { left: `${p.x}px`, top: `${p.y}px`, width: `${CW}px`, height: `${CH}px` } },
       h('div', { class: 'bpc-pv' }, previewSvg(b.preview) || icon('frame', 28)),
       h('div', { class: 'bpc-name' }, b.name || 'Untitled'));
+    // Dec 1: the card's ⋯ menu — Delete Blueprint, for whoever may delete this board (its owner)
+    const meId = api.auth.current()?.user?.id || null;
+    if (b.user_id && b.user_id === meId) {
+      const more = h('button', { type: 'button', class: 'bpc-more', 'aria-label': `More for ${b.name || 'Untitled'}`, title: 'More' }, icon('more', 16));
+      more.addEventListener('pointerdown', (e) => e.stopPropagation());
+      more.addEventListener('click', (e) => { e.stopPropagation(); menu(more, [{ label: 'Delete Blueprint', icon: 'trash', danger: true, onSelect: () => removeBoard(b) }], { align: 'end' }); });
+      n.append(more);
+    }
     const open = () => go(b.id);
     n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); open(); } });
     n.addEventListener('pointerdown', (e) => {
@@ -245,9 +336,36 @@ export function openBlueprintsCanvas({ openBoard, host = null }) {
       go(row.id);
     } catch (e) { toast(friendlyError(e), { tone: 'error' }); }
   }
+  // Dec 1 — Delete Blueprint. Confirm first (names it; its board contents go too). The card leaves the list
+  // only once the server has really deleted it; if that fails it stays, with the reason and Retry.
+  async function removeBoard(b) {
+    const name = b.name || 'Untitled';
+    const ok = await confirmDialog(`Delete “${name}”?`, `This deletes the Blueprint “${name}” and everything on its board — notes, images, frames and drawings. It can’t be undone.`, { ok: 'Delete Blueprint' });
+    if (!ok) return;
+    const attempt = async () => {
+      try {
+        await api.db.remove('blueprints', b.id, { direct: true });
+        const still = await api.db.get('blueprints', b.id).catch(() => null);
+        if (still) throw new Error('You don’t have permission to delete this Blueprint.');
+      } catch (e) {
+        toast(`Couldn’t delete “${name}” — ${friendlyError(e)}`, { tone: 'error', ms: 8000, action: { label: 'Retry', onClick: () => attempt() } });
+        return;
+      }
+      boards = boards.filter((x) => x.id !== b.id);
+      delete pos[b.id]; save();
+      if (store.get(BPC_OPEN, null) === b.id) store.set(BPC_OPEN, null); // it was the last open board
+      if (bpKeys()[b.id]) setBpKey(b.id, null).catch(() => {});
+      if (inPlace?.id === b.id) showPicker();
+      paint();
+      window.dispatchEvent(new CustomEvent('architect:blueprints-changed'));
+      toast(`Deleted “${name}”.`, { ms: 2200 });
+    };
+    await attempt();
+  }
   async function load() {
     try {
-      const rows = await api.db.select('blueprints', { columns: 'id,name,kind,preview,updated_at', order: 'updated_at.desc' })
+      const rows = await api.db.select('blueprints', { columns: 'id,name,kind,preview,updated_at,user_id', order: 'updated_at.desc' })
+        .catch(() => api.db.select('blueprints', { columns: 'id,name,kind,preview,updated_at', order: 'updated_at.desc' }))
         .catch(() => api.db.select('blueprints', { columns: 'id,name,preview,updated_at', order: 'updated_at.desc' }));
       boards = rows.filter((b) => !['space', 'personal', 'er', 'er-chat'].includes(b.kind));
     } catch (e) { toast(friendlyError(e), { tone: 'error' }); }

@@ -18,7 +18,7 @@ import { PATTERNS, bgOf, setBg, paintBg } from '../space/backgrounds.js';
 import { updatesCanvas } from './updates.js';
 import { urlOf } from '../space/media.js';
 
-const TABS = [['profile', 'Profile'], ['general', 'General'], ['personalize', 'Personalize'], ['members', 'Members'], ['shortcuts', 'Shortcuts'], ['integrations', 'Integrations'], ['api', 'API'], ['custom', 'Updates & Fixes']];
+const TABS = [['profile', 'Profile'], ['general', 'General'], ['appearance', 'Appearance'], ['personalize', 'Personalize'], ['members', 'Members'], ['shortcuts', 'Shortcuts'], ['integrations', 'Integrations'], ['api', 'API'], ['custom', 'Updates & Fixes']];
 
 /** actions: hooks into the Space (shortcuts, bench, camera points, toolbar, snap, personal background). */
 export async function openSettings({ tab = 'profile', spaceId = null, actions = {} } = {}) {
@@ -31,7 +31,7 @@ export async function openSettings({ tab = 'profile', spaceId = null, actions = 
     nav.replaceChildren(...TABS.map(([id, label]) => h('button', { type: 'button', role: 'tab', class: cur === id ? 'is-on' : null, 'aria-selected': String(cur === id), onclick: () => { cur = id; paint(); } }, label)));
     pane.classList.toggle('is-canvas', cur === 'custom');
     pane.closest('.dlg')?.classList.toggle('is-wide', cur === 'custom');
-    pane.replaceChildren(({ profile, general, personalize, members, shortcuts: (o) => shortcutsPane({ extra: o.actions?.shortcuts ? h('section', { class: 'set-section' }, h('h3', {}, 'Canvas'), h('button', { class: 'btn sm', type: 'button', onclick: () => o.actions.shortcuts() }, icon('keyboard', 14), 'All canvas shortcuts', h('kbd', {}, '?'))) : null }), integrations, api: apiTab, custom: updatesTab })[cur]({ me, spaceId, actions }));
+    pane.replaceChildren(({ profile, general, appearance, personalize, members, shortcuts: (o) => shortcutsPane({ extra: o.actions?.shortcuts ? h('section', { class: 'set-section' }, h('h3', {}, 'Canvas'), h('button', { class: 'btn sm', type: 'button', onclick: () => o.actions.shortcuts() }, icon('keyboard', 14), 'All canvas shortcuts', h('kbd', {}, '?'))) : null }), integrations, api: apiTab, custom: updatesTab })[cur]({ me, spaceId, actions }));
   };
   paint();
   dialog({ title: 'Settings', width: 640, className: 'set-dlg', body: h('div', { class: 'set' }, nav, pane), actions: [{ label: 'Done', primary: true, value: true }] });
@@ -110,6 +110,27 @@ function general({ actions = {} }) {
       h('div', { class: 'set-row' },
         actions.shortcuts ? h('button', { class: 'btn sm', type: 'button', onclick: () => actions.shortcuts() }, icon('keyboard', 14), 'Keyboard shortcuts', h('kbd', {}, '?')) : null,
         actions.bench ? h('button', { class: 'btn sm', type: 'button', onclick: () => actions.bench() }, icon('fit', 14), 'Performance test (500 objects)') : null)) : null);
+}
+
+/* ---------------- Appearance (Dec 1) ---------------- */
+// Object Shadows: off = canvas objects stop casting shadows onto each other (stickies, cards, widgets,
+// Fleeting Moments). Positions, stacking order and selection outlines don't change; menus and panels keep
+// their shadows. Applied at once on every open canvas and kept on your account. On by default.
+export const objShadowsOn = () => getPref('objShadows', true) !== false;
+export function applyObjShadows(on = objShadowsOn()) { document.documentElement.classList.toggle('no-obj-shadows', !on); }
+function appearance() {
+  const sec = (title, ...kids) => h('section', { class: 'set-section' }, h('h3', {}, title), ...kids);
+  let on = objShadowsOn();
+  const b = h('button', { type: 'button', class: 'px-check', role: 'switch' });
+  const paint = () => { b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); b.replaceChildren(h('i', {}, on ? icon('check', 11, { weight: 2.8 }) : null), 'Object shadows'); };
+  b.addEventListener('click', async () => {
+    on = !on; paint(); applyObjShadows(on);
+    try { await setPref('objShadows', on ? null : false); } catch (e) { toast(friendlyError(e), { tone: 'error' }); }
+  });
+  paint();
+  return h('div', { class: 'stack' },
+    sec('Canvas', h('div', { class: 'set-row' }, b),
+      h('p', { class: 'dlg-text' }, 'Off: objects on the canvas no longer cast shadows onto one another, even when they overlap. Nothing moves and the order stays the same. Menus and panels keep their shadows.')));
 }
 
 /* ---------------- Personalize: Space backgrounds (Nov 24) ---------------- */

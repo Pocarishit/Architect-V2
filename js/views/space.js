@@ -1319,6 +1319,18 @@ export function mountSpace(root) {
       n.classList.add('is-flash'); setTimeout(() => n.classList.remove('is-flash'), 1600);
     }, 500);
   };
+  // Dec 1 — a Blueprint shortcut (Settings → Shortcuts): open that Blueprint in place, in this tab — the
+  // Blueprints view straight on the board, without the list first and without a new browser tab.
+  const onOpenBp = (e) => {
+    const id = e.detail?.id;
+    if (!id || destroyed) return;
+    e.detail.handled = true;
+    bpWin?.close(); bpWin = null; page.classList.remove('bp-compact-open');
+    try { store.set('architect.bpc.open29e', id); } catch {}
+    openBlueprintsCanvas({ openBoard: (b) => openBoard(b), host: page });
+  };
+  window.addEventListener('architect:open-blueprint', onOpenBp);
+  offs.push(() => window.removeEventListener('architect:open-blueprint', onOpenBp));
   // Nov 30 — Kami's Open button for a Blueprint
   const onKamiBoard = (e) => { if (e.detail?.kind === 'board' && e.detail.id) openBoard(e.detail.id); };
   window.addEventListener('architect:kami-go', onKamiBoard);

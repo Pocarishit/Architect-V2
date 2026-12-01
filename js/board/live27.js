@@ -348,6 +348,30 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   // what the other person actually hears: the audio sender itself is switched, not just the button.
   let call = null;      // a call I'm in: { id, local, pcs: Map(clientId → { pc, stream, name, audio, muted }), view }
   const known = new Map(); // calls on this board: id → { id, at, host, members:Set }
+  /* Dec 1 — the "1 in it · Join call" banner showed for calls nobody was in. A call stayed known after its last
+     person left (only End for all removed it), "0 in it" was shown as 1, and closing the tab or losing the
+     connection never told anyone. Now everyone in a call sends a small heartbeat; a person not heard from for the
+     reconnect window (40 s) is dropped, and a call with nobody connected is closed — the banner goes for
+     everyone and doesn't come back on reload. */
+  const seen = new Map(); // `${callId}:${clientId}` → last heard (ms)
+  const RECONNECT_MS = 40_000;
+  const heard = (id, from) => { if (id && from) seen.set(`${id}:${from}`, Date.now()); };
+  function pruneCalls() {
+    const now = Date.now();
+    let changed = false;
+    for (const [id, c] of [...known]) {
+      for (const m of [...(c.members || [])]) {
+        if (m === myId() && call?.id === id) continue;
+        const t = seen.get(`${id}:${m}`);
+        if (!t || now - t > RECONNECT_MS) { c.members.delete(m); seen.delete(`${id}:${m}`); changed = true; }
+      }
+      if (!c.members?.size && call?.id !== id) { known.delete(id); changed = true; }
+    }
+    if (changed) paintCalls();
+  }
+  const pruneT = setInterval(pruneCalls, 5000);
+  const beatT = setInterval(() => { if (call) send('call', { op: 'ping', id: call.id }); }, 12_000);
+  offs.push(() => { clearInterval(pruneT); clearInterval(beatT); });
   const FEEDS = 'architect.call.feeds29e';
   const float = h('div', { class: 'lv-float', 'aria-label': 'Call cameras' });
   // Nov 29f: no fixed call bar and no badge on the video. Hovering a camera shows a compact call menu right under
@@ -453,12 +477,12 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     for (const n of layer.querySelectorAll('.lv-calltile')) n.remove(); // tiles from the Nov 27 call layout
     paintCtl();
     // joinable calls on this board: a small pill
-    const joinable = [...known.values()].filter((c) => call?.id !== c.id);
+    const joinable = [...known.values()].filter((c) => call?.id !== c.id && (c.members?.size || 0) > 0);
     let pill = page.querySelector('.lv-joinpill');
     if (joinable.length && !call) {
       if (!pill) { pill = h('div', { class: 'lv-joinpill' }); page.append(pill); }
       const c = joinable[0];
-      pill.replaceChildren(h('span', { class: 'lv-livedot' }), h('span', {}, `${c.host || 'Someone'}’s live call · ${c.members?.size || 1} in it`), h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call'));
+      pill.replaceChildren(h('span', { class: 'lv-livedot' }), h('span', {}, `${c.host || 'Someone'}’s live call · ${c.members.size} in it`), h('button', { type: 'button', class: 'btn btn-primary sm', onclick: () => joinCall(c) }, 'Join call'));
     } else pill?.remove();
     camBtn?.classList.toggle('is-on', !!call);
     camBtn?.setAttribute('data-tip', call ? 'Leave call' : 'Call');
@@ -623,6 +647,8 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   }
   async function joinCall(c) {
     if (call) return;
+    pruneCalls();
+    if (!known.has(c.id) || !(known.get(c.id).members?.size)) { known.delete(c.id); paintCalls(); toast('This call has ended.', { ms: 2200 }); return; }
     let local;
     try { local = await localStream(); } catch (e) { toast(`Camera and microphone are blocked — ${e?.message || e}`, { tone: 'error', ms: 4000 }); return; }
     call = { ...c, local, pcs: new Map(), view: store.get('architect.call.view', 'both'), micOff: false };
@@ -630,6 +656,13 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     c.members?.add(myId());
     send('call', { op: 'join', id: c.id, name: me.username });
     paintCalls();
+    // nobody answers (the call ended just as you clicked): leave instead of sitting in an empty call
+    const joinedId = c.id;
+    setTimeout(() => {
+      if (call?.id !== joinedId || call.pcs.size) return;
+      leaveCall(true); known.delete(joinedId); paintCalls();
+      toast('This call has ended.', { ms: 2200 });
+    }, 9000);
   }
   function pcFor(peerId, name) {
     let x = call.pcs.get(peerId);
@@ -684,10 +717,17 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
       return;
     }
     if (p.kind === 'call') {
-      if (p.op === 'start') { const old = known.get(p.call.id); known.set(p.call.id, { ...old, ...p.call, members: new Set([...(old?.members || []), p.from]) }); paintCalls(); return; }
+      heard(p.id || p.call?.id, p.from);
+      if (p.op === 'ping') { const c = known.get(p.id); if (c) { if (!c.members.has(p.from)) { c.members.add(p.from); paintCalls(); } } return; }
+      if (p.op === 'start' && p.call?.members?.length) for (const m of p.call.members) heard(p.call.id, m);
+      if (p.op === 'start') { const old = known.get(p.call.id); const { members: ms, ...rest } = p.call; known.set(p.call.id, { ...old, ...rest, members: new Set([...(old?.members || []), ...(ms || []), p.from]) }); paintCalls(); return; }
       if (p.op === 'move') return; // Nov 27 shared call tiles are gone
       if (p.op === 'mute') { const x = call?.id === p.id ? call.pcs.get(p.from) : null; if (x) { x.muted = !!p.muted; paintCalls(); } return; }
-      if (p.op === 'leave' && known.has(p.id)) { known.get(p.id).members?.delete(p.from); if (!call || call.id !== p.id) { paintCalls(); return; } }
+      if (p.op === 'leave' && known.has(p.id)) {
+        known.get(p.id).members?.delete(p.from); seen.delete(`${p.id}:${p.from}`);
+        if (!known.get(p.id).members.size && call?.id !== p.id) known.delete(p.id); // the last one left: the session closes
+        if (!call || call.id !== p.id) { paintCalls(); return; }
+      }
       if (p.op === 'end') { if (call?.id === p.id) { leaveCall(true); toast('The call ended.', { ms: 1600 }); } known.delete(p.id); paintCalls(); return; }
       if (p.op === 'join' && known.has(p.id)) known.get(p.id).members.add(p.from);
       if (!call || p.id !== call.id) { if (p.op === 'join') paintCalls(); return; }
@@ -720,7 +760,8 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     const to = p.from;
     if (timer) send('timer', { t: timer, to });
     if (presenting) send('present', { on: true, name: me.username, cam: camNow(), to });
-    for (const c of known.values()) if (call?.id === c.id || c.host === me.username) send('call', { op: 'start', call: { id: c.id, mode: 'float', at: c.at, host: c.host }, to });
+    // Dec 1: only someone actually in the call tells the newcomer about it (with who's in it)
+    if (call && known.has(call.id)) { const c = known.get(call.id); send('call', { op: 'start', call: { id: c.id, mode: 'float', at: c.at, host: c.host, members: [...(c.members || [])] }, to }); }
   }));
 
   /* ---------------- the top-bar controls ---------------- */

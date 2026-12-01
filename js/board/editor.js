@@ -7,6 +7,7 @@ import {
   TEXTUAL, CONNECTABLE, rectOf, unionRects, intersects, contains, pointIn,
   rectFromPoints, lineGeom, distToSeg, penPath, simplify, center, nearestSide, DIR_SIDE } from './geometry.js';
 import { css } from './palette.js';
+import { comboOf, toolForCombo } from '../core/keys.js';
 import { sanitize, hasRichMarkup } from './richtext.js';
 import { looksLikeUrl, extractUrl } from './embed.js';
 
@@ -2610,19 +2611,25 @@ export class Editor {
     if (e.key === '?' || (e.shiftKey && e.code === 'Slash')) { e.preventDefault(); this.emit('command', 'shortcuts'); return; }
     if (e.key === ']') { this.bringToFront(); return; }
     if (e.key === '[') { this.sendToBack(); return; }
-    const tools = { v: 'select', h: 'hand', n: 'sticky', t: 'text', s: 'shape', l: 'line', p: 'pen', f: 'frame' }; // E is kept free for E + R (Emergency Room)
-    if (tools[k] && !e.shiftKey) {
-      if (k === 'p') this.setOpt('pen', 'pen');
-      this.setTool(tools[k]);
-      return;
+    // Dec 1: tool keys come from Settings → Shortcuts → Toolbar (defaults V H N T S O L A P F B U K G).
+    // E is kept free for E + R (Emergency Room).
+    const combo = comboOf(e);
+    let act = toolForCombo(combo);
+    let curve = false;
+    if (!act && e.shiftKey && !mod && !e.altKey) { // Shift + the Border key draws a curved border
+      const plain = combo.replace(/^Shift\+/, '');
+      if (toolForCombo(plain) === 'border' && !toolForCombo(combo)) { act = 'border'; curve = true; }
     }
-    if (k === 'b' && !mod) { this.setOpt('border', e.shiftKey ? 'curve' : 'box'); this.setTool('border'); return; }
-    // R no longer picks the rectangle: it belongs to E + R (Emergency Room). S still opens Shapes.
-    if (k === 'o') { this.setOpt('shape', 'ellipse'); this.setTool('shape'); return; }
-    if (k === 'a') { this.setOpt('line', 'arrow'); this.setTool('line'); return; }
-    if (k === 'u') { this.emit('command', 'upload'); return; }
-    if (k === 'k') { this.emit('command', 'embed'); return; }
-    if (k === 'g') { this.setPref('grid', !this.prefs.grid); return; }
+    if (!act) return;
+    e.preventDefault();
+    if (act === 'pen') { this.setOpt('pen', 'pen'); this.setTool('pen'); return; }
+    if (act === 'border') { this.setOpt('border', curve ? 'curve' : 'box'); this.setTool('border'); return; }
+    if (act === 'ellipse') { this.setOpt('shape', 'ellipse'); this.setTool('shape'); return; }
+    if (act === 'arrow') { this.setOpt('line', 'arrow'); this.setTool('line'); return; }
+    if (act === 'upload') { this.emit('command', 'upload'); return; }
+    if (act === 'embed') { this.emit('command', 'embed'); return; }
+    if (act === 'grid') { this.setPref('grid', !this.prefs.grid); return; }
+    this.setTool(act); // select · hand · sticky · text · shape · line · frame
   }
 
   onKeyUp(e) {

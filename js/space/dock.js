@@ -1,4 +1,4 @@
-// ARCHITECT — Nov 29e: canvas toolbars dock beside the sidebar's bottom ⋮ button.
+// ARCHITECT — Nov 29e: canvas toolbars dock beside the sidebar's bottom ⋮ button (Dec 1: one slot above it).
 // The rail's bottom row (Undo / Redo) lines up with the ⋮ button and the stack grows upward from there, right
 // next to it. Used on the Architect Space, a Blueprint opened in the Blueprints view, and every Variables canvas
 // in the sidebar. Where the canvas starts further right (Variables, beside its chat list), the rail sits at the
@@ -30,7 +30,17 @@ function place(rail) {
   const hostR = (sb.offsetParent || document.body).getBoundingClientRect();
   // where the ⋮ sits when the sidebar is showing (its slide-in transform doesn't count)
   const dotsRight = hostR.left + sb.offsetLeft + sb.offsetWidth;
-  const dotsBottom = more.getBoundingClientRect().bottom;
+  // Dec 1: the whole stack sits one toolbar slot higher — the centre of its bottom button (Redo) lines up one
+  // slot above the centre of the ⋮. The slot is the toolbar's own button pitch, so it holds at any size.
+  const mr = more.getBoundingClientRect();
+  const dotsMid = mr.top + mr.height / 2;
+  const btns = [...rail.querySelectorAll('.bp-tool')].filter((b) => b.offsetParent && b.getBoundingClientRect().height);
+  const rr = rail.getBoundingClientRect();
+  const last = btns[btns.length - 1], prev = btns[btns.length - 2];
+  const lr = last?.getBoundingClientRect(), pv = prev?.getBoundingClientRect();
+  const slot = lr ? (pv && Math.abs(pv.left - lr.left) < 2 ? (lr.top + lr.height / 2) - (pv.top + pv.height / 2) : lr.height + 4) : 0;
+  const belowMid = lr ? rr.bottom - (lr.top + lr.height / 2) : 0; // rail bottom edge → bottom button's centre
+  const dotsBottom = lr && slot > 0 ? dotsMid - slot + belowMid : mr.bottom;
   // Nov 30: when the sidebar auto-hides (sb-auto, not peeking) the canvas reaches the window's edge, so the
   // rail slides left to that edge instead of waiting at the old offset. Tools and Undo / Redo move together.
   const host = sb.closest('.space-host');

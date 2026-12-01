@@ -36,6 +36,33 @@ const emitSync = () => { const st = myVarsSync(); for (const fn of stateSubs) { 
 
 const me = () => api.auth.current()?.user || null;
 const localKey = () => `architect.myvars.${uidKey || 'anon'}`;
+/* Dec 1 — your unsaved Variables edits survive a reload even when they're big. They were kept in localStorage
+   only, which silently refuses anything past ~5 MB — so a large Variables copy that hadn't reached your account
+   yet could be lost on reload. Now, when localStorage can't hold it, it's kept in IndexedDB instead. */
+function varsIdb(mode, fn) {
+  return new Promise((resolve) => {
+    try {
+      const r = indexedDB.open('architect-vars', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => resolve(null);
+      r.onsuccess = () => {
+        try { const tx = r.result.transaction('kv', mode); const q = fn(tx.objectStore('kv')); tx.oncomplete = () => { resolve(q?.result ?? null); r.result.close(); }; tx.onerror = tx.onabort = () => { resolve(null); r.result.close(); }; }
+        catch { resolve(null); }
+      };
+    } catch { resolve(null); }
+  });
+}
+let bigT = 0;
+function keepLocal(d) {
+  const k = localKey();
+  let ok = false;
+  try { localStorage.setItem(k, JSON.stringify(d)); ok = true; } catch {}
+  clearTimeout(bigT);
+  if (ok) { varsIdb('readwrite', (st) => st.delete(k)); return; }
+  try { localStorage.removeItem(k); } catch {} // never leave an older copy behind to win on reload
+  bigT = setTimeout(() => varsIdb('readwrite', (st) => st.put(d, k)), 200);
+}
+const readLocal = async () => store.get(localKey(), null) || (await varsIdb('readonly', (st) => st.get(localKey())));
 const missing = (e) => /relation .* does not exist|Could not find the table|42P01|PGRST205/i.test(`${e?.code || ''} ${e?.message || e || ''}`);
 const emit = (keys = null) => { for (const fn of subs) { try { fn(data, keys); } catch {} } emitSync(); };
 
@@ -68,7 +95,7 @@ function scheduleRetry() {
       row = pickRow(rows);
       status = 'ok'; retryN = 0;
       // Reached your account: its data wins, unless you changed something meanwhile — then yours is saved.
-      if (!dirty) { adopt(row, store.get(localKey(), null)); store.set(localKey(), data); }
+      if (!dirty) { adopt(row, await readLocal()); keepLocal(data); }
       if (dirty) { clearTimeout(timer); timer = setTimeout(flush, 50); }
       emit();
     } catch { scheduleRetry(); emit(); }
@@ -81,7 +108,7 @@ export function loadMyVars() {
   if (uidKey !== id) { reset(); uidKey = id; }
   if (data) return Promise.resolve({ data, fresh: false });
   loading ||= (async () => {
-    const local = store.get(localKey(), null);
+    const local = await readLocal();
     let fresh = false;
     try {
       const rows = await api.db.select(TABLE, id ? { filters: { user_id: id } } : {});
@@ -178,7 +205,7 @@ export function setMyVars(patch) {
   const touches = 'sections' in patch || 'entries' in patch;
   const gone = touches && !('gone' in patch) ? nextGone(data, { ...data, ...patch }, data.gone || []) : (patch.gone || data.gone || []);
   data = { ...data, ...patch, gone, rev: Date.now() };
-  store.set(localKey(), data);
+  keepLocal(data);
   dirty = true;
   emit(Object.keys(patch));
   emitSync();
@@ -269,7 +296,7 @@ function flush() {
       else row = await api.db.insert(TABLE, { data: snapshot });
       base = snapshot;
       // what was merged in from the account shows here too (edits made during the write stay on top)
-      if (snapshot !== data) { data = dirty ? mergeVars(data, snapshot, null) : snapshot; store.set(localKey(), data); emit(); }
+      if (snapshot !== data) { data = dirty ? mergeVars(data, snapshot, null) : snapshot; keepLocal(data); emit(); }
       failedAt = 0;
       saved(true, at); // only now — the account has it
     } catch (e) {
@@ -305,7 +332,7 @@ async function pull() {
     const next = normal(r.data);
     base = next;
     // Nov 30: the account's copy is the truth whenever nothing here is waiting to save
-    if (!same(next, data)) { data = next; store.set(localKey(), data); emit(); }
+    if (!same(next, data)) { data = next; keepLocal(data); emit(); }
   } catch {}
 }
 

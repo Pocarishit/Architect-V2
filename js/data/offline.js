@@ -19,6 +19,7 @@
 import { AppError } from '../core/util.js';
 
 const QUEUED = new Set(['path_tasks', 'path_columns', 'blueprints']);
+const QUEUED_MARK = Symbol('queued'); // a write kept on this device (offline or behind an earlier edit to the same row)
 const NO_CACHE = new Set([]); // tables never cached (none today; Side Chat stays on-device either way)
 const DB = 'architect-offline';
 const FLUSH_MS = 20_000;
@@ -168,6 +169,7 @@ export function withOffline(api) {
   }
 
   const key = (...a) => JSON.stringify(a);
+  const rowKey = (o) => `${o.table}:${o.kind === 'update' ? o.id : o.kind === 'remove' ? (o.ids || []).join(',') : (o.rows?.[0]?.id ?? `ins${o.seq ?? o.at}`)}`;
   const uidNow = () => api.auth.current()?.user?.id || null;
 
   async function read(cacheKey, table, run, shape) {
@@ -203,20 +205,28 @@ export function withOffline(api) {
     emit({ pending: pendingOps.length });
   }
 
+  /* Dec 1 — edits stuck on "Saving" / not reaching anyone else. Before, if ANYTHING was waiting in the queue
+     (one slow board save, a Path edit that kept timing out, even another account's leftover edit on this
+     device), every later save to boards and Path was queued behind it instead of being sent — and the board
+     still said "Saved". So your edits sat on your device while the other person saw nothing.
+     Now an edit only waits behind earlier edits to the SAME row (that keeps their order); everything else is
+     sent straight away. A queued edit returns QUEUED so the page can say "Waiting to sync", not "Saved". */
   async function write(table, kind, run, op) {
     await loaded;
     if (!QUEUED.has(table)) return call(run);
-    // Anything already waiting goes first, so edits land in the order you made them.
-    if (pendingOps.length || down()) {
+    const o = await op();
+    const me = uidNow();
+    const behind = pendingOps.some((p) => (!p.user || p.user === me) && rowKey(p) === rowKey(o));
+    if (behind || down()) {
+      await enqueue(o);
       if (!down()) flush();
-      await enqueue(await op());
-      return null;
+      return QUEUED_MARK;
     }
     try { return await run(); } catch (e) {
       if (!isNetwork(e)) throw e;
-      await enqueue(await op());
+      await enqueue(o);
       failed(e);
-      return null;
+      return QUEUED_MARK;
     }
   }
 
@@ -240,18 +250,19 @@ export function withOffline(api) {
     insert(table, rows) {
       const list = Array.isArray(rows) ? rows : [rows];
       return write(table, 'insert', () => raw.insert(table, rows), () => ({ table, kind: 'insert', rows: list.map((r) => ({ user_id: uidNow(), created_at: new Date().toISOString(), ...r })) }))
-        .then((out) => out ?? (Array.isArray(rows) ? list : list[0]));
+        .then((out) => (out == null || out === QUEUED_MARK ? (Array.isArray(rows) ? list : list[0]) : out));
     },
     update(table, id, patch, o) {
       return write(table, 'update', () => raw.update(table, id, patch, o), async () => {
         const op = { table, kind: 'update', id: String(id), patch: { ...patch, updated_at: new Date().toISOString() } };
         if (table === 'blueprints' && patch?.data?.elements) op.base = await baseOf(id);
         return op;
-      }).then(() => true);
+      }).then((r) => r !== QUEUED_MARK); // false: kept on this device, waiting to sync
     },
-    remove(table, ids) {
+    remove(table, ids, { direct = false } = {}) {
+      if (direct) return call(() => raw.remove(table, ids)); // Dec 1: a deliberate delete waits for the server's answer
       const list = (Array.isArray(ids) ? ids : [ids]).map(String);
-      return write(table, 'remove', () => raw.remove(table, ids), () => ({ table, kind: 'remove', ids: list })).then(() => undefined);
+      return write(table, 'remove', () => raw.remove(table, ids), () => ({ table, kind: 'remove', ids: list })).then((r) => (r === QUEUED_MARK ? false : undefined));
     },
     removeWhere(table, filters) { return call(() => raw.removeWhere(table, filters)); },
   };
@@ -267,7 +278,6 @@ export function withOffline(api) {
       // Only your own queued edits go out (another account's stay put on a shared device until they sign in).
       // Nov 30: one edit that keeps failing no longer holds up every other one. It's retried each round; edits
       // to other rows go ahead meanwhile (edits to the same row wait behind it, so order is kept per row).
-      const rowKey = (o) => `${o.table}:${o.kind === 'update' ? o.id : o.kind === 'remove' ? (o.ids || []).join(',') : (o.rows?.[0]?.id ?? `ins${o.seq}`)}`;
       const blocked = new Set();
       const mine = () => pendingOps.find((o) => (!o.user || o.user === uidNow()) && !o._skip && !blocked.has(rowKey(o)));
       let netFail = null, anyOk = false;
@@ -353,7 +363,10 @@ export function withOffline(api) {
     state: () => ({ ...state, online: state.online && !down() }),
     on(fn) { subs.add(fn); return () => subs.delete(fn); },
     flush: () => { lastProbe = 0; retryN = 0; return flush(); },
+    retry: () => { lastProbe = 0; retryN = 0; return flush(); },
     pending: () => pendingOps.slice(),
+    // Dec 1: is an edit to this row still waiting on this device? (a board shows "Waiting to sync" until it isn't)
+    pendingFor: (table, id) => pendingOps.some((o) => o.table === table && (String(o.id) === String(id) || (o.ids || []).map(String).includes(String(id)))),
     stuck: () => stuckOps().map(stripRuntime),
     discard: (ops) => discard(ops),
   };

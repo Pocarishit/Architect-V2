@@ -6,7 +6,8 @@ import { api, configured, friendlyError } from '../data/api.js';
 import { loadPrefs, getPref, setPref } from '../data/prefs.js';
 import { mountSideChat } from '../space/sidechat.js';
 import { mountKami } from '../ai/kami.js';
-import { myVarsSync, onMyVarsSync } from '../data/myvars.js';
+import { myVarsSync, onMyVarsSync, flushMyVars } from '../data/myvars.js';
+import { comboOf, typingIn, bpForCombo } from '../core/keys.js';
 
 export const THEMES = [
   { id: 'dark', name: 'Dark', meta: '#000000', dots: ['#000000', '#454545', '#ffffff'] },
@@ -69,6 +70,7 @@ export function mountShell(root, { session }) {
 
   // Your account's saved theme wins over this browser's (e.g. picked on your phone).
   loadPrefs().then(() => {
+    document.documentElement.classList.toggle('no-obj-shadows', getPref('objShadows', true) === false); // Dec 1: Settings → Appearance
     // The old custom-code Graphite switch becomes the built-in Graphite theme, once.
     if (localStorage.getItem('architect.customTheme') === 'graphite') { localStorage.removeItem('architect.customTheme'); setTheme('graphite'); return; }
     const t = getPref('theme', null);
@@ -99,11 +101,13 @@ export function mountShell(root, { session }) {
     if (!off) return;
     const waiting = off.pending(), stuck = off.stuck?.() || [];
     const label = (o) => `${{ blueprints: 'Board', path_tasks: 'Path task', path_columns: 'Path column' }[o.table] || o.table} · ${o.kind}${o.at ? ` · ${new Date(o.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : ''}`;
+    const varsWaiting = vs.dirty || vs.failed;
     menu(syncChip, [
-      { header: waiting.length ? `${waiting.length} waiting to sync` : 'All synced' },
+      { header: waiting.length || varsWaiting ? `${waiting.length + (varsWaiting ? 1 : 0)} waiting to sync` : 'All synced' },
+      varsWaiting ? { label: vs.failed ? 'Variables · couldn’t save yet' : 'Variables · saving', icon: 'clock', disabled: true } : null,
       ...waiting.slice(0, 6).map((o) => ({ label: label(o), icon: 'clock', disabled: true })),
       '-',
-      { label: 'Retry now', icon: 'repeat', disabled: !waiting.length, onSelect: async () => { await off.flush(); paintSync(); } },
+      { label: 'Retry now', icon: 'repeat', disabled: !waiting.length && !varsWaiting, onSelect: async () => { await Promise.all([off.flush(), flushMyVars()]); paintSync(); } },
       stuck.length ? { label: `Discard ${stuck.length} change${stuck.length === 1 ? '' : 's'} that won’t sync`, icon: 'trash', danger: true, onSelect: async () => {
         const ok = await confirmDialog('Discard unsynced change?', `${stuck.length === 1 ? 'This change' : 'These changes'} kept failing to reach your account (last error: ${stuck[0].lastErr || 'unknown'}). Discarding removes ${stuck.length === 1 ? 'it' : 'them'} from this device for good.`, { ok: 'Discard', danger: true });
         if (ok) { await off.discard(); paintSync(); }
@@ -140,6 +144,19 @@ export function mountShell(root, { session }) {
     // look again shortly: thresholds above, and the "Saved" flash going away
     if ((busy && !net.stuck) || savedUntil > now) chipT = setTimeout(paintSync, busy ? 600 : savedUntil - now + 20);
   };
+  // Dec 1 — Blueprint shortcuts (Settings → Shortcuts) work from anywhere in Architect. The Space opens the
+  // Blueprint in place; on a page without the Space it opens that Blueprint's own page in this tab.
+  const onBpKey = (e) => {
+    if (e.repeat || e.isComposing || typingIn(e.target) || document.querySelector('.dlg, .dlg-overlay')) return;
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    const id = bpForCombo(comboOf(e));
+    if (!id) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const detail = { id, handled: false };
+    window.dispatchEvent(new CustomEvent('architect:open-blueprint', { detail }));
+    if (!detail.handled) location.hash = `#/board/${id}`;
+  };
+  window.addEventListener('keydown', onBpKey, true);
   const offSync = api.offline?.on((st) => { net = st; paintSync(); });
   const offVars = onMyVarsSync((st) => { vs = st; paintSync(); });
   paintSync();
@@ -162,7 +179,7 @@ export function mountShell(root, { session }) {
         if (on) navCur.textContent = sec.label;
       });
     },
-    destroy() { clearInterval(tick); clearTimeout(chipT); side.destroy(); kami.destroy(); offSync?.(); offVars(); syncChip.remove(); el.remove(); },
+    destroy() { window.removeEventListener('keydown', onBpKey, true); clearInterval(tick); clearTimeout(chipT); side.destroy(); kami.destroy(); offSync?.(); offVars(); syncChip.remove(); el.remove(); },
   };
 }
 

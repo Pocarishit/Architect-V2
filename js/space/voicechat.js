@@ -40,7 +40,15 @@ export function waveIcon(size = 18) {
 export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   const logKey = `architect.vc.log.${me?.id || 'me'}`;
   const pendKey = `architect.vc.pending.${me?.id || 'me'}`;
-  let dest = { kind: 'space' };
+  /* Dec 1 — one global conversation for your account. Every entry point (the Space's waveform button, the
+     sidebar, Variables, Ctrl/⌘+Shift+V, any room) opens the same history and the same draft, and the panel keeps
+     its state when you switch tabs, Variables sections or rooms. ROUTE TO / the chip only decide where the NEXT
+     message goes — opening Voice Chat somewhere else no longer changes it behind your back. The destination and
+     the draft are kept on this device, so they're the same after a reload too. */
+  const destKey = `architect.vc.dest.${me?.id || 'me'}`;
+  const draftKey = `architect.vc.draft.${me?.id || 'me'}`;
+  let dest = store.get(destKey, null) || { kind: 'space' };
+  const saveDest = () => store.set(destKey, dest);
   let open = false;
   // Dec 1 — the conversation clears every day (saves storage). Yesterday's messages aren't kept here: they wait
   // in a small queue until Kami summarises the day into his mind (kami-mind.js), then they're gone for good.
@@ -168,7 +176,7 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
     pick.replaceChildren(search, h('div', { class: 'vc-pick-list' }, ...groups));
   }
   function choose(d) {
-    dest = { ...d };
+    dest = { ...d }; saveDest();
     closePick(); paintRoute();
     input.focus(); // the draft stays as it is
   }
@@ -215,7 +223,7 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
         vc.send(text);
       }
     } catch (e) { toast(e?.message || 'That didn’t send.', { tone: 'error' }); return; }
-    input.value = '';
+    input.value = ''; store.set(draftKey, null);
     store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest: to.kind, to, toLabel }].slice(-200));
     paintLog();
   }
@@ -225,6 +233,8 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
     else if (e.key === 'Escape') { e.preventDefault(); if (!pick.hidden) closePick(); else setOpen(false); }
   });
   input.addEventListener('keyup', (e) => e.stopPropagation());
+  input.value = store.get(draftKey, '') || ''; // the draft you left, wherever you left it
+  input.addEventListener('input', () => store.set(draftKey, input.value || null));
   sendB.addEventListener('click', submit);
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target !== input) { e.stopPropagation(); setOpen(false); } });
 
@@ -232,16 +242,18 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   function setOpen(on) {
     open = !!on;
     if (open) {
-      // it starts where you opened it from: the Variables chat on screen, Path, or the Architect Space
-      const v = viewNow?.();
-      const vchat = v === 'variables' ? varChat?.() : null;
-      const id = vchat?.entryId?.();
-      if (vchat && id) {
-        const key = vchat.source?.itemId || 'mine';
-        dest = allDests().find((d) => d.kind === 'var' && d.src === key && d.entry === id) || { kind: 'var', src: key, entry: id, name: vchat.name?.() || 'Chat', parent: '' };
-      } else dest = v === 'path' ? { kind: 'path' } : { kind: 'space' };
+      // the same destination as last time, wherever it's opened from (a chat that no longer exists falls back
+      // to the Architect Space — and says so on the chip)
+      dest = store.get(destKey, null) || dest;
+      if (dest.kind === 'var') {
+        const live = allDests().find((d) => sameDest(d, dest));
+        if (live) dest = { ...live }; else if (myVars()) { dest = { kind: 'space' }; saveDest(); }
+      }
+      const saved = store.get(draftKey, '') || '';
+      if (saved && saved !== input.value) input.value = saved;
       paintRoute(); paintLog(); closePick();
     }
+    void viewNow; void varChat;
     panel.hidden = !open;
     panel.classList.toggle('is-in', open);
     syncButtons();

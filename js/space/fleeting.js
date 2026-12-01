@@ -48,7 +48,7 @@ function lookupWho(ids, onDone) {
 
 /* ---------------- Set-Points: the story day runs 7AM → 7AM ---------------- */
 export const SETPOINTS = [
-  { id: 'gm', label: 'GM', from: 0, color: '#E9B949' },            // 7AM
+  { id: 'gm', label: 'GM', from: 0, color: '#FFF1A6' },            // 7AM · Dec 1: pale yellow (was gold #E9B949)
   { id: 'afternoon', label: 'Afternoon', from: 360, color: '#E8913A' }, // 1PM
   { id: 'night', label: 'Nighttime', from: 720, color: '#6F96DB' },   // 7PM
   { id: 'second', label: 'Second Wind', from: 1080, color: '#9D6CF0' }, // 1AM

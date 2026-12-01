@@ -17,6 +17,7 @@ const hashes = new WeakMap();          // Library object → fingerprint
 const mem = new Map();                 // `${owner}|${entry}` → { h, data }
 const sent = new Map();                // `${owner}|${entry}` → fingerprint the server has
 let off = false;                       // table missing → keep everything inline
+const refused = new Map();             // `${owner}|${entry}` → fingerprint the server refused (kept inline, not retried)
 
 const isMarker = (l) => !!l && typeof l === 'object' && l.ext === 1 && typeof l.h === 'string';
 const missing = (e) => /PGRST205|PGRST202|42P01|Could not find the (table|function)|relation .* does not exist/i.test(`${e?.code || ''} ${e?.message || ''}`);
@@ -78,9 +79,16 @@ export function wrapLibSplit(api) {
       const { h, size } = infoOf(lib);
       if (size <= INLINE_MAX) { entries.push(e); continue; }
       const k = `${owner}|${e.id}`;
+      if (refused.get(k) === h) { entries.push(e); continue; }
       if (sent.get(k) !== h) {
         try { await put(owner, e.id, lib, h); }
-        catch (err) { if (missing(err)) { off = true; return data; } throw err; }
+        catch (err) {
+          if (missing(err)) { off = true; return data; }
+          // Dec 1p: a Library that can't be moved (no access yet, a hiccup) stays inline — the save itself
+          // must never fail because of this layer. Not retried until the Library changes.
+          refused.set(k, h); console.warn('[libsplit] kept inline:', k, err?.code || '', err?.message || err);
+          entries.push(e); continue;
+        }
       }
       entries.push({ ...e, library: { ext: 1, h, n: (lib.cubes || []).length } });
       changed = true;
@@ -139,7 +147,9 @@ export function wrapLibSplit(api) {
     async insert(table, rows) {
       if (!ours(table)) return db.insert(table, rows);
       const list = Array.isArray(rows) ? rows : [rows];
-      const lean = await Promise.all(list.map(async (r) => (r?.data?.entries && (table === 'architect_variables' || r.id) ? { ...r, data: await strip(table === 'architect_variables' ? ownerOfWrite(table) : `s:${r.id}`, r.data) } : r)));
+      // A new shared category's row doesn't exist yet, so its Libraries can't be filed under it: they go in
+      // inline, and its next save moves them out.
+      const lean = await Promise.all(list.map(async (r) => (r?.data?.entries && table === 'architect_variables' ? { ...r, data: await strip(ownerOfWrite(table), r.data) } : r)));
       const out = await db.insert(table, Array.isArray(rows) ? lean : lean[0]);
       return Array.isArray(out) ? onRows(table, out) : (out?.data?.entries ? (await onRows(table, [out]))[0] : out);
     },

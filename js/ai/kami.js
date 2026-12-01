@@ -54,7 +54,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-01o';
+export const KAMI_BUILD = '2026-12-01p';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };

@@ -9,19 +9,26 @@ export function toast(message, { tone = 'default', ms = 2800, action = null } = 
     toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' });
     document.body.append(toastHost);
   }
+  // Dec 1p: the same message never stacks — the one already showing just stays up longer.
+  const same = [...toastHost.children].find((x) => x.dataset.msg === String(message) && !x.dataset.closing);
+  if (same && !action) { same._bump?.(ms); return same._api; }
   const label = h('span', {}, message);
   const t = h('div', { class: ['toast', `toast-${tone}`, action && 'has-action'] }, tone === 'error' ? h('i', { class: 'toast-dot' }) : null, label);
   if (action) t.append(h('button', { class: 'toast-act', type: 'button', onclick: () => { close(); action.onClick(); } }, action.label));
+  t.dataset.msg = String(message);
   toastHost.append(t);
   requestAnimationFrame(() => t.classList.add('in'));
   let timer = null;
   const close = () => {
     clearTimeout(timer);
+    t.dataset.closing = '1';
     t.classList.remove('in');
     setTimeout(() => t.remove(), 220);
   };
   if (ms) timer = setTimeout(close, ms);
-  return { close, update(m) { label.textContent = m; } };
+  t._bump = (m2) => { clearTimeout(timer); if (m2) timer = setTimeout(close, m2); };
+  t._api = { close, update(m) { label.textContent = m; t.dataset.msg = String(m); } };
+  return t._api;
 }
 
 /* ---------- Floating layer (menus / popovers) ---------- */

@@ -278,6 +278,33 @@ function mergeVars(L, R, B) {
   return out;
 }
 
+/* Dec 1k — fast saves: send only what changed since the copy the account last confirmed (`base`): the
+   top-level parts that changed and the chats/variables added, changed or removed — not every note you've ever
+   written. Goes through myvars_patch (supabase/dec01-fastsave.sql). If another device saved first the server
+   writes nothing and the full merge below runs as before; until the SQL is run this quietly does nothing. */
+let fastVarsOff = false, baseSigsFor = null, baseSigs = null;
+async function varsDelta(snapshot) {
+  if (fastVarsOff || !base || !row?.id || !api.rpc || api.mode === 'local') return null;
+  if (baseSigsFor !== base) { baseSigs = new Map((base.entries || []).map((e) => [e.id, JSON.stringify(e)])); baseSigsFor = base; }
+  const keys = {};
+  for (const k of new Set([...Object.keys(snapshot), ...Object.keys(base)])) {
+    if (k === 'entries') continue;
+    if (!same(snapshot[k], base[k])) keys[k] = snapshot[k] === undefined ? null : snapshot[k];
+  }
+  const ents = snapshot.entries || [];
+  const seen = new Set(), entUp = [], entDel = [];
+  for (const e of ents) { seen.add(e.id); if (baseSigs.get(e.id) !== JSON.stringify(e)) entUp.push(e); }
+  for (const id of baseSigs.keys()) if (!seen.has(id)) entDel.push(id);
+  const order = ents.map((e) => e.id).join('\n'), was = (base.entries || []).map((e) => e.id).join('\n');
+  try {
+    const ts = await api.rpc('myvars_patch', { r: row.id, expect: row.updated_at || null, keys, ent_up: entUp, ent_del: entDel, ent_ids: order !== was ? ents.map((e) => e.id) : null });
+    return ts || 'conflict';
+  } catch (e) {
+    if (/PGRST202|Could not find the function/i.test(`${e?.code || ''} ${e?.message || ''}`)) { fastVarsOff = true; return null; }
+    throw e;
+  }
+}
+
 function flush() {
   if (!remote || !dirty) return saving;
   if (status !== 'ok') { clearTimeout(timer); timer = setTimeout(flush, 3000); emitSync(); return saving; }
@@ -293,7 +320,9 @@ function flush() {
         row = pickRow(again);
         if (row?.data) snapshot = mergeVars(snapshot, normal(row.data), base);
       }
-      if (row && api.db.updateIf) {
+      const fastTs = row ? await varsDelta(snapshot) : null;
+      if (fastTs && fastTs !== 'conflict') row = { ...row, updated_at: fastTs };
+      else if (row && api.db.updateIf) {
         // write only over the version we last saw; if another device saved first, merge and try again
         for (let attempt = 0; ; attempt++) {
           const ts = new Date().toISOString();

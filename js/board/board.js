@@ -133,6 +133,38 @@ export function mountBoard(root, boardId, opts = {}) {
     let dirty = false, saving = false, again = false, failTimer = null, fails = 0;
     let waitFresh = stale;          // showing the last copy; the server's copy is on its way
     let confirmed = board.data?.elements || []; // what the server has, as far as we know (the merge base)
+    /* Dec 1k — fast saves. Each save used to upload EVERY object on the board, so big boards took seconds, could
+       hit Supabase's time limit (→ "not saved"), and two people editing at once overwrote each other's objects.
+       Now only what changed goes up (objects added/changed, ids deleted, the order when it changed) through
+       blueprint_patch (supabase/dec01-fastsave.sql), and the server folds it into its current copy.
+       `known` = each object as the server has it (JSON), by id. Until the SQL is run, saves fall back to the
+       old full upload automatically. Offline, saves still queue on this device as before. */
+    let known = new Map(), knownOrder = '', fastOff = false;
+    const learn = (list) => { known = new Map((list || []).map((e) => [e.id, JSON.stringify(e)])); knownOrder = (list || []).map((e) => e.id).join('\n'); };
+    learn(confirmed);
+    let prevEls = editor.els;
+    async function sendDelta(els) {
+      if (fastOff || api.mode === 'local' || !api.rpc) return null;
+      if (api.offline?.pendingFor?.('blueprints', boardId)) return null; // an older save is queued: keep the order
+      if (api.offline?.state && api.offline.state().online === false) return null;
+      const sigs = new Map(), up = [], del = [];
+      for (const e of els) { const j = JSON.stringify(e); sigs.set(e.id, j); if (known.get(e.id) !== j) up.push(e); }
+      for (const id of known.keys()) if (!sigs.has(id)) del.push(id);
+      const order = els.map((e) => e.id).join('\n');
+      const ids = order !== knownOrder ? els.map((e) => e.id) : null;
+      if (up.length || del.length || ids) {
+        try {
+          await api.rpc('blueprint_patch', { b: boardId, up, del, ids, prev: makePreview(els, editor.byId) });
+        } catch (e) {
+          const why = `${e?.code || ''} ${e?.status || ''} ${e?.message || ''}`;
+          if (/PGRST202|Could not find the function|blueprint_patch/i.test(why) && !/42501/.test(why)) { fastOff = true; return null; } // SQL not run yet
+          if (e?.code === 'network') return null; // let the old path queue it on this device
+          throw e;
+        }
+      }
+      known = sigs; knownOrder = order;
+      return true;
+    }
     const status = h('button', { type: 'button', class: 'bp-status', role: 'status', 'aria-live': 'polite', onclick: () => {
       if (status.dataset.state === 'error') { fails = 0; dirty = true; save(); }
       else if (status.dataset.state === 'queued' || status.dataset.state === 'stale') (api.offline?.retry || api.offline?.flush)?.();
@@ -159,10 +191,11 @@ export function mountBoard(root, boardId, opts = {}) {
       const slow = setTimeout(() => setStatus(fails ? 'retrying' : 'saving'), 700);
       const els = editor.els;
       try {
-        const res = await api.db.update('blueprints', boardId, { data: { v: 1, elements: els }, preview: makePreview(els, editor.byId) });
+        const fast = await sendDelta(els);
+        const res = fast ? true : await api.db.update('blueprints', boardId, { data: { v: 1, elements: els }, preview: makePreview(els, editor.byId) });
         fails = 0;
-        if (res === false) setStatus(dirty ? 'dirty' : 'queued'); // Dec 1: kept on this device until the server confirms
-        else { confirmed = els; setStatus(dirty ? 'dirty' : 'saved'); }
+        if (res === false) { setStatus(dirty ? 'dirty' : 'queued'); known = new Map(); knownOrder = ''; } // Dec 1: kept on this device until the server confirms
+        else { confirmed = els; if (!fast) learn(els); setStatus(dirty ? 'dirty' : 'saved'); }
         if (!dirty) dropDraft();
       } catch (e) {
         dirty = true; fails += 1;
@@ -180,7 +213,15 @@ export function mountBoard(root, boardId, opts = {}) {
     const scheduleSave = debounce(save, 800);
     const draftSoon = debounce(putDraft, 300);
     editor.on('change', (d) => {
-      if (d?.remote) { ensureMedia(); return; } // whoever made a change saves it
+      if (d?.remote) {
+        // someone else's change: the server has it from them, so it isn't ours to send again
+        const before = new Map(prevEls.map((e) => [e.id, e]));
+        for (const e of editor.els) if (before.get(e.id) !== e) known.set(e.id, JSON.stringify(e));
+        for (const id of before.keys()) if (!editor.byId.has(id)) known.delete(id);
+        prevEls = editor.els;
+        ensureMedia(); return;
+      } // whoever made a change saves it
+      prevEls = editor.els;
       dirty = true; setStatus(waitFresh ? 'waiting' : 'dirty'); draftSoon(); scheduleSave();
     });
     // The queue synced: anything shown as "Saved on this device" is now on the server.
@@ -196,7 +237,7 @@ export function mountBoard(root, boardId, opts = {}) {
       waitFresh = false;
       if (!row) { setStatus(dirty ? 'dirty' : 'saved'); if (dirty) save(); return; } // never came: saves queue as offline edits
       const theirs = row.data?.elements || [];
-      confirmed = theirs;
+      confirmed = theirs; learn(theirs);
       const touched = JSON.stringify(editor.els) !== JSON.stringify(lastCopy);
       const next = touched ? mergeElements(lastCopy, editor.els, theirs) : theirs;
       if (JSON.stringify(next) !== JSON.stringify(editor.els)) editor.applyRemote({ up: next }, { replaceAll: true });

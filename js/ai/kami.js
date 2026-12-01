@@ -3,7 +3,7 @@
 // fading out under it, and a text box plus a round voice button at the bottom. Kami answers only from your
 // Architect data (see kami-brain.js) and speaks in a deep VoiceStudio voice (see kami-voice.js).
 // Settings (the gear): five API keys used in rotation, the voice, and privacy. Saved on this device right away.
-// Shortcuts (Dec 1): Alt+K or Ctrl/⌘+Shift+K open/close · Alt+M talk · Alt+S settings · Alt+N new chat ·
+// Shortcuts (Dec 1): X (when not typing), Alt+K or Ctrl/⌘+Shift+K open/close · Alt+M talk · Alt+S settings · Alt+N new chat ·
 // ↑ in an empty box edits your last message · Esc stops, then closes.
 import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
@@ -54,7 +54,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-01';
+export const KAMI_BUILD = '2026-12-01b';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -67,7 +67,7 @@ export function mountKami({ me } = {}) {
 
   // ── floating button (fixed corner, not draggable) ──
   const fabCanvas = el('canvas', { class: 'km-fab-eye', 'aria-hidden': 'true' });
-  const fab = el('button', { type: 'button', class: 'km-fab', 'aria-label': 'Open Kami', title: 'Kami (Alt+K)' }, fabCanvas);
+  const fab = el('button', { type: 'button', class: 'km-fab', 'aria-label': 'Open Kami', title: 'Kami (X)' }, fabCanvas);
   fab.addEventListener('click', () => toggle());
 
   // ── panel ──
@@ -591,7 +591,7 @@ export function mountKami({ me } = {}) {
       el('section', { class: 'km-sec' },
         el('h3', { text: 'SHORTCUTS' }),
         el('div', { class: 'km-keys' }, [
-          ['Alt + K', 'Open / close Kami'], ['Alt + M', 'Talk (again to send)'], ['Alt + S', 'Settings'], ['Alt + N', 'New conversation'],
+          ['X', 'Open / close Kami (when not typing) · also Alt + K'], ['Alt + M', 'Talk (again to send)'], ['Alt + S', 'Settings'], ['Alt + N', 'New conversation'],
           ['↑', 'Edit your last message (empty box)'], ['Esc', 'Stop talking/listening, then close'],
         ].map(([k, d]) => el('div', { class: 'km-key' }, el('kbd', { text: k }), el('span', { text: d }))))),
       el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }));
@@ -620,10 +620,17 @@ export function mountKami({ me } = {}) {
   }
   // Dec 1 — shortcuts. Alt+letter works in every browser (Ctrl+Shift+K duplicates the tab in Edge). Listened to
   // in the capture phase so a board or text box that swallows keys can't block them. e.code, so Mac's ⌥ works.
+  const typing = (t) => {
+    const a = t?.nodeType === 1 ? t : document.activeElement;
+    return !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || !!a.closest?.('[contenteditable="true"], [contenteditable=""]'));
+  };
   const onKey = (e) => {
     if (e.isComposing || e.repeat) return;
     const alt = e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
     const code = e.code;
+    // Dec 1b: X on its own opens / closes Kami — unless you're typing somewhere (a text box, a note, a chat)
+    const plain = !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+    if (plain && code === 'KeyX' && !typing(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); toggle(); return; }
     if ((alt && code === 'KeyK') || ((e.ctrlKey || e.metaKey) && e.shiftKey && code === 'KeyK')) { e.preventDefault(); e.stopImmediatePropagation(); toggle(); return; }
     if (alt && code === 'KeyM') { e.preventDefault(); e.stopImmediatePropagation(); if (!open) toggle(true); talk(); return; }
     if (!open) return;

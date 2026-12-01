@@ -131,12 +131,10 @@ export function mountShell(root, { session }) {
     let mode = null, text = '';
     if (off) { mode = 'offline'; text = pending ? `Offline · ${plural(pending, 'change')} saved on this device` : 'Offline · showing your last copy'; }
     else if (net.stuck) { mode = 'reconnecting'; text = `${plural(net.stuck, 'change')} couldn’t sync · click to retry`; }
-    else if (vs.status === 'error' || vs.failed || (net.lastError && pending)) { if (waited > 1500) { mode = 'reconnecting'; text = pending ? `Reconnecting · ${plural(pending, 'change')} waiting` : 'Reconnecting…'; } }
-    else if (vs.loading && waited > 1500) { mode = 'loading'; text = 'Loading…'; }
-    else if (pending && waited > 2500) { mode = 'pending'; text = `Saving ${plural(pending, 'change')}…`; }
-    if (mode) wasShown = true;
-    else if (wasShown && !busy) { wasShown = false; savedUntil = now + 1600; }
-    if (!mode && savedUntil > now) { mode = 'saved'; text = 'Saved'; }
+    // Dec 1j: no more "Saving… / Loading… / Saved" chatter. The chip only appears when something is really
+    // wrong: you're offline, or a change has kept failing for a while (then it's worth a click).
+    else if ((vs.failed || (net.lastError && pending)) && waited > 20_000) { mode = 'reconnecting'; text = `${plural(pending || 1, 'change')} not synced yet · click to retry`; }
+    void wasShown; void savedUntil;
     syncChip.hidden = !mode;
     for (const m of ['offline', 'reconnecting', 'loading', 'pending', 'saved']) syncChip.classList.toggle(`is-${m}`, mode === m);
     syncChip.classList.toggle('is-syncing', mode === 'pending' || mode === 'loading' || mode === 'reconnecting');

@@ -52,8 +52,22 @@ function varsIdb(mode, fn) {
     } catch { resolve(null); }
   });
 }
-let bigT = 0;
+let bigT = 0, localT = 0, localD = null;
+/* Dec 1j: every Variables change (each drag step, each idea bump) used to stringify the WHOLE Variables copy
+   into localStorage right away, which froze the page on big copies. Now it's batched; leaving the page
+   writes it at once so nothing is lost. */
+function keepLocalSoon(d) {
+  localD = d;
+  if (localT) return;
+  localT = setTimeout(() => { localT = 0; const x = localD; localD = null; if (x) keepLocal(x); }, 400);
+}
+function keepLocalNow() { if (!localT) return; clearTimeout(localT); localT = 0; const x = localD; localD = null; if (x) keepLocal(x); }
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', keepLocalNow);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keepLocalNow(); });
+}
 function keepLocal(d) {
+  if (localT) { clearTimeout(localT); localT = 0; localD = null; } // a newer copy wins over a batched older one
   const k = localKey();
   let ok = false;
   try { localStorage.setItem(k, JSON.stringify(d)); ok = true; } catch {}
@@ -205,7 +219,7 @@ export function setMyVars(patch) {
   const touches = 'sections' in patch || 'entries' in patch;
   const gone = touches && !('gone' in patch) ? nextGone(data, { ...data, ...patch }, data.gone || []) : (patch.gone || data.gone || []);
   data = { ...data, ...patch, gone, rev: Date.now() };
-  keepLocal(data);
+  keepLocalSoon(data);
   dirty = true;
   emit(Object.keys(patch));
   emitSync();

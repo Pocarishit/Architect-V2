@@ -217,13 +217,18 @@ export function withOffline(api) {
     const o = await op();
     const me = uidNow();
     const behind = pendingOps.some((p) => (!p.user || p.user === me) && rowKey(p) === rowKey(o));
+    // Dec 1j: the merge base (the board's last server copy, read from IndexedDB) is only needed when the
+    // save waits in the queue — reading it before every save slowed big boards down for nothing.
+    const withBase = async () => { if (o.needBase) { delete o.needBase; o.base = await baseOf(o.id); } };
     if (behind || down()) {
+      await withBase();
       await enqueue(o);
       if (!down()) flush();
       return QUEUED_MARK;
     }
     try { return await run(); } catch (e) {
       if (!isNetwork(e)) throw e;
+      await withBase();
       await enqueue(o);
       failed(e);
       return QUEUED_MARK;
@@ -255,7 +260,7 @@ export function withOffline(api) {
     update(table, id, patch, o) {
       return write(table, 'update', () => raw.update(table, id, patch, o), async () => {
         const op = { table, kind: 'update', id: String(id), patch: { ...patch, updated_at: new Date().toISOString() } };
-        if (table === 'blueprints' && patch?.data?.elements) op.base = await baseOf(id);
+        if (table === 'blueprints' && patch?.data?.elements) op.needBase = true;
         return op;
       }).then((r) => r !== QUEUED_MARK); // false: kept on this device, waiting to sync
     },

@@ -412,8 +412,14 @@ export function mountBoard(root, boardId, opts = {}) {
     // The Space also changes from outside the page (the Local API): pick that up while you're idle.
     if (space) {
       let lastStamp = board.updated_at || null;
+      // Dec 1l (egress): people editing with you already reach you live, so this outside-changes check runs
+      // once a minute and stays quiet while live changes are arriving.
+      let liveAt = 0;
+      editor.on('change', (d) => { if (d?.remote && !polling) liveAt = Date.now(); });
+      let polling = false;
       const poll = setInterval(async () => {
         if (document.hidden || dirty || saving || editor.g || editor.editingId) return;
+        if (Date.now() - liveAt < 3 * 60_000) return;
         try {
           const row = await api.db.get('blueprints', boardId, 'updated_at');
           if (!row || row.updated_at === lastStamp) return;
@@ -422,9 +428,10 @@ export function mountBoard(root, boardId, opts = {}) {
           if (!full || dirty || saving || editor.g || editor.editingId) return;
           const next = full.data?.elements || [];
           if (JSON.stringify(next) === JSON.stringify(editor.els)) return;
-          editor.applyRemote({ up: next, order: next.map((e) => e.id) }, { replaceAll: true });
+          polling = true;
+          try { editor.applyRemote({ up: next, order: next.map((e) => e.id) }, { replaceAll: true }); } finally { polling = false; }
         } catch {}
-      }, 15_000);
+      }, 60_000);
       cleanups.push(() => clearInterval(poll));
     }
 

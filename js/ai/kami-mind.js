@@ -210,7 +210,7 @@ export function watchPath() {
   let t = 0;
   const soon = () => { clearTimeout(t); t = setTimeout(scanPath, 4000); };
   window.addEventListener('architect:paths-changed', soon);
-  setInterval(() => { if (!document.hidden) scanPath(); }, 5 * 60_000);
+  setInterval(() => { if (!document.hidden) scanPath(); }, 30 * 60_000); // Dec 1l (egress): changes still trigger it
   setTimeout(scanPath, 2500);
 }
 

@@ -11,7 +11,7 @@ import { api, configured } from './api.js';
 import { store } from '../core/util.js';
 
 const TABLE = 'architect_variables';
-const POLL_MS = 15_000;
+const POLL_MS = 30_000; // Dec 1m (egress): 15 s → 30 s
 const SAVE_MS = 450;
 
 let uidKey = null;     // whose data is loaded

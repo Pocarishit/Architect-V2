@@ -1544,7 +1544,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
   // the whole Path when it moved. A full reload still happens every 5 minutes to catch deletions.
   let lastStamp = '', lastFull = Date.now();
   async function changedSince() {
-    if (Date.now() - lastFull > 300_000) return true;
+    if (Date.now() - lastFull > 30 * 60_000) return true; // Dec 1l (egress): a full reload every 30 min, not 5
     try {
       const f = owner ? { user_id: owner } : {};
       const [a, b] = await Promise.all([

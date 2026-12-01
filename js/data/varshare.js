@@ -21,7 +21,29 @@ import { myVars, setMyVars, loadMyVars, onMyVars, nextGone } from './myvars.js';
 import { store } from '../core/util.js';
 
 const KIND = 'varcat';
-const POLL_MS = 15_000;
+const POLL_MS = 30_000;
+/* Dec 1l — egress. Every 15 s each open device downloaded EVERY shared Variables category in full (all notes),
+   changed or not. Now it asks for just id + updated_at and downloads only the categories that changed
+   (and everything once every 10 minutes, as a safety net). */
+let leanAt = 0;
+const leanCache = new Map(); // id → row
+async function listLean() {
+  if (!leanCache.size || Date.now() - leanAt > 10 * 60_000) {
+    const rows = await listShared(KIND);
+    leanCache.clear(); for (const r of rows) leanCache.set(r.id, r);
+    leanAt = Date.now();
+    return rows;
+  }
+  const stamps = await api.db.select('shared_items', { columns: 'id,updated_at,created_at', order: 'created_at.asc', filters: { kind: KIND } });
+  const changed = stamps.filter((s) => leanCache.get(s.id)?.updated_at !== s.updated_at).map((s) => s.id);
+  if (changed.length) {
+    const fresh = await api.db.select('shared_items', { filters: { id: changed } });
+    for (const r of fresh) leanCache.set(r.id, r);
+  }
+  const live = new Set(stamps.map((s) => s.id));
+  for (const id of [...leanCache.keys()]) if (!live.has(id)) leanCache.delete(id);
+  return stamps.map((s) => leanCache.get(s.id)).filter(Boolean);
+}
 let items = [];          // every varcat row you can see
 let timer = 0, pushT = 0, running = false;
 let sharedSpaceId = null;
@@ -217,6 +239,7 @@ async function syncMine(it) {
   if (JSON.stringify(merged) !== JSON.stringify(it.data)) {
     await api.db.update('shared_items', it.id, { data: merged });
     it.data = merged;
+    leanAt = 0; // our own write changed its stamp: take a fresh full copy next round
   }
   store.set(syncedKey(it.id), noteIds(merged));
   store.set(baseKey(it.id), baseOf(merged));
@@ -246,7 +269,7 @@ export async function syncShared() {
   try {
     await loadMyVars();
     let rows = [];
-    try { rows = await listShared(KIND); } catch { return; }
+    try { rows = await listLean(); } catch { return; }
     // Nov 27 — a member deleted one of your shared spaces (it's marked deleted): it goes from your account
     // too, then the shared row itself, so it's gone for both of you and stays gone after a reload.
     for (const it of rows.filter((x) => x.user_id === meId() && x.data?.deleted)) {

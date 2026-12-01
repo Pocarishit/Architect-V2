@@ -54,7 +54,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-01f';
+export const KAMI_BUILD = '2026-12-01g';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -215,7 +215,16 @@ export function mountKami({ me } = {}) {
   const voiceWarned = new Set();
   async function send(text, { retry = false, spoken = false } = {}) {
     text = String(text || '').trim();
-    if (!text || busy) return;
+    if (!text) return;
+    // Dec 1g — /clear (typed, or said "slash clear") wipes the whole conversation with Kami. Nothing goes to the model.
+    if (/^\s*(\/|slash\s*)clear[.!]?\s*$/i.test(text)) {
+      try { stopSpeaking(); } catch {}
+      log = []; writeLog(log); input.value = ''; fit(); paint();
+      setState('idle');
+      if (settingsOpen) showSettings(false);
+      return;
+    }
+    if (busy) return;
     // Nov 30: one message once — a voice final plus a tap (or a phone keyboard's double Enter) can't send it twice
     if (!retry && text === lastSent.text && Date.now() - lastSent.at < 2500) return;
     lastSent = { text, at: Date.now() };
@@ -592,7 +601,7 @@ export function mountKami({ me } = {}) {
         el('h3', { text: 'SHORTCUTS' }),
         el('div', { class: 'km-keys' }, [
           ['X', 'Open / close Kami (when not typing) · also Alt + K'], ['Alt + M', 'Talk (again to send)'], ['Alt + S', 'Settings'], ['Alt + N', 'New conversation'],
-          ['↑', 'Edit your last message (empty box)'], ['Esc', 'Stop talking/listening, then close'],
+          ['↑', 'Edit your last message (empty box)'], ['/clear', 'Clear the whole conversation'], ['Esc', 'Stop talking/listening, then close'],
         ].map(([k, d]) => el('div', { class: 'km-key' }, el('kbd', { text: k }), el('span', { text: d }))))),
       el('p', { class: 'km-note km-build', text: `Kami build ${KAMI_BUILD} — if this isn’t the newest, reload with Ctrl+Shift+R.` }));
     libraryMeta().then((m) => { libLine.textContent = `Built-in library: ${m.docs.length.toLocaleString()} lessons ✓`; libLine.classList.add('is-ok'); })

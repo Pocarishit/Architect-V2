@@ -113,52 +113,33 @@ export function mountRadio(body, el, w) {
   const stage = h('div', { class: 'rd-stage' });
   const holder = h('div', { class: 'rd-yt' });
   const tune = h('button', { class: 'rd-tune', type: 'button', onclick: () => tuneIn() }, icon('broadcast', 16), h('span', {}, 'Tune in'));
-  // Dec 2 — the YouTube frame no longer takes the pointer (a frame swallows every press, so a right-drag over the
-  // Radio couldn't pan the board, especially right after using one of YouTube's own controls). Architect draws
-  // the controls instead — play / pause, previous, next, seek, volume, full screen — over the video, so a
-  // right-drag that starts anywhere on the Radio (a control included) pans the board and never operates it.
+  // Dec 3 — YouTube's own player is back: its controls (play, seek, volume, CC + caption language, Settings →
+  // speed / quality, full screen) are visible and usable. A browser never tells the page about presses inside a
+  // YouTube frame, so a transparent layer covers the video *above* YouTube's control strip: a right-drag there
+  // pans the canvas (never touching playback) and a left click plays / pauses. The control strip itself is left
+  // open. Once you click into YouTube's controls, the layer steps aside so its menus (CC languages, Settings)
+  // can be used, and it comes back as soon as the pointer leaves the player.
   const shield = h('div', { class: 'rd-shield', 'aria-hidden': 'true' });
-  const ic = (name) => icon(name, 16);
-  const playB = h('button', { type: 'button', class: 'rd-cbtn rd-play', 'aria-label': 'Play' }, ic('play'));
-  const prevB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Previous song', title: 'Previous' }, ic('skipPrev'));
-  const nextB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Next song', title: 'Next' }, ic('skipNext'));
-  const seek = h('input', { type: 'range', class: 'rd-seek', min: 0, max: 1000, value: 0, step: 1, 'aria-label': 'Seek' });
-  const time = h('span', { class: 'rd-time' }, '0:00');
-  const muteB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Mute', title: 'Mute' }, ic('speaker'));
-  const vol = h('input', { type: 'range', class: 'rd-vol', min: 0, max: 100, step: 1, value: Number(store.get(volKey, 70)), 'aria-label': 'Volume' });
-  const fsB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Full screen', title: 'Full screen' }, ic('fullscreen'));
-  const ctl = h('div', { class: 'rd-ctl', role: 'toolbar', 'aria-label': 'Radio controls' }, prevB, playB, nextB, seek, time, muteB, vol, fsB);
-  const left = (e) => e.button === 0; // only a left press operates a control (a right-drag pans the board)
-  playB.addEventListener('click', (e) => { if (left(e)) togglePlay(); });
-  shield.addEventListener('click', (e) => { if (left(e) && w.current().src) togglePlay(); });
+  shield.addEventListener('click', (e) => { if (e.button === 0 && w.current().src) togglePlay(); });
+  const native = (on) => stage.classList.toggle('is-native', !!on);
+  const onBlur = () => setTimeout(() => { const a = document.activeElement; if (a?.tagName === 'IFRAME' && stage.contains(a)) native(true); }, 0);
+  const onOver = (e) => { if (stage.classList.contains('is-native') && !(e.target instanceof Element && e.target.closest('.rd-yt'))) native(false); };
+  window.addEventListener('blur', onBlur);
+  document.addEventListener('pointerover', onOver, true);
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) native(false); });
+  const offNative = () => { window.removeEventListener('blur', onBlur); document.removeEventListener('pointerover', onOver, true); };
+  // Radio's own previous / next live in the caption row, apart from the video player.
+  const prevB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Previous song', title: 'Previous' }, icon('skipPrev', 14));
+  const nextB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Next song', title: 'Next' }, icon('skipNext', 14));
   prevB.addEventListener('click', () => { const q = queue(); const i = Math.max(0, qVids().indexOf(currentPos().vid || st().vid) - 1); if (q[i]) playItem(i); });
   nextB.addEventListener('click', () => advanceFrom(currentPos().vid || st().vid));
-  let seeking = false;
-  seek.addEventListener('pointerdown', (e) => { if (e.button !== 0) { e.preventDefault(); return; } seeking = true; });
-  seek.addEventListener('change', () => {
-    seeking = false;
-    try { const d = player?.getDuration?.() || 0; if (ready && d) { tunedIn = true; act({ t: (Number(seek.value) / 1000) * d }); } } catch {}
-  });
-  vol.addEventListener('pointerdown', (e) => { if (e.button !== 0) e.preventDefault(); });
-  vol.addEventListener('input', () => { const v = Number(vol.value); store.set(volKey, v); try { player?.setVolume?.(v); if (v > 0) player?.unMute?.(); } catch {} paintCtl(); });
-  muteB.addEventListener('click', () => { try { if (player?.isMuted?.()) player.unMute(); else player?.mute?.(); } catch {} setTimeout(paintCtl, 60); });
-  fsB.addEventListener('click', () => { try { if (document.fullscreenElement) document.exitFullscreen(); else stage.requestFullscreen?.(); } catch {} });
-  for (const b of [playB, prevB, nextB, muteB, fsB, seek, vol]) b.addEventListener('keydown', (e) => e.stopPropagation());
-  const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); const m = Math.floor(t / 60), s2 = t % 60; return `${m}:${String(s2).padStart(2, '0')}`; };
-  function paintCtl() {
-    let playing = false, c = 0, d = 0, muted = false;
-    try { if (ready) { playing = player.getPlayerState?.() === 1; c = player.getCurrentTime?.() || 0; d = player.getDuration?.() || 0; muted = !!player.isMuted?.(); } } catch {}
-    playB.replaceChildren(ic(playing ? 'pause' : 'play'));
-    playB.setAttribute('aria-label', playing ? 'Pause' : 'Play'); playB.title = playing ? 'Pause' : 'Play';
-    if (!seeking) seek.value = d ? String(Math.round((c / d) * 1000)) : '0';
-    time.textContent = d ? `${fmt(c)} / ${fmt(d)}` : fmt(c);
-    muteB.replaceChildren(ic(muted || Number(vol.value) === 0 ? 'mute' : 'speaker'));
-  }
-  stage.append(holder, shield, ctl, tune);
+  const ctl = h('span', { class: 'rd-qctl' }, prevB, nextB);
+  function paintCtl() {}
+  stage.append(holder, shield, tune);
   const title = h('span', { class: 'rd-title' }, 'Radio');
   const artist = h('span', { class: 'rd-artist' }, '');
   const live = h('span', { class: 'rd-live' });
-  const caption = h('div', { class: 'rd-cap' }, h('span', { class: 'rd-cap-text' }, title, artist), live);
+  const caption = h('div', { class: 'rd-cap' }, h('span', { class: 'rd-cap-text' }, title, artist), ctl, live);
   // Nov 29e: a thin progress line for the song that's actually playing (read from the player, not the shared state).
   const progFill = h('i');
   const prog = h('div', { class: 'rd-prog', 'aria-hidden': 'true' }, progFill);
@@ -528,7 +509,7 @@ export function mountRadio(body, el, w) {
     let YT;
     try { YT = await loadYT(); } catch (e) { if (my === gen) { title.textContent = 'Couldn’t reach YouTube'; artist.textContent = e.message; } return; }
     if (destroyed || my !== gen) return; // a newer link was set meanwhile
-    const vars = { playsinline: 1, rel: 0, modestbranding: 1, controls: 0, fs: 0, disablekb: 1, iv_load_policy: 3, origin: location.origin };
+    const vars = { playsinline: 1, rel: 0, modestbranding: 1, controls: 1, fs: 1, iv_load_policy: 3, origin: location.origin };
     const q = Array.isArray(cur.queue) ? cur.queue : [];
     const startAt = q.length ? Math.max(0, Math.min(q.length - 1, q.findIndex((x) => x.vid === cur.st?.vid))) : 0;
     if (q.length) vars.playlist = q.map((x) => x.vid).filter((_, i) => i !== startAt).join(',');
@@ -707,6 +688,6 @@ export function mountRadio(body, el, w) {
       if (streaming() && tunedIn && !iControl() && next.st?.at) apply(next.st);
       else paint();
     },
-    destroy() { destroyed = true; window.removeEventListener('architect:kami-radio', onKami); clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
+    destroy() { offNative(); destroyed = true; window.removeEventListener('architect:kami-radio', onKami); clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
   };
 }

@@ -91,22 +91,12 @@
 /* Blueprint / Space embeds: no "Double-click to play" pill on YouTube previews (double-click still plays) */
 .el-shield.is-bare .el-badge { display: none !important; }
 
-/* ---------- Radio: our own controls over the player, so the board's right-drag works everywhere ---------- */
-.rd-shield { position: absolute; inset: 0; z-index: 2; background: transparent; cursor: pointer; }
-.rd-ctl {
-  position: absolute; z-index: 3; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 4px;
-  padding: 4px 6px; border-radius: 12px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(8px);
-  opacity: 0; transition: opacity .15s; color: #fff;
-}
-.rd-stage:hover .rd-ctl, .rd-stage:focus-within .rd-ctl, .rd-ctl.is-pinned { opacity: 1; }
-.rd-cbtn { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
-.rd-cbtn:hover { background: rgba(255, 255, 255, .14); }
-.rd-seek, .rd-vol { appearance: none; -webkit-appearance: none; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .3); cursor: pointer; accent-color: #fff; }
-.rd-seek { flex: 1; min-width: 40px; }
-.rd-vol { width: 64px; flex: none; }
-.rd-seek::-webkit-slider-thumb, .rd-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
-.rd-time { flex: none; font-family: var(--f-mono); font-size: 10.5px; color: rgba(255, 255, 255, .8); padding: 0 4px; white-space: nowrap; }
-.rd-yt iframe { pointer-events: none; }
+/* ---------- Radio: YouTube's own player; a layer above its control strip keeps right-drag panning ---------- */
+.rd-shield { position: absolute; left: 0; right: 0; top: 0; bottom: 56px; z-index: 2; background: transparent; cursor: pointer; }
+.rd-stage.is-native .rd-shield { pointer-events: none; }
+.rd-qctl { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: 6px; }
+.rd-cbtn { width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--fg-2); cursor: pointer; }
+.rd-cbtn:hover { background: var(--s2); color: var(--fg); }
 
 /* ---------- Fleeting Moments: curved branches off one trunk ---------- */
 .fi-branches { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }

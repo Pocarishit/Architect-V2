@@ -4,16 +4,24 @@
 
 /* ---------- Variables: the chat always sits beside the canvas; Maximize = writing-only ---------- */
 .vr-dock-tab, .vr-dock-hot { display: none !important; }
-.vr-dock-head { display: none !important; }
-.vr-maxbtn {
-  flex: none; align-self: flex-end; width: 32px; height: 32px; margin: 0 2px 2px 0; display: grid; place-items: center; padding: 0;
-  border: 0; border-radius: 9px; background: transparent; color: var(--fg-3); cursor: pointer;
+.vr-dock-head {
+  flex: none; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px 4px 14px;
 }
-.vr-maxbtn:hover { color: var(--fg); background: var(--s2); }
-.vr-maxbtn.is-on { color: var(--fg); }
+.vr-dock-name {
+  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3);
+}
+.vr-dock-max {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--fg-2); cursor: pointer;
+  font-family: var(--f-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+}
+.vr-dock-max:hover { color: var(--fg); border-color: var(--fg-3); }
+.vr-dock-max.is-on { color: var(--fg); background: var(--s2); }
 .vr-fv-split.is-chat-max > .vr-fv-stage { display: none; }
 .vr-fv-split.is-chat-max > .vr-dock { flex: 1; width: auto !important; max-width: none; }
 .vr-fv-split.is-chat-max .vr-dock-list,
+.vr-fv-split.is-chat-max .vr-dock-head,
 .vr-fv-split.is-chat-max .vr-compose,
 .vr-fv-split.is-chat-max .sc-mode { width: 100%; max-width: 860px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
 .vr-fv-split.is-chat-max .vr-dock .sc-msg { cursor: default; }
@@ -124,85 +132,3 @@
 .say-opt small { color: var(--fg-3); font-size: 11px; }
 .say-pick-none { padding: 14px 8px; color: var(--fg-3); font-size: 12.5px; }
 .fi-frag.is-moving { translate: none !important; }
-
-/* ---------- Dec 3: locked Zone contents (outside Edit mode) ---------- */
-.vr-fv .is-zoned a, .vr-fv .is-zoned iframe, .vr-fv .is-zoned video, .vr-fv .is-zoned button, .vr-fv .is-zoned audio, .vr-fv .is-zoned input { pointer-events: none !important; }
-.vr-fv .is-zoned { cursor: not-allowed; }
-.vr-zone.is-editing { outline: 1.5px dashed var(--zc); outline-offset: 3px; }
-.vr-zone-btn.vr-zone-editbtn.is-on { background: var(--zc); color: #000; }
-
-/* ---------- Dec 3: chat header row gone; panes collapse by dragging ---------- */
-.sbv-vars.is-side-hidden > .sbv-side { display: none !important; }
-.sbv-side.is-closing, .vr-fv-split.is-dock-closing > .vr-dock { opacity: .45; transition: opacity .12s; }
-.vr-pane-handle {
-  flex: none; position: relative; z-index: 6; width: 10px; align-self: stretch; cursor: col-resize; display: grid; place-items: center;
-  background: transparent; transition: background .15s;
-}
-.vr-pane-handle > i { width: 3px; height: 44px; border-radius: 3px; background: var(--line-2); transition: background .15s, height .15s; transform: translateX(calc(var(--pull, 0px) * (var(--dir, 1)))); }
-.vr-pane-handle.is-left { --dir: 1; }
-.vr-pane-handle.is-right { --dir: -1; }
-.vr-pane-handle:hover, .vr-pane-handle:focus-visible { background: color-mix(in srgb, var(--fg) 6%, transparent); outline: none; }
-.vr-pane-handle:hover > i { background: var(--fg-3); height: 64px; }
-.vr-fv-split.is-chat-off { display: flex; }
-.vr-fv-split.is-chat-off > .vr-fv-stage { flex: 1; min-width: 0; }
-.sbv-vars > .sbv-sidehandle { width: 24px; padding-left: 10px; box-sizing: border-box; border-right: 1px solid var(--line); }
-
-/* the Variable selector's dropdown (the space's chats) and the Zones pane */
-.sbv-chatpop {
-  position: fixed; z-index: 1000; max-height: min(70vh, 560px); display: flex; flex-direction: column; padding: 6px;
-  background: var(--s1); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: 0 24px 60px -22px rgba(0, 0, 0, .9);
-}
-.sbv-chatpop > .sbv-list { flex: 1; min-height: 0; padding: 0 2px 4px; }
-.sbv-chatpop-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; font: 700 10px/1 var(--f-mono); letter-spacing: .12em; color: var(--fg-3); text-transform: uppercase; }
-.sbv-chatpop-head > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sbv-chatpop-new { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line-2); background: transparent; color: var(--fg-2); font: inherit; cursor: pointer; }
-.sbv-chatpop-new:hover { color: var(--fg); border-color: var(--fg-3); }
-.sbv-zones { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 10px; display: flex; flex-direction: column; gap: 2px; }
-.sbv-zones-head { padding: 10px 10px 6px; color: var(--fg-4); font: 600 9.5px/1 var(--f-mono); letter-spacing: .14em; }
-.sbv-zone-dot { width: 9px; height: 9px; flex: none; border-radius: 3px; background: var(--zc); box-shadow: 0 0 0 1px color-mix(in srgb, var(--zc) 40%, transparent); }
-.sbv-zone.is-editing { color: var(--fg); }
-.vr-zone.is-flash { animation: vr-zone-flash 1s ease-out; }
-@keyframes vr-zone-flash { 0% { box-shadow: 0 0 0 0 var(--zc); } 40% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--zc) 45%, transparent); } 100% { box-shadow: 0 0 0 0 transparent; } }
-
-/* steady embed previews */
-.vr-fv-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
-.vr-fv-note.is-media > .vr-fv-media.is-loading { opacity: 0; }
-.vr-fv-note.is-media > .vr-fv-media { transition: opacity .25s; }
-.vr-fv-fallback { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 10px; background: rgba(0, 0, 0, .72); color: #fff; font-size: 12.5px; text-align: center; }
-.vr-fv-fb-row { display: flex; gap: 8px; }
-.vr-fv-fb-btn { height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35); background: rgba(255, 255, 255, .1); color: #fff; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; text-decoration: none; }
-.vr-fv-fb-btn:hover { background: rgba(255, 255, 255, .2); }
-
-/* ---------- Dec 3: one canvas toolbar — while the Space's docked toolbar shows, objects hide their own ---------- */
-.bp-page.is-world:not(.rail-off):has(> .bp-rail:not(.is-user-hidden)) .el-widget .vr-fv-rail,
-.bp-page.is-world:not(.rail-off):has(> .bp-rail:not(.is-user-hidden)) .el-widget .vr-fv-railtab,
-.bp-page.is-world:not(.rail-off):has(> .bp-rail:not(.is-user-hidden)) .el-widget .bp-page .bp-rail { display: none !important; }
-
-/* ---------- Dec 3: Fleeting Moments — the horizontal timeline ---------- */
-.fi.is-horiz .fi-stage { overflow-x: auto; overflow-y: auto; }
-.fi-htl { position: relative; flex: none; }
-.fi-htl > .fi-branches { z-index: 0; }
-.fi-hseg {
-  position: absolute; height: 6px; border-radius: 3px; pointer-events: none;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--sp) 85%, #fff 15%), color-mix(in srgb, var(--sp) 55%, transparent));
-  box-shadow: 0 0 10px color-mix(in srgb, var(--sp) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, .35);
-  backdrop-filter: blur(6px);
-}
-.fi-htick { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--sp); box-shadow: 0 0 10px var(--sp); pointer-events: none; }
-.fi-hlabel { position: absolute; font-family: 'Doto', var(--f-mono); font-weight: 700; font-size: 20px; letter-spacing: .04em; color: var(--sp); white-space: nowrap; pointer-events: none; }
-.fi-hhour { position: absolute; width: 1px; height: 8px; background: var(--line-2); pointer-events: none; }
-.fi-hhour > em { position: absolute; top: 10px; left: 50%; translate: -50% 0; font: 9.5px/1 var(--f-mono); font-style: normal; color: var(--fg-4); white-space: nowrap; }
-.fi-hend { position: absolute; font: 600 10px/1 var(--f-mono); letter-spacing: .14em; color: var(--fg-4); white-space: nowrap; }
-.fi-hnow { position: absolute; width: 0; height: 0; z-index: 2; }
-.fi-hnow > i { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--sp); background: var(--bg); box-shadow: 0 0 12px var(--sp); }
-.fi-hcard { position: absolute; z-index: 1; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; gap: 4px; cursor: default; }
-.fi-hcard .fi-frag-text { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.fi-hpic { width: 100%; height: 44px; object-fit: cover; border-radius: 6px; flex: none; }
-.fi-hempty { position: absolute; margin: 0; color: var(--fg-3); font: 12px/1.4 var(--f-mono); }
-.fi-layout.is-on { color: var(--fg); background: var(--s2); }
-/* glow and glass on the lines only — never the cards or the background */
-.fi.is-horiz .fi-hcard { box-shadow: none; filter: none; }
-.bp-page .fi.is-bg .fi-htl [data-sp="gm"] { --sp: #FFF1A6 !important; }
-.fi.is-bg.is-horiz .fi-stage { overflow: visible !important; }
-.el-widget.is-fm-bg:has(.fi.is-horiz) { overflow: visible !important; min-width: var(--fi-hw, 2600px); }
-.fi.is-bg.is-horiz .fi-bghead { align-items: flex-start; padding-left: 40px; }

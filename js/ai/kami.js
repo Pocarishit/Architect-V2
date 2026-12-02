@@ -8,8 +8,6 @@
 import { icon } from '../core/icons.js';
 import { createEye } from './kami-eye.js';
 import { parseActions, parseLookups, runActions, spokenPart, quickCommand } from './kami-hands.js';
-import { activeSnapshot, ACTIONS_FOR } from './kami-context.js';
-import { wantsRun, runTask } from './kami-run.js';
 import {
   getSettings, saveSettings, syncSettingsIn, providerOf, PROVIDERS, slotStatus, resetSlot,
   complete, knowledgeFor, locate, vocabulary, systemPrompt, invalidateKnowledge, warmKnowledge, testSlot, forgetModels,
@@ -56,7 +54,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-03b';
+export const KAMI_BUILD = '2026-12-03a';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -237,8 +235,6 @@ export function mountKami({ me } = {}) {
     input.value = ''; fit();
     setState('thinking');
     let live = null, liveText = '', raf = 0;
-    // Dec 3: what you're working on, frozen now — the target of whatever this turns into
-    const snap = activeSnapshot();
     try {
       const history = log.filter((m) => m.role === 'user' || m.role === 'assistant').slice(-12, -1).map((m) => ({ role: m.role, content: m.content }));
       // radio / timer / theme / "go to…" said plainly: done at once, no model
@@ -250,16 +246,6 @@ export function mountKami({ me } = {}) {
         add({ role: 'assistant', content: reply });
         setState('idle');
         if (getSettings().speak || spoken) speak(reply);
-        return;
-      }
-      // Dec 3 — a request with several steps (or about "this", or Fleeting Moments) runs as an operation:
-      // Architect holds the steps, checks and carries out each one, and reports only what really happened.
-      if (wantsRun(text, snap)) {
-        setState('thinking', 'Working…');
-        const out = await runTask(text, { snap, me, onStep: (l) => setState('thinking', l) });
-        add({ role: 'assistant', content: out.report, go: out.go || [] });
-        setState('idle');
-        if (getSettings().speak || spoken) speak(out.report.split('\n')[0]);
         return;
       }
       // "where is…" / "open…" / "find…": answered from the index at once — no model, no waiting
@@ -287,9 +273,7 @@ export function mountKami({ me } = {}) {
         if (stick) list.scrollTop = list.scrollHeight;
         if (state === 'thinking') setState('idle', '');
       };
-      // Dec 3: Kami knows where you are and what's selected (and what each kind of object allows)
-      const here = `WHAT THE USER IS WORKING ON: ${snap.view}${snap.place ? ` · ${snap.place}` : ''}${snap.items.length ? `\nSelected / active: ${snap.items.map((x) => `${x.type}${x.name ? ` “${x.name}”` : ''}${x.text ? ` — “${x.text.slice(0, 300)}”` : ''} (can: ${(ACTIONS_FOR[x.type] || ['read']).join(', ')})`).join('; ')}\nIf the user says “this” and more than one of these could match, ask which one.` : ''}`;
-      const ask = (ctx) => complete(systemPrompt(`${here}\n\n${ctx}`, me), [...history, { role: 'user', content: text }], {
+      const ask = (ctx) => complete(systemPrompt(ctx, me), [...history, { role: 'user', content: text }], {
         onText: (t) => { liveText = spokenPart(t); voice?.update(liveText.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
       });
       let { text: answer } = await ask(context);

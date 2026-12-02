@@ -25,6 +25,7 @@ import { benchOnReady } from './bench.js';
 import { pickTask } from './taskcard.js';
 import { myTasks } from '../data/tasks.js';
 import { toolKeys } from '../core/keys.js';
+import { setActive } from '../ai/kami-context.js';
 
 const SHAPE_NAMES = { rect: 'Rectangle', round: 'Rounded', ellipse: 'Ellipse', triangle: 'Triangle', diamond: 'Diamond', hexagon: 'Hexagon', parallelogram: 'Parallelogram', star: 'Star', arrowblock: 'Arrow', pill: 'Pill' };
 
@@ -126,6 +127,26 @@ export function mountBoard(root, boardId, opts = {}) {
       surface: win?.surface || null,
     });
     if (/[?&]debug\b/.test(location.search)) window.__editor = editor;
+    // Dec 3 — tell Kami what you're working on here: the selected objects (or the object you clicked into)
+    {
+      const WK = { radio: 'Radio', variables: 'Variables', fleeting: 'Fleeting Moments', timer: 'Timer', path: 'Path', blueprints: 'Blueprints', chat: 'Chat', tickets: 'Tickets' };
+      const typeOf = (e) => e.type === 'sticky' ? 'Note' : e.type === 'text' ? 'Text' : e.type === 'embed' ? (e.provider === 'YouTube' ? 'YouTube embed' : 'Embed')
+        : e.type === 'image' ? 'Image' : e.type === 'video' ? 'Video' : e.type === 'link' ? 'Link' : e.type === 'frame' ? 'Frame' : e.type === 'border' ? 'Zone'
+          : e.type === 'widget' ? (WK[e.kind] || 'Object') : e.type === 'line' ? 'Connector' : e.type === 'shape' ? 'Shape' : e.type === 'pen' ? 'Drawing' : 'Object';
+      const place = space ? (space === 'personal' ? 'Personal Space' : 'Architect Space') : (board?.name || 'Blueprint');
+      const report = () => {
+        const aw = editor.activeWidget;
+        if (aw?.isConnected && !editor.sel.size) {
+          const e = editor.byId.get(aw.dataset.eid || aw.dataset.id);
+          if (e) { setActive(space ? 'space' : 'blueprint', place, [{ type: typeOf(e), id: e.id, name: e.title || e.name || WK[e.kind] || '' }]); return; }
+        }
+        setActive(space ? 'space' : 'blueprint', place, [...editor.sel].map((id) => editor.byId.get(id)).filter(Boolean).map((e) => ({
+          type: typeOf(e), id: e.id, name: e.title || e.name || '', text: String(e.text || '').slice(0, 2000), url: e.url || null,
+        })));
+      };
+      editor.on('selection', report);
+      editor.on('activewidget', report);
+    }
 
     /* ---------- autosave ---------- */
     // Nov 30: Saved only once the server has confirmed the write. Saved on this device = queued offline (it syncs
@@ -532,6 +553,11 @@ export function mountBoard(root, boardId, opts = {}) {
     // Dec 1: tooltips show the tool's current key (Settings → Shortcuts → Toolbar) and update when it changes
     const tipBtns = [];
     const DEF_TOOL = { V: 'select', N: 'sticky', T: 'text', S: 'shape', L: 'line', P: 'pen', B: 'border' };
+    // Dec 3 — one toolbar: while an object with its own canvas (a Variables chat, a Blueprint window) is the active
+    // one — you clicked into it — the docked toolbar's tools act on that inner canvas, not the outer board, and
+    // pressing a tool never hands focus back to the board. Objects register `_innerCanvas` on their widget.
+    const inner = () => { const w = editor.activeWidget; return w?.isConnected && w._innerCanvas ? w._innerCanvas : null; };
+    const toolTo = (t) => { const ic = inner(); if (ic && ic.setTool(t)) return; editor.setTool(t); };
     const tbtn = (key, ic, label, fn, extra = {}) => {
       const b = h('button', { class: ['bp-tool', extra.flyout && 'has-fly'], type: 'button', 'aria-label': label, 'data-tip': kbd(label), onclick: (e) => fn(e.currentTarget) }, typeof ic === 'function' ? ic() : icon(ic, 20));
       if (key) toolBtns.set(key, b);
@@ -547,13 +573,13 @@ export function mountBoard(root, boardId, opts = {}) {
     cleanups.push(() => window.removeEventListener('architect:toolkeys', paintTips));
     requestAnimationFrame(paintTips);
     const sep = () => h('span', { class: 'bp-tsep' });
-    const undoBtn = tbtn(null, 'undo', 'Undo (⌘Z)', () => editor.undo());
-    const redoBtn = tbtn(null, 'redo', 'Redo (⇧⌘Z)', () => editor.redo());
+    const undoBtn = tbtn(null, 'undo', 'Undo (⌘Z)', () => { const ic = inner(); if (ic?.undo) ic.undo(); else editor.undo(); });
+    const redoBtn = tbtn(null, 'redo', 'Redo (⇧⌘Z)', () => { const ic = inner(); if (ic?.redo) ic.redo(); else editor.redo(); });
     undoBtn.classList.add('hide-sm'); redoBtn.classList.add('hide-sm');
-    const shapeBtn = tbtn('shape', () => icon(editor.opts.shape || 'rect', 20), 'Shapes (S)', (a) => { editor.setTool('shape'); shapeFly(a); }, { flyout: true });
-    const lineBtn = tbtn('line', () => icon(editor.opts.line === 'line' ? 'line' : 'arrow', 20), 'Connector (L)', (a) => { editor.setTool('line'); lineFly(a); }, { flyout: true });
-    const penBtn = tbtn('pen', () => icon(editor.tool === 'eraser' ? 'eraser' : editor.opts.pen === 'highlighter' ? 'highlighter' : 'pen', 20), 'Draw (P)', (a) => { if (editor.tool !== 'eraser') editor.setTool('pen'); penFly(a); }, { flyout: true });
-    const stickyBtn = tbtn('sticky', 'sticky', 'Sticky note (N)', (a) => { editor.setTool('sticky'); stickyFly(a); }, { flyout: true });
+    const shapeBtn = tbtn('shape', () => icon(editor.opts.shape || 'rect', 20), 'Shapes (S)', (a) => { toolTo('shape'); shapeFly(a); }, { flyout: true });
+    const lineBtn = tbtn('line', () => icon(editor.opts.line === 'line' ? 'line' : 'arrow', 20), 'Connector (L)', (a) => { toolTo('line'); lineFly(a); }, { flyout: true });
+    const penBtn = tbtn('pen', () => icon(editor.tool === 'eraser' ? 'eraser' : editor.opts.pen === 'highlighter' ? 'highlighter' : 'pen', 20), 'Draw (P)', (a) => { if (editor.tool !== 'eraser') toolTo('pen'); penFly(a); }, { flyout: true });
+    const stickyBtn = tbtn('sticky', 'sticky', 'Sticky note (N)', (a) => { toolTo('sticky'); stickyFly(a); }, { flyout: true });
     // Nov 27 — the Architect Space toolbar (Architect's own dark colors; Miro for the layout only): Select,
     // Sticky Note, Text, Arrow, Pen, dashed Area, Shapes, + Insert (Image, Video, Objects). Undo / Redo sit in
     // their own pill below. Every canvas uses this layout; each keeps its own tools.
@@ -561,10 +587,10 @@ export function mountBoard(root, boardId, opts = {}) {
     // Nov 29: every board — Architect Space and Blueprints — uses the same compact rail: Select, Sticky Note,
     // Text, Arrow, Pen, dashed Area (Border), grouped Shapes, + Insert. Hand stays on H / hold Space; Frame,
     // Templates and uploads live in + Insert. Undo / Redo sit in their own pill below.
-    const arrowBtn = tbtn('line', 'arrow', 'Arrow (L)', (a) => { editor.setTool('line'); lineFly(a); }, { flyout: true });
+    const arrowBtn = tbtn('line', 'arrow', 'Arrow (L)', (a) => { toolTo('line'); lineFly(a); }, { flyout: true });
     const areaBtn = tbtn('border', 'borderBox', 'Border (B)', (a) => {
       // with borders selected, the menu restyles them; otherwise it sets up the next one you draw
-      if (![...editor.sel].some((id) => editor.byId.get(id)?.type === 'border')) editor.setTool('border');
+      if (![...editor.sel].some((id) => editor.byId.get(id)?.type === 'border')) toolTo('border');
       borderFly(a);
     }, { flyout: true });
     const history = h('div', { class: 'bp-tools bp-history', role: 'toolbar', 'aria-label': 'Undo and redo' }, undoBtn, redoBtn);
@@ -574,9 +600,9 @@ export function mountBoard(root, boardId, opts = {}) {
     // so the rail is shorter. Their icons and behavior are unchanged; the buttons stay as the menus' anchors
     // for state (is-on) but aren't on the rail.
     toolbar.append(
-      tbtn('select', 'pointerFill', 'Select (V)', () => editor.setTool('select')),
+      tbtn('select', 'pointerFill', 'Select (V)', () => toolTo('select')),
       stickyBtn,
-      tbtn('text', 'text', 'Text (T)', () => editor.setTool('text')),
+      tbtn('text', 'text', 'Text (T)', () => toolTo('text')),
       arrowBtn,
       penBtn,
       ...[shapeBtn, insertBtn].filter(Boolean));
@@ -593,7 +619,7 @@ export function mountBoard(root, boardId, opts = {}) {
       }
       const el = fmEl();
       if (!el) { toast('Add Fleeting Moments to this space first — then set its zone here.', { ms: 2600 }); return; }
-      if (editor.tool !== 'select') editor.setTool('select');
+      if (editor.tool !== 'select') toolTo('select');
       const box = h('div', { class: 'mz-box', role: 'group', 'aria-label': 'Moment Zone — drag to move, corners to resize. Esc when done.' },
         h('span', { class: 'mz-chip' }, 'Moment Zone'),
         ...['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `mz-h is-${d}`, 'data-d': d })));
@@ -661,6 +687,13 @@ export function mountBoard(root, boardId, opts = {}) {
     } });
     // Nov 29e: on the Architect Space and in the Blueprints view the rail docks beside the sidebar's ⋮ button.
     if (space || win?.inline) cleanups.push(dockRail(rail));
+    // Dec 3: a Blueprint shown inside an object on another board lends its canvas to that board's docked toolbar
+    requestAnimationFrame(() => {
+      const wgt = page.closest('.el-widget');
+      if (!wgt || space) return;
+      wgt._innerCanvas = { name: 'Blueprint', setTool: (t) => { editor.setTool(t); return true; }, undo: () => editor.undo(), redo: () => editor.redo() };
+      cleanups.push(() => { if (wgt._innerCanvas?.name === 'Blueprint') delete wgt._innerCanvas; });
+    });
     if (window.ResizeObserver) {
       const ro = new ResizeObserver(() => toolbar.classList.toggle('is-clipped', toolbar.scrollHeight > toolbar.clientHeight + 2 && toolbar.scrollTop + toolbar.clientHeight < toolbar.scrollHeight - 2));
       ro.observe(toolbar);
@@ -749,13 +782,13 @@ export function mountBoard(root, boardId, opts = {}) {
       const grid = h('div', { class: 'shape-grid' });
       const paint = () => grid.replaceChildren(...SHAPES.map((k) => h('button', {
         type: 'button', class: ['tool-opt', editor.opts.shape === k && 'is-on'], 'aria-label': SHAPE_NAMES[k], title: SHAPE_NAMES[k],
-        onclick: () => { editor.setOpt('shape', k); editor.setTool('shape'); closeFloating(); },
+        onclick: () => { editor.setOpt('shape', k); toolTo('shape'); closeFloating(); },
       }, icon(k, 20))));
       paint();
       popover(anchor, h('div', { class: 'pop' }, h('div', { class: 'pop-label' }, 'Shapes — click or drag on the board'), grid), flyOpts);
     }
     function lineFly(anchor) {
-      const opt = (v, ic, label) => h('button', { type: 'button', class: ['tool-opt wide', editor.opts.line === v && 'is-on'], onclick: () => { editor.setOpt('line', v); editor.setTool('line'); closeFloating(); } }, icon(ic, 18), h('span', {}, label));
+      const opt = (v, ic, label) => h('button', { type: 'button', class: ['tool-opt wide', editor.opts.line === v && 'is-on'], onclick: () => { editor.setOpt('line', v); toolTo('line'); closeFloating(); } }, icon(ic, 18), h('span', {}, label));
       popover(anchor, h('div', { class: 'pop' },
         h('div', { class: 'pop-label' }, 'Drag from one item to another to connect'),
         h('div', { class: 'opt-col' }, opt('arrow', 'arrow', 'Arrow'), opt('line', 'line', 'Line'))), flyOpts);
@@ -772,7 +805,7 @@ export function mountBoard(root, boardId, opts = {}) {
           h('div', { class: 'seg seg-sm' },
             ...[['pen', 'pen', 'Pen'], ['highlighter', 'highlighter', 'Highlighter'], ['eraser', 'eraser', 'Eraser']].map(([v, ic, label]) => h('button', {
               type: 'button', class: mode === v ? 'is-on' : null, 'aria-label': label, title: label,
-              onclick: () => { if (v === 'eraser') editor.setTool('eraser'); else { editor.setOpt('pen', v); editor.setTool('pen'); } paint(); },
+              onclick: () => { if (v === 'eraser') toolTo('eraser'); else { editor.setOpt('pen', v); toolTo('pen'); } paint(); },
             }, icon(ic, 16), h('span', {}, label)))),
           mode === 'eraser' ? h('p', { class: 'pop-note' }, 'Drag over drawings to erase them.') : [
             h('div', { class: 'pop-label' }, 'Colour'),
@@ -794,7 +827,7 @@ export function mountBoard(root, boardId, opts = {}) {
       const grid = h('div', { class: 'pal-grid' });
       const paint = () => grid.replaceChildren(...STICKY_FILLS.map((c) => h('button', {
         type: 'button', class: ['pal-sw', editor.opts.sticky === c.id && 'is-on'], 'aria-label': c.name, title: c.name, style: swatchStyle(c.id),
-        onclick: () => { editor.setOpt('sticky', c.id); editor.setTool('sticky'); paint(); },
+        onclick: () => { editor.setOpt('sticky', c.id); toolTo('sticky'); paint(); },
       })));
       paint();
       popover(anchor, h('div', { class: 'pop' }, h('div', { class: 'pop-label' }, 'Note colour — then click the board'), grid), flyOpts);

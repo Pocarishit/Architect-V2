@@ -519,7 +519,7 @@ export function mountSidebar(ctx) {
       try { chatCtl?.destroy?.(); } catch {}
       chatHost.replaceChildren();
       chatKey = key;
-      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S() });
+      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S(), onZones: () => { paintZones(); } });
       return chatCtl;
     }
     const side = h('aside', { class: 'sbv-side' });
@@ -552,9 +552,18 @@ export function mountSidebar(ctx) {
       e.preventDefault(); e.stopPropagation();
       const x0 = e.clientX, w0 = side.getBoundingClientRect().width, W = vW();
       sizer.setPointerCapture(e.pointerId); sizer.classList.add('is-drag');
-      let r = w0 / W;
-      const mv = (ev) => { r = clampR((w0 + ev.clientX - x0) / W); setSideR(r); };
-      const up = () => { sizer.removeEventListener('pointermove', mv); sizer.removeEventListener('pointerup', up); sizer.classList.remove('is-drag'); setPref('sbvSideR', Number(r.toFixed(4))).catch(() => {}); window.dispatchEvent(new Event('resize')); };
+      let r = w0 / W, closing = false;
+      const mv = (ev) => {
+        const want = w0 + ev.clientX - x0;
+        closing = want < MINPX - 60; // past the minimum: it'll snap closed
+        side.classList.toggle('is-closing', closing);
+        r = clampR(want / W); setSideR(r);
+      };
+      const up = () => {
+        sizer.removeEventListener('pointermove', mv); sizer.removeEventListener('pointerup', up); sizer.classList.remove('is-drag'); side.classList.remove('is-closing');
+        if (closing) { sideHidden = true; remember(); applySideW(); paint(); window.dispatchEvent(new Event('resize')); return; }
+        setPref('sbvSideR', Number(r.toFixed(4))).catch(() => {}); window.dispatchEvent(new Event('resize'));
+      };
       sizer.addEventListener('pointermove', mv); sizer.addEventListener('pointerup', up);
     });
     sizer.addEventListener('dblclick', () => { setPref('sbvSideR', SR0).catch(() => {}); setSideR(SR0); });
@@ -624,7 +633,7 @@ export function mountSidebar(ctx) {
         : s?.organs ? h('span', { class: 'sbv-share is-ro', title: 'The Organ chats are private to you' }, icon('lock', 15), h('span', {}, 'PRIVATE'))
           : isForeign() ? h('span', { class: 'sbv-share is-ro' }, icon('users', 15), h('span', {}, `SHARED BY ${(foreignItem()?.data?.owner || '').toUpperCase()}`)) : null;
       mineTabs.forEach((b, i) => { b.dataset.top = tops()[i].id; b.addEventListener('pointerdown', (e) => dragTab(e, b)); });
-      top.replaceChildren(sideHidden ? sideToggle() : '', h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
+      top.replaceChildren(h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
     }
     // Nov 30 — drag a section title (Position, Network, Traits…) left or right to reorder it. A line shows
     // where it will land; a plain click still opens it. Only the order changes (saved on your account).
@@ -701,23 +710,82 @@ export function mountSidebar(ctx) {
       onclick: () => { sideHidden = !sideHidden; remember(); paint(); },
     }, icon('sidebar', 17));
 
+    // Dec 3 — the left pane is the open Variable's Zones. The title row keeps the Variable's name and its selector
+    // (the chats of this space, with their sections, live in the selector's dropdown); the Toggle Sidebar and
+    // Library buttons are gone. Drag the divider left past the minimum and the pane snaps closed — a slim
+    // handle stays at the edge to drag it open again.
+    let chatPop = null;
+    function closeChatPop() { chatPop?.remove(); chatPop = null; window.removeEventListener('pointerdown', popOutside, true); }
+    function popOutside(e) { if (chatPop && !chatPop.contains(e.target) && !e.target.closest('.sbv-spacepick')) closeChatPop(); }
+    function openChatPop(anchor) {
+      if (chatPop) { closeChatPop(); return; }
+      const r = anchor.getBoundingClientRect();
+      chatPop = h('div', { class: 'sbv-chatpop', role: 'dialog', 'aria-label': 'Choose a chat', style: { left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 6)}px`, width: `${Math.max(260, Math.round(side.getBoundingClientRect().width || 0) - 8)}px` } },
+        h('div', { class: 'sbv-chatpop-head' }, h('span', {}, isForeign() ? (foreignItem()?.data?.name || 'Shared') : (curSpace()?.name || 'Variables')),
+          !isOrgans() && rootId() ? h('button', { type: 'button', class: 'sbv-chatpop-new', onclick: () => { adding = { parent: rootId() }; paintList(); } }, icon('plus', 12), h('span', {}, 'New chat')) : null),
+        list);
+      chatPop.addEventListener('click', (e) => { const row = e.target.closest('.sbv-row[data-eid], .sbv-row[data-oid], .sbv-ideas'); if (row && !v._dragged) setTimeout(() => { closeChatPop(); paintSide(); }, 0); });
+      chatPop.addEventListener('contextmenu', (e) => {
+        if (e.target.closest('.sbv-row, .sbv-group, input')) return;
+        e.preventDefault(); catMenu({ x: e.clientX, y: e.clientY }, curSpace());
+      });
+      chatPop.addEventListener('pointerdown', startDrag);
+      document.body.append(chatPop);
+      paintList(true);
+      setTimeout(() => window.addEventListener('pointerdown', popOutside, true), 0);
+    }
+    const zoneBox = h('div', { class: 'sbv-zones', role: 'list', 'aria-label': 'Zones' });
+    function paintZones() {
+      if (isOrgans()) { zoneBox.replaceChildren(h('p', { class: 'sbv-hint' }, 'Organ chats have no Zones.')); return; }
+      const zs = chatCtl?.zones?.() || [];
+      if (!open) { zoneBox.replaceChildren(h('p', { class: 'sbv-hint' }, rootId() ? 'Pick a chat above.' : 'Right-click the top bar to add a space.')); return; }
+      zoneBox.replaceChildren(
+        h('div', { class: 'sbv-zones-head' }, 'ZONES'),
+        ...(zs.length ? zs.map((z) => h('button', {
+          type: 'button', role: 'listitem', class: ['sbv-row sbv-zone', z.editing && 'is-editing'], style: { '--zc': z.color }, title: `Go to ${z.name}`,
+          onclick: () => chatCtl?.focusZone?.(z.id),
+        }, h('i', { class: 'sbv-zone-dot' }), h('span', { class: 'sbv-row-name' }, z.name), z.editing ? h('em', { title: 'In Edit mode' }, icon('edit', 11)) : z.n ? h('em', {}, String(z.n)) : null))
+          : [h('p', { class: 'sbv-hint' }, 'No zones yet — press Z on the canvas and drag to draw one.')]));
+    }
     function paintSide() {
       applyIc(); // this space's own icon size
       v.classList.toggle('is-side-hidden', sideHidden);
       const sp = curSpace();
-      const name = isForeign() ? (foreignItem()?.data?.name || 'Shared') : (sp?.name || 'Variables');
-      const pick = h('button', { type: 'button', class: 'sbv-spacepick', title: 'Switch space', 'aria-haspopup': 'menu', onclick: (e) => catPicker(e.currentTarget),
+      const openX = open && entries().find((e) => e.id === open);
+      const organ = isOrgans() ? ensureOrgans().chats().find((c) => c.id === ensureOrgans().active()) : null;
+      const name = isOrgans() ? (organ?.name || sp?.name || 'Organs') : (openX?.name || (isForeign() ? (foreignItem()?.data?.name || 'Shared') : (sp?.name || 'Variables')));
+      const pick = h('button', { type: 'button', class: 'sbv-spacepick', title: 'Choose a chat', 'aria-haspopup': 'dialog', onclick: (e) => openChatPop(e.currentTarget),
         oncontextmenu: (e) => { if (!sp) return; e.preventDefault(); catMenu({ x: e.clientX, y: e.clientY }, sp); },
       }, h('span', {}, name), icon('chevronDown', 14));
-      list = h('div', { class: 'sbv-list', role: 'list' });
-      // Nov 28: the space's Library — every chat's Zone Cubes on one zoomable map (shared spaces share it).
-      const libBtn = rootId() && !isOrgans() ? h('button', { type: 'button', class: 'icon-btn sm sbv-libbtn', 'aria-label': 'Library — Zone Cubes', 'data-tip': 'Library', 'data-tip-pos': 'bottom', onclick: () => openSpaceLib() }, icon('layers', 16)) : null;
-      // Nov 29e: no map preview at the bottom — the list uses the sidebar's full height. (Open map stays in the
-      // space's menu.)
-      side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick, libBtn, sideToggle()), list, sizer);
+      list = list || h('div', { class: 'sbv-list', role: 'list' });
+      side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick), zoneBox, sizer);
       destroyMini();
       paintList();
+      paintZones();
+      paintSideHandle();
     }
+    // the slim handle a closed Zones pane leaves at the left edge
+    const sideHandle = h('div', { class: 'vr-pane-handle is-left sbv-sidehandle', role: 'button', tabindex: 0, 'aria-label': 'Drag to open the Zones pane', 'data-tip': 'Drag to open Zones', 'data-tip-pos': 'right' }, h('i'));
+    sideHandle.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, W = vW();
+      let moved = false;
+      const mv = (ev) => {
+        const dx = ev.clientX - x0;
+        if (!moved && dx > 8) { moved = true; sideHidden = false; v.classList.remove('is-side-hidden'); }
+        if (moved) setSideR(Math.max(MINPX, dx) / W);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+        if (!moved) { sideHidden = false; applySideW(); }
+        else setPref('sbvSideR', Number(clampR(side.getBoundingClientRect().width / W).toFixed(4))).catch(() => {});
+        remember(); paint(); window.dispatchEvent(new Event('resize'));
+      };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    });
+    sideHandle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sideHidden = false; remember(); paint(); } });
+    function paintSideHandle() { if (sideHidden) { if (!sideHandle.isConnected) v.prepend(sideHandle); } else sideHandle.remove(); }
     let list = null;
     const inline = (placeholder, done, value = '') => {
       const inp = h('input', { class: 'sbv-inline', placeholder, value, maxlength: 120, 'aria-label': placeholder, spellcheck: false });
@@ -978,7 +1046,7 @@ export function mountSidebar(ctx) {
       if (open && !entries().some((e) => e.id === open)) open = null;
       if (!open) { const f = firstEntry(); if (f) open = f.id; }
       remember();
-      paintTop(); paintSide(); paintMain();
+      paintTop(); paintSide(); paintMain(); paintZones();
     }
 
     /* ---------- actions ---------- */

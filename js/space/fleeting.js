@@ -25,6 +25,7 @@ import { getPref, setPref } from '../data/prefs.js';
 import { loadMyVars, myVars, setMyVars, onMyVars } from '../data/myvars.js';
 import { registerPool, poolReady, poolIdeas, setPoolIdeas, onPool, poolField, patchPool } from '../data/ideapool.js';
 import { registerSubAnchors } from '../board/geometry.js';
+import { registerFleeting } from '../ai/kami-context.js';
 
 /* Who wrote a Story event: name + face, looked up once per person. */
 const whoNames = new Map(), whoFaces = new Map();
@@ -139,7 +140,8 @@ export function mountFleeting(root, el0, w, opts = {}) {
   const selFr = new Set();                // Ctrl-click selection of moments
   let frontId = null;                     // picked from a stack: drawn on top
   const undoMoves = [];                   // { day, list } before each move — Ctrl+Z
-  const remember = () => store.set(memKey, { tab, cal, iv: ideaView, zt: zoomT });
+  let horiz = !!mem.hz; // Dec 3: the horizontal timeline
+  const remember = () => store.set(memKey, { tab, cal, iv: ideaView, zt: zoomT, hz: horiz });
   const view = () => (tab === 'story' && cal ? 'tracker' : tab);
 
   const tabsRow = h('div', { class: 'fi-tabs', role: 'tablist' });
@@ -260,8 +262,8 @@ export function mountFleeting(root, el0, w, opts = {}) {
     // standalone calendar icon are gone, and so is the second row: the timeline starts right under the top bar.
     // Without a widget header (an embedded copy) the same group sits in the row instead.
     const inHead = !!((w.slot || bg) && !only);
-    navGroup.replaceChildren(...(inHead && tab === 'story' ? dayNav() : []));
-    aside.replaceChildren(...(tab === 'story' ? (inHead ? [] : [...dayNav(), fullBtn()]) : tab === 'ideas' ? [viewSwitch()] : []));
+    navGroup.replaceChildren(...(inHead && tab === 'story' ? [...dayNav(), layoutBtn()] : []));
+    aside.replaceChildren(...(tab === 'story' ? (inHead ? [] : [...dayNav(), layoutBtn(), fullBtn()]) : tab === 'ideas' ? [viewSwitch()] : []));
     box.classList.toggle('no-top', tab === 'story' && inHead);
     if (tab === 'ideas') input.placeholder = ideaView === 'shared' ? 'add to the shared pool…' : 'type an idea…';
     stopIdeas();
@@ -271,9 +273,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
     if (v === 'ideas') mountIdeas();
     else if (v === 'story') {
       renderStory();
-      if (zoomT < minZoomT() - 0.001) { zoomT = minZoomT(); applyZoom(); }
+      if (!horiz && zoomT < minZoomT() - 0.001) { zoomT = minZoomT(); applyZoom(); }
       // Today opens around the current moment; other days open at first light.
-      if (day === storyKey()) stage.scrollTop = Math.max(0, (PT + (storyMin() / 1440) * Number(tl.dataset.th)) * zoomT - stage.clientHeight * 0.45);
+      if (!horiz && tl && day === storyKey()) stage.scrollTop = Math.max(0, (PT + (storyMin() / 1440) * Number(tl.dataset.th)) * zoomT - stage.clientHeight * 0.45);
     }
     else if (v === 'tracker') renderTracker();
     else renderWeekly();
@@ -964,6 +966,14 @@ export function mountFleeting(root, el0, w, opts = {}) {
     popover(anchor, body, { side: 'bottom', align: 'center', gap: 8 });
     requestAnimationFrame(() => body.querySelector('.fi-tcal-d.is-sel, .fi-tcal-d.is-today')?.focus({ preventScroll: true }));
   }
+  // Dec 3 — vertical ⇄ horizontal. Only the layout changes; the moments and their times stay as they are.
+  function layoutBtn() {
+    return h('button', {
+      class: ['fi-nav fi-layout', horiz && 'is-on'], type: 'button', 'aria-pressed': String(horiz),
+      title: horiz ? 'Vertical timeline' : 'Horizontal timeline', 'aria-label': horiz ? 'Switch to the vertical timeline' : 'Switch to the horizontal timeline',
+      onclick: (e) => { e.stopPropagation(); horiz = !horiz; cal = false; remember(); paint(); },
+    }, icon('rotate', 14));
+  }
   function dayNav() {
     const today = storyKey();
     const d = parseKey(day);
@@ -985,6 +995,8 @@ export function mountFleeting(root, el0, w, opts = {}) {
   const X_MIN = -1.4, X_MAX = 2.4;
   const clampX = (v) => Math.min(X_MAX, Math.max(X_MIN, v));
   function renderStory() {
+    if (horiz) { renderStoryH(); return; }
+    box.classList.remove('is-horiz');
     const keep = stage.scrollTop;
     const keepLeft = tl && stage.contains(tl) ? stage.scrollLeft - (Number(tl.dataset.extl) || 0) : null;
     const list = [...story(), ...uploads.filter((u) => u.day === day)].sort((a, b) => a.m - b.m);
@@ -1023,6 +1035,106 @@ export function mountFleeting(root, el0, w, opts = {}) {
     stage.scrollTop = keep;
     stage.scrollLeft = extL + (keepLeft ?? 0);
     requestAnimationFrame(() => { layoutBranches(); syncLinks(); });
+  }
+
+  /* ---------------- Dec 3: the horizontal timeline ----------------
+     The trunk runs left → right through the day: GM, Afternoon, Nighttime, Second Wind — each stretch in its
+     Set-Point colour, glass and glow on the lines only. Cards stay upright and alternate above and below the
+     trunk; a curved, tapered branch drops from each moment's exact time to its card. Cards that would collide
+     move further out (another lane), never along the time axis, so every branch traces back to its point.
+     Everything lives in one layer, so panning and zooming keep trunk, branches, labels and cards together. */
+  function renderStoryH() {
+    tl = null; // the vertical timeline's tools stay out of this layout
+    box.classList.add('is-horiz');
+    const keepLeft = stage.scrollLeft;
+    const list = [...story(), ...uploads.filter((u) => u.day === day)].sort((a, b) => a.m - b.m);
+    const PL = 70, PR = 110, CW = 196, CH = 118, GAP = 14, LANE0 = 74;
+    const TW = bg ? 2400 : Math.max(2400, (stage.clientWidth || 900) * 2.2);
+    const xOf = (m) => PL + (m / 1440) * TW;
+    // lanes above (-1) and below (+1): each lane keeps the right edge of its last card
+    const lanes = { '-1': [], '1': [] };
+    const placed = list.map((f, i) => {
+      const side = i % 2 ? 1 : -1;
+      const x = Math.round(xOf(f.m) - CW / 2);
+      const ls = lanes[side];
+      let k = 0;
+      while (ls[k] != null && ls[k] > x - GAP) k++;
+      ls[k] = x + CW;
+      return { f, side, x, lane: k };
+    });
+    const maxLane = { '-1': Math.max(0, lanes['-1'].length - 1), '1': Math.max(0, lanes['1'].length - 1) };
+    const above = LANE0 + (maxLane['-1'] + 1) * (CH + GAP) + 40;
+    const below = LANE0 + (maxLane['1'] + 1) * (CH + GAP) + 30;
+    const TY = Math.max(above, 160);
+    const H = TY + Math.max(below, 140);
+    const W = PL + TW + PR;
+    const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: `${H}px`, '--ty': `${TY}px` } });
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'fi-branches'); svg.setAttribute('aria-hidden', 'true');
+    ht.append(svg);
+    // the trunk: one continuous line in four Set-Point stretches
+    SETPOINTS.forEach((sp, i) => {
+      const x0 = xOf(sp.from), x1 = i < SETPOINTS.length - 1 ? xOf(SETPOINTS[i + 1].from) : xOf(1440);
+      ht.append(
+        h('i', { class: 'fi-hseg', 'data-sp': sp.id, style: { left: `${x0}px`, width: `${x1 - x0}px`, top: `${TY - 3}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
+        h('i', { class: 'fi-htick', 'data-sp': sp.id, style: { left: `${x0}px`, top: `${TY}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
+        h('span', { class: 'fi-hlabel', 'data-sp': sp.id, style: { left: `${x0 + 10}px`, top: `${TY + 14}px`, '--sp': sp.color } }, sp.label));
+    });
+    for (let m = 60; m < 1440; m += 60) {
+      if (SETPOINTS.some((sp) => sp.from === m)) continue;
+      ht.append(h('i', { class: 'fi-hhour', style: { left: `${xOf(m)}px`, top: `${TY + 6}px` } }, h('em', {}, clockOf(m))));
+    }
+    ht.append(h('span', { class: 'fi-hend', style: { left: `${xOf(1440) + 10}px`, top: `${TY - 7}px` } }, 'NEW MORNING'));
+    if (day === storyKey()) { const now = storyMin(); ht.append(h('span', { class: 'fi-hnow', style: { left: `${xOf(now)}px`, top: `${TY}px`, '--sp': spOf(now).color }, title: `Now · ${clockOf(now)}` }, h('i'))); }
+    const paths = [];
+    for (const q of placed) {
+      const { f, side, x, lane } = q;
+      const sp = spOf(f.m);
+      const y = side < 0 ? TY - LANE0 - lane * (CH + GAP) - CH : TY + LANE0 + lane * (CH + GAP);
+      let body;
+      if (f.kind === 'photo') {
+        const url = urlOf(f.path, () => tab === 'story' && refresh());
+        body = [url ? h('img', { class: 'fi-hpic', src: url, alt: f.text || '', loading: 'lazy', draggable: false }) : null, f.text ? h('span', { class: 'fi-frag-text' }, f.text) : null];
+      } else if (f.kind === 'video') body = [h('span', { class: 'fi-frag-text' }, `▶ ${f.text || (f.name || 'video').replace(/\.\w+$/, '')}`)];
+      else body = [h('span', { class: 'fi-frag-text' }, f.text || '')];
+      const card = h('div', { class: ['fi-card fi-hcard', `is-${f.kind || 'text'}`], 'data-sp': sp.id, 'data-id': f.id, style: { left: `${x}px`, top: `${y}px`, width: `${CW}px`, height: `${CH}px`, '--sp': sp.color }, title: `${sp.label} · ${clockOf(f.m)}` },
+        h('span', { class: 'fi-frag-sp' }, sp.label, h('em', {}, clockOf(f.m))), whoHead(f), ...body);
+      card.addEventListener('dblclick', (e) => { e.stopPropagation(); horiz = false; remember(); paint(); requestAnimationFrame(() => tl?.querySelector(`.fi-frag[data-id="${CSS.escape(f.id)}"]`)?.scrollIntoView({ block: 'center' })); });
+      ht.append(card);
+      // the branch: from the moment's time on the trunk to the card's nearest edge
+      const x0 = xOf(f.m), y0 = TY, x1 = x + CW / 2, y1 = side < 0 ? y + CH : y;
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('class', 'fi-branch'); path.setAttribute('data-sp', sp.id); path.style.setProperty('--sp', sp.color);
+      path.setAttribute('d', branchPathV(x0, y0, x1, y1));
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('class', 'fi-branch-dot'); dot.setAttribute('data-sp', sp.id); dot.style.setProperty('--sp', sp.color);
+      dot.setAttribute('cx', x0.toFixed(1)); dot.setAttribute('cy', String(y0)); dot.setAttribute('r', '3');
+      paths.push(path, dot);
+    }
+    svg.replaceChildren(...paths);
+    if (!list.length) ht.append(h('p', { class: 'fi-hempty', style: { left: `${PL}px`, top: `${TY - 64}px` } }, 'No moments on this day yet.'));
+    ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
+    if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box: make room
+    stage.replaceChildren(ht);
+    stage.scrollTop = 0;
+    stage.scrollLeft = keepLeft || (day === storyKey() ? Math.max(0, xOf(storyMin()) - (stage.clientWidth || 600) / 2) : 0);
+  }
+  // A tapered cubic from the trunk point going up / down to the card.
+  function branchPathV(x0, y0, x1, y1, w0 = 4.6, w1 = 1.3) {
+    const dy = y1 - y0;
+    const c1 = { x: x0, y: y0 + dy * 0.55 }, c2 = { x: x1, y: y1 - dy * 0.35 };
+    const P = (t) => { const u = 1 - t; return { x: u * u * u * x0 + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * x1, y: u * u * u * y0 + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * y1 }; };
+    const D = (t) => { const u = 1 - t; return { x: 3 * u * u * (c1.x - x0) + 6 * u * t * (c2.x - c1.x) + 3 * t * t * (x1 - c2.x), y: 3 * u * u * (c1.y - y0) + 6 * u * t * (c2.y - c1.y) + 3 * t * t * (y1 - c2.y) }; };
+    const N = 28, a = [], b = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, p = P(t), d = D(t);
+      const len = Math.hypot(d.x, d.y) || 1, nx = -d.y / len, ny = d.x / len;
+      const hw = (w0 + (w1 - w0) * Math.pow(t, 0.8)) / 2;
+      a.push(`${(p.x + nx * hw).toFixed(1)},${(p.y + ny * hw).toFixed(1)}`);
+      b.push(`${(p.x - nx * hw).toFixed(1)},${(p.y - ny * hw).toFixed(1)}`);
+    }
+    return `M${a.join(' L')} L${b.reverse().join(' L')} Z`;
   }
 
   // A mark every hour (every half hour once there's room); a new or moved moment snaps to the nearest one.
@@ -1342,7 +1454,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     ];
   }
   // Keep the moment under the pointer (or the middle of the view) where it is while the scale changes.
-  function applyZoom() { if (bg) zoomT = 1; if (tl) tl.style.zoom = zoomT === 1 ? '' : String(zoomT); }
+  function applyZoom() { if (bg) zoomT = 1; if (tl) tl.style.zoom = zoomT === 1 ? '' : String(zoomT); const ht = horiz && stage.querySelector(':scope > .fi-htl'); if (ht) ht.style.zoom = zoomT === 1 ? '' : String(zoomT); }
   // Nov 27: zooming out stops once the whole day — GM to NEW MORNING — fits the height of the view; more
   // zoom-out input leaves the scale as it is instead of shrinking the timeline into empty space.
   function minZoomT() {
@@ -1645,6 +1757,24 @@ export function mountFleeting(root, el0, w, opts = {}) {
     document.addEventListener('fm-add-moment', onAdd);
     fmOff = () => document.removeEventListener('fm-add-moment', onAdd);
   }
+  // Dec 3 — Kami reads and adds moments through the timeline itself (the same path a typed moment takes).
+  const offKami = only ? () => {} : registerFleeting(el.id, {
+    primary: bg,
+    name: 'Fleeting Moments',
+    today: () => storyKey(),
+    read: (k = storyKey()) => story(k).filter((f) => !f.uploading).map((f) => ({ id: f.id, day: k, time: clockOf(f.m), setPoint: spOf(f.m).label, kind: f.kind || 'text', text: f.text || '', by: f.byName || null })),
+    add: ({ text, time = null, day: k = storyKey() } = {}) => {
+      const t = String(text || '').trim().slice(0, 400);
+      if (!t) throw new Error('A moment needs some text.');
+      let at = null;
+      const mm = time && /^(\d{1,2}):(\d{2})$/.exec(String(time));
+      if (mm) { const m = (Number(mm[1]) * 60 + Number(mm[2]) - DAY_START + 1440) % 1440; at = { ...nextSpot(k, story(k)), m }; }
+      else if (k === storyKey()) at = { ...nextSpot(k, story(k)), m: storyMin() };
+      const frag = addFragment({ kind: 'text', text: t, by: me?.id || null, byName: 'Kami' }, k, at);
+      return { id: frag.id, day: k, time: clockOf(frag.m), setPoint: spOf(frag.m).label };
+    },
+    has: (id, k = storyKey()) => story(k).some((f) => f.id === id),
+  });
   function addFragment(f, k = day, at = null) {
     const list = story(k);
     const spot = at || nextSpot(k, list);
@@ -2300,6 +2430,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
       if (changed) refresh();
     },
     destroy() {
+      offKami();
       registerSubAnchors(el.id, null); cancelAnimationFrame(linkRaf);
       fmOff?.();
       if (full) setFull(false);

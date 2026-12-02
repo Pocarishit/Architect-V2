@@ -310,6 +310,7 @@ export class Editor {
     this.activeWidget?.classList.remove('is-active');
     this.activeWidget = node || null;
     this.activeWidget?.classList.add('is-active');
+    this.emit('activewidget', this.activeWidget);
   }
 
   zoomAt(cx, cy, factor) {

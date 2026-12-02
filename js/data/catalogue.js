@@ -3,6 +3,34 @@
 // area: the part of Architect it touches. Add new entries at the top.
 export const CATALOGUE = [
   {
+    day: '2026-12-03', area: 'Kami', title: 'Multi-step operations that know what you are working on',
+    text: 'One request can run several steps, even on a single-turn model: Kami proposes a step, Architect checks and runs it, and the real result feeds the next step. The target is frozen when you ask (clicking elsewhere changes nothing), a retried step never writes twice, and the report lists only what actually saved. Kami sees the space, board or Variable and the selected object\'s type, asks when "this" is ambiguous, and can read and add Fleeting Moments.',
+  },
+  {
+    day: '2026-12-03', area: 'Variables', title: 'Zones sidebar; panes collapse by dragging',
+    text: "The title row keeps the Variable's name and selector (the chats live in its dropdown), with the open Variable's Zones listed underneath. Toggle Sidebar and Library are gone. Drag the Zones divider left, or the chat divider right, past the minimum and the pane snaps closed, leaving a slim handle to drag it open again. Drafts are kept.",
+  },
+  {
+    day: '2026-12-03', area: 'Variables', title: 'Zones lock their contents again; Edit mode unlocks',
+    text: "Outside Edit mode, nothing inside a Zone can be selected, moved, resized, edited, played or opened. The pencil on the zone's label is Edit mode, and leaving it locks the contents back where they were saved.",
+  },
+  {
+    day: '2026-12-03', area: 'Variables', title: 'No chat header; steadier embeds',
+    text: 'The chat header row is gone, and Maximize / Restore is a small icon beside the message field. YouTube players stay mounted across saves, selection, connections, pan and zoom, with a steady thumbnail while loading and a Retry / Open fallback. The canvas zooms 5–800% like a Blueprint.',
+  },
+  {
+    day: '2026-12-03', area: 'Canvas', title: 'One toolbar',
+    text: "While the Space's docked toolbar is visible, objects with their own canvas hide theirs, and the docked tools act on whichever canvas you clicked into. Hide the docked toolbar and the object's own toolbar comes back.",
+  },
+  {
+    day: '2026-12-03', area: 'Fleeting Moments', title: 'Horizontal timeline',
+    text: 'A layout switch beside the day: the trunk runs left to right (GM, Afternoon, Nighttime, Second Wind), with upright cards staggered above and below on curved branches from their exact times. Only the layout changes, not the moments.',
+  },
+  {
+    day: '2026-12-03', area: 'Radio', title: "YouTube's own player is back",
+    text: "YouTube's controls work again: captions and their language, speed, quality and full screen. Previous / Next sit in Radio's title row, and right-drag over the video still pans the canvas.",
+  },
+  {
     day: '2026-12-02', area: 'Variables', title: 'Select mode in the Variables Library',
     text: 'A Select button beside Search: click objects to pick them without opening them, Shift+click picks a range, Ctrl/⌘+A picks everything that matches the current search. The count shows, only batch actions every picked object supports are offered (Copy text, Back to chat, Delete), and Esc clears and leaves Select mode.',
   },

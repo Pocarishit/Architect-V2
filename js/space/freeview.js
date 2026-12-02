@@ -25,6 +25,7 @@ import { uid, store } from '../core/util.js';
 import { ZONE_COLORS, zoneColor, overlaps, renderSection, openLibrary, openHere, present, exportSection, colorPicker, getClip } from './zones.js';
 import { dockRail } from './dock.js';
 import { parseUrl, extractUrl, looksLikeUrl, unfurl, faviconFor } from '../board/embed.js';
+import { setActive } from '../ai/kami-context.js';
 
 const scrollMem = new Map(); // entry id → { left, top } so a repaint doesn't throw you back
 const selMem = new Map();    // entry id → the selection, so it survives the chat repainting after a save
@@ -34,6 +35,7 @@ const SHAPES = [['box', 'rect', 'Rectangle'], ['ring', 'ellipse', 'Ellipse'], ['
 const KEYS = { v: 'move', h: 'hand', n: 'note', t: 'text', s: 'shape', l: 'link', p: 'pen', q: 'lasso', z: 'zone' };
 const MIN_W = 60, MAX_W = 1600, MIN_H = 32, MAX_H = 2400, NOTE_W = 210, TEXT_W = 220, IMG_W = 240, LINK_W = 300;
 const MEDIA_KINDS = new Set(['embed', 'video', 'link']);
+const ZONE_EDIT = new Set(); // zones in Edit mode (this session)
 const LEFT_PAD = 140; // room kept beyond the left-most object
 const sizeOf = (v) => (v == null ? null : typeof v === 'number' ? { w: v } : v); // old saves: a bare width
 const DIRS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
@@ -77,7 +79,7 @@ export function mountFreeView(o) {
   const board = h('div', { class: ['vr-fv-board', gridOn && 'has-grid'] }, world, capture);
   // Zoom (Nov 19): the board scales inside a sizer that carries its zoomed size, so scrolling stays true.
   // Ctrl + middle-mouse drag, Ctrl/⌘ + wheel, or a trackpad pinch drive it — same gesture as every canvas.
-  const ZMIN = 0.25, ZMAX = 3;
+  const ZMIN = 0.05, ZMAX = 8; // Dec 3: the same zoom range as a Blueprint
   // Dec 1j: o.autoFit (a reference width) makes the canvas grow with its panel: the effective zoom is the
   // zoom you chose × how much wider the panel is than the reference, so a big panel shows big tiles and
   // nothing moves relative to anything else. Your own zoom (userZ) is what's saved.
@@ -136,7 +138,17 @@ export function mountFreeView(o) {
     // Zones sit behind everything (grid-faint wash + thin border); embedded cubes sit with the content.
     zoneLayer.replaceChildren(...(zonesOn ? (f.zones || []).map(zoneEl) : []));
     embedLayer.replaceChildren(...(zonesOn ? (f.embeds || []).map(embedEl).filter(Boolean) : []));
-    world.replaceChildren(zoneLayer, svg, flow, ...placed, ...cards, embedLayer);
+    // Dec 3: reconcile instead of replacing — an embed player that's still on the canvas is never taken out of
+    // the page (taking an iframe out reloads it: the black flash), only the objects that changed are swapped.
+    const want = [zoneLayer, svg, flow, ...placed, ...cards, embedLayer];
+    const keepSet = new Set(want);
+    for (const n of [...world.children]) if (!keepSet.has(n)) n.remove();
+    let cur = world.firstChild;
+    for (const n of want) {
+      if (cur === n) { cur = cur.nextSibling; continue; }
+      if (n.parentNode === world && typeof world.moveBefore === 'function') world.moveBefore(n, cur); // keeps a player playing
+      else world.insertBefore(n, cur);
+    }
     board.dataset.tool = tool;
     paintTools();
     paintSel();
@@ -185,7 +197,18 @@ export function mountFreeView(o) {
     const k = kindOf(c);
     let node;
     if (MEDIA_KINDS.has(k)) {
+      const key = `${k}|${c.embed || c.src || c.url || ''}|${c.title || ''}|${c.image || ''}`;
+      const kept = mediaNodes.get(c.id);
+      if (kept && kept.key === key) {
+        // the same player: only its place and size change — it keeps loading / playing undisturbed
+        node = kept.node;
+        Object.assign(node.style, { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || (k === 'link' ? LINK_W : 560)}px`, height: k !== 'link' && c.h ? `${c.h}px` : '' });
+        node.classList.toggle('is-live', liveCard === c.id);
+        cardEls.set(c.id, node);
+        return node;
+      }
       node = mediaCard(c, k);
+      mediaNodes.set(c.id, { key, node });
     } else if (k === 'img') {
       const url = c.src && /^https:/.test(c.src) ? c.src : o.media?.url?.(c.path, () => { const im = node?.querySelector('img'); const u = o.media.url(c.path); if (im && u) im.src = u; else if (u && node) node.replaceChildren(h('img', { src: u, alt: '', draggable: false }), ...node.querySelectorAll('.vr-fv-h')); });
       node = h('div', { class: 'vr-fv-note is-img', 'data-card': c.id, style: { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || IMG_W}px`, ...(c.h ? { height: `${c.h}px` } : {}) } },
@@ -234,8 +257,10 @@ export function mountFreeView(o) {
      back to the canvas). No overlay sits on the preview; the provider badge, the handles and the connection
      points work like any other object. Every player keeps an Open link to the original. */
   let liveCard = null;
+  const mediaNodes = new Map(); // card id → { key, node }: players kept across repaints
   function safeLink(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } }
   function setLive(id) {
+    if (id) { const z = zoneOf(id); if (z) { lockedMsg(z); return; } }
     liveCard = id;
     for (const [cid, n] of cardEls) {
       const on = cid === id;
@@ -271,8 +296,28 @@ export function mountFreeView(o) {
         ...(c.provider === 'Web page' ? { sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms' } : {}),
       }) : h('div', { class: 'vr-fv-media is-missing' }, icon('embed', 22), h('span', {}, 'This can’t be embedded — use Open'));
     }
+    // Dec 3: a steady preview while the player loads (the video's thumbnail, never a black flash), and a steady
+    // fallback — Retry or Open the original — if it doesn't load.
+    const yt = /(?:youtube(?:-nocookie)?\.com\/embed\/)([\w-]{6,})/.exec(c.embed || '');
+    const poster = yt ? h('img', { class: 'vr-fv-poster', src: `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`, alt: '', draggable: false, referrerpolicy: 'no-referrer', onerror: (e) => e.currentTarget.remove() }) : null;
+    let fallback = null;
+    if (media.tagName === 'IFRAME' || media.tagName === 'VIDEO') {
+      media.classList.add('is-loading');
+      const loaded = () => { clearTimeout(t); media.classList.remove('is-loading'); fallback?.remove(); fallback = null; };
+      const fail = () => {
+        if (!media.classList.contains('is-loading') || fallback) return;
+        fallback = h('div', { class: 'vr-fv-fallback' }, h('span', {}, 'The player didn’t load.'),
+          h('span', { class: 'vr-fv-fb-row' },
+            h('button', { type: 'button', class: 'vr-fv-fb-btn', onclick: (e) => { e.stopPropagation(); fallback?.remove(); fallback = null; const src = media.src; media.src = 'about:blank'; requestAnimationFrame(() => { media.src = src; }); t = setTimeout(fail, 15000); } }, 'Retry'),
+            href ? h('a', { class: 'vr-fv-fb-btn', href, target: '_blank', rel: 'noopener noreferrer', onclick: (e) => e.stopPropagation() }, 'Open original') : null));
+        node.append(fallback);
+      };
+      let t = setTimeout(fail, 15000);
+      media.addEventListener(media.tagName === 'VIDEO' ? 'loadeddata' : 'load', () => { if (media.src !== 'about:blank') loaded(); });
+      media.addEventListener('error', fail);
+    }
     node = h('div', { class: ['vr-fv-note is-media', `is-${k}`, liveCard === c.id && 'is-live'], 'data-card': c.id, style },
-      media,
+      poster, media,
       h('span', { class: 'vr-fv-badge' }, k === 'video' ? 'Video' : (c.provider || 'Embed')),
       open);
     node.addEventListener('dblclick', (e) => { if (e.target.closest('a')) return; e.stopPropagation(); setLive(c.id); });
@@ -387,16 +432,29 @@ export function mountFreeView(o) {
     const m = new Map();
     if (!zonesOn) return m;
     for (const z of free().zones || []) {
+      if (ZONE_EDIT.has(z.id)) continue; // Edit mode: unlocked
       const mem = flow ? membersOf(z) : { msgs: new Set(z.members || []), cards: new Set(z.members || []) };
       for (const id of [...mem.msgs, ...mem.cards]) if (!m.has(id)) m.set(id, z);
     }
     return m;
   }
-  // Dec 2 — Zones behave as on a Blueprint: what's inside stays fully usable (select, move, edit, delete), and
-  // moving the zone carries its contents with it. Membership is still measured (Capture, Present, Export).
-  const zoneOf = () => null;
-  const lockMap = () => new Map();
-  const lockedMsg = (z) => toast(`In the zone “${z.name}”: it can be read and copied, not moved, edited or deleted. Remove the zone to release it.`, { ms: 3200 });
+  // Dec 3 — Zones lock what's inside again, outside Edit mode: you can open a Zone, pan and zoom, but nothing in
+  // it can be selected, moved, resized, edited, played or opened. Edit mode (the pencil on the zone's label)
+  // makes its contents interactive; leaving Edit mode locks them back where they were saved. Moving the zone
+  // itself still carries its contents with it.
+  const zoneOf = (id) => zonedMap().get(id) || null; // (zonedMap leaves out zones in Edit mode)
+  const lockMap = () => zonedMap();
+  function setZoneEdit(z, on) {
+    if (on) ZONE_EDIT.add(z.id); else ZONE_EDIT.delete(z.id);
+    if (!on && liveCard && membersOf(z).cards.has(liveCard)) setLive(null);
+    if (!on) clearSel();
+    paintZoned();
+    zoneLayer.querySelector(`[data-zone="${CSS.escape(z.id)}"]`)?.classList.toggle('is-editing', !!on);
+    const b = zoneLayer.querySelector(`[data-zone="${CSS.escape(z.id)}"] .vr-zone-editbtn`);
+    if (b) { b.classList.toggle('is-on', !!on); b.setAttribute('aria-pressed', String(!!on)); b.dataset.tip = on ? 'Done editing (locks the contents)' : 'Edit what’s inside'; }
+    toast(on ? `Editing “${z.name}” — its contents are unlocked.` : `“${z.name}” locked.`, { ms: 1400 });
+  }
+  const lockedMsg = (z) => toast(`“${z.name}” is locked — use Edit (the pencil on the zone) to change what’s inside.`, { ms: 2600 });
   // The membership is also kept on each zone, so the chat's own menus know it without the canvas.
   function syncMembers() {
     const zs = free().zones || [];
@@ -412,11 +470,12 @@ export function mountFreeView(o) {
     for (const [id, row] of items) row.closest('.vr-fv-item')?.classList.toggle('is-zoned', zm.has(id));
   }
   function zoneEl(z) {
-    const n = h('div', { class: 'vr-zone', 'data-zone': z.id, style: { left: `${z.x}px`, top: `${z.y}px`, width: `${z.w}px`, height: `${z.h}px`, '--zc': z.color || ZONE_COLORS[0] } });
+    const n = h('div', { class: ['vr-zone', ZONE_EDIT.has(z.id) && 'is-editing'], 'data-zone': z.id, style: { left: `${z.x}px`, top: `${z.y}px`, width: `${z.w}px`, height: `${z.h}px`, '--zc': z.color || ZONE_COLORS[0] } });
     const label = h('div', { class: 'vr-zone-label' },
       h('span', { class: 'vr-zone-name', title: 'Drag to move the zone · double-click to rename' }, z.name || 'Zone'),
       h('span', { class: 'vr-zone-ctl' },
-        zbtn('edit', 'Rename', () => renameZone(z)),
+        (() => { const on = ZONE_EDIT.has(z.id); const b = zbtn('edit', on ? 'Done editing (locks the contents)' : 'Edit what’s inside', () => setZoneEdit(z, !ZONE_EDIT.has(z.id))); b.classList.add('vr-zone-editbtn'); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); return b; })(),
+        zbtn('type', 'Rename', () => renameZone(z)),
         zbtn('textColor', 'Color', (b) => colorPicker(b, z.color, (c) => patchZone(z.id, { color: c }))),
         zbtn('play', 'Present', () => presentZone(z)),
         zbtn('download', 'Export', () => exportSection(cubeOf(z))),
@@ -424,7 +483,7 @@ export function mountFreeView(o) {
         zbtn('close', 'Remove the zone (keeps what’s inside)', () => removeZone(z))));
     n.append(label);
     label.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) renameZone(z); });
-    label.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault(); e.stopPropagation(); moveZone(e, n, z); });
+    label.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault(); e.stopPropagation(); if (!o.preview) reportZone(z); moveZone(e, n, z); });
     // Edges and corners adjust which messages it covers.
     for (const d of DIRS) {
       const hd = h('span', { class: `vr-zone-h is-${d}`, 'aria-hidden': 'true', style: { cursor: CURSOR[d] } });
@@ -443,7 +502,8 @@ export function mountFreeView(o) {
     const n = membersOf(z);
     menu(at, [
       { header: `${z.name} · ${n.msgs.size + n.cards.size} item${n.msgs.size + n.cards.size === 1 ? '' : 's'}` },
-      { label: 'Rename…', icon: 'edit', onSelect: () => renameZone(z) },
+      { label: ZONE_EDIT.has(z.id) ? 'Done editing (lock contents)' : 'Edit what’s inside', icon: 'edit', onSelect: () => setZoneEdit(z, !ZONE_EDIT.has(z.id)) },
+      { label: 'Rename…', icon: 'type', onSelect: () => renameZone(z) },
       { label: 'Color…', icon: 'textColor', onSelect: () => colorPicker(at, z.color, (c) => patchZone(z.id, { color: c })) },
       { label: 'Present', icon: 'play', onSelect: () => presentZone(z) },
       { label: 'Export (HTML)', icon: 'download', onSelect: () => exportSection(cubeOf(z)) },
@@ -904,7 +964,24 @@ export function mountFreeView(o) {
     requestAnimationFrame(() => { size(); draw(); });
   }
 
+  // Dec 3 — Kami knows what's selected here: each object's identity and type, in this Variable.
+  function reportSel() {
+    const f = free();
+    const typeOfCard = (c) => { const k = kindOf(c); return k === 'note' ? 'Note' : k === 'text' ? 'Text' : k === 'img' ? 'Image' : k === 'embed' ? (c.provider === 'YouTube' ? 'YouTube embed' : 'Embed') : k === 'video' ? 'Video' : k === 'link' ? 'Link' : 'Object'; };
+    const items = [
+      ...[...sel.cards].map((id) => f.cards.find((c) => c.id === id)).filter(Boolean).map((c) => ({ type: typeOfCard(c), id: c.id, text: String(c.text || c.title || '').slice(0, 2000), url: c.url || null, chat: x.name, entryId: x.id })),
+      ...[...sel.msgs].map((id) => (x.notes || []).find((m) => m.id === id)).filter(Boolean).map((m) => ({ type: 'Message', id: m.id, text: String(m.text || '').slice(0, 2000), chat: x.name, entryId: x.id })),
+    ];
+    setActive('variables', x.name, items);
+  }
+  function reportZone(z) {
+    const f = free(); const m = membersOf(z);
+    const parts = [...[...m.cards].map((id) => f.cards.find((c) => c.id === id)?.text), ...[...m.msgs].map((id) => (x.notes || []).find((n) => n.id === id)?.text)].filter(Boolean);
+    setActive('variables', x.name, [{ type: 'Zone', id: z.id, name: z.name || 'Zone', text: parts.join('\n').slice(0, 3000), chat: x.name, entryId: x.id }]);
+  }
   function paintSel() {
+    { const lm = lockMap(); if (lm.size) { for (const id of [...sel.msgs]) if (lm.has(id)) sel.msgs.delete(id); for (const id of [...sel.cards]) if (lm.has(id)) sel.cards.delete(id); } } // locked zone contents never select
+    if (!o.preview) reportSel();
     for (const [id, row] of items) row.classList.toggle('is-fv-picked', sel.msgs.has(id));
     for (const [id, node] of cardEls) node.classList.toggle('is-picked', sel.cards.has(id));
     for (const g of svg.querySelectorAll('[data-shape]')) g.classList.toggle('is-picked', sel.shapes.has(g.dataset.shape));
@@ -1446,15 +1523,15 @@ export function mountFreeView(o) {
       if (card.classList.contains('is-editing')) return;
       const id = card.dataset.card;
       e.preventDefault();
+      { const z = zoneOf(id); if (z) { lockedMsg(z); return; } } // locked: no select, move, play or open
       if (e.shiftKey || e.ctrlKey || e.metaKey) { toggleSel('cards', id); return; }
-      if (zoneOf(id)) { selectOnly('cards', id); return; } // protected: select (to copy), never move
       if (isSel('cards', id) && selCount() > 1) dragGroup(e); else dragCard(e, card, id);
       return;
     }
     if (row && board.contains(row)) {
       const id = row.dataset.id;
+      { const z = zoneOf(id); if (z) { e.preventDefault(); lockedMsg(z); return; } }
       if (e.shiftKey || e.ctrlKey || e.metaKey) { e.preventDefault(); eatClick(); toggleSel('msgs', id); return; }
-      if (zoneOf(id)) { selectOnly('msgs', id); return; }
       const inColumn = !row.closest('.vr-fv-item');
       if (e.pointerType === 'touch' && inColumn) { holdToLift(e, row, id); return; }
       if (e.pointerType !== 'touch') e.preventDefault(); // no text selection or image ghost while dragging
@@ -1793,6 +1870,7 @@ export function mountFreeView(o) {
     tools,
     busy: () => busy,
     zoned: () => lockMap(),
+    setTool: (t) => { setTool(t); scroller.focus({ preventScroll: true }); },
     // Nov 27: fit everything into the view by changing the zoom only — nothing moves, nothing is saved.
     fit() {
       const bw = board.offsetWidth, bh = board.offsetHeight;
@@ -1808,6 +1886,17 @@ export function mountFreeView(o) {
       const p = local({ clientX: cx, clientY: cy }), k = scaleOf();
       save({ pos: { ...free().pos, [id]: { x: Math.round(p.x - grab.x / k), y: Math.round(p.y - grab.y / k) } } });
     },
+    entryId: () => x.id,
+    focusZone(id) {
+      const z = (free().zones || []).find((q) => q.id === id);
+      if (!z) return false;
+      const cx = (z.x + L + z.w / 2) * zoom, cy = (z.y + z.h / 2) * zoom;
+      scroller.scrollTo({ left: Math.max(0, cx - scroller.clientWidth / 2), top: Math.max(0, cy - scroller.clientHeight / 2), behavior: 'smooth' });
+      const n = zoneLayer.querySelector(`[data-zone="${CSS.escape(id)}"]`);
+      if (n) { n.classList.remove('is-flash'); void n.offsetWidth; n.classList.add('is-flash'); }
+      return true;
+    },
+    zones: () => (free().zones || []).map((z) => ({ id: z.id, name: z.name || 'Zone', color: z.color || ZONE_COLORS[0], n: (z.members || []).length, editing: ZONE_EDIT.has(z.id) })),
     update(next) {
       const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
       x = next;

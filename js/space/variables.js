@@ -275,7 +275,27 @@ export function mountVariables(root, el0, w) {
   const patchEntry = (id, fn) => setEntries(entries().map((x) => (x.id === id ? { ...x, ...fn(x) } : x)));
   const here = () => sub || section;
 
-  function render() { render0(); if (outbox?.size) markOutbox(); paintPick(); }
+  function render() { render0(); if (outbox?.size) markOutbox(); paintPick(); w?.onZones?.(); }
+  // Dec 3: a data change (a save here, a sync from elsewhere) refreshes the open chat in place — the canvas is
+  // updated, not rebuilt, so embedded players keep loading / playing and nothing flashes.
+  let paintedName = null;
+  function renderData() {
+    const x = ready && open && entries().find((e) => e.id === open);
+    if (x && free && !dragging && !freeBusy() && free.entryId?.() === x.id && box.querySelector('.vr-chat') && x.name === paintedName) {
+      free.update(x);
+      const dl = box.querySelector('.vr-dock-list');
+      if (dl) {
+        const atEnd = dl.scrollHeight - dl.scrollTop - dl.clientHeight < 40;
+        const pos = x.free?.pos || {};
+        dl.replaceChildren(...msgRows(x, (x.notes || []).filter((m) => !pos[m.id])));
+        if (atEnd && !query) dl.scrollTop = dl.scrollHeight;
+      }
+      markFind(false); markOutbox(); paintPick();
+      w?.onZones?.();
+      return;
+    }
+    render();
+  }
   function render0() {
     if (!ready) { box.replaceChildren(h('p', { class: 'vr-hint' }, 'Loading your variables…')); return; }
     // Nov 27: a load or sync problem is never shown as an empty account (no default tabs, no Add-only view).
@@ -323,6 +343,7 @@ export function mountVariables(root, el0, w) {
     if (!entry && w?.chatTools) w.chatTools.replaceChildren();
     w?.chatToggle?.replaceChildren(); // filled again by the chat dock, when there is one
     box.replaceChildren(entry ? chat(entry) : grid(t));
+    paintedName = entry ? entry.name : null;
     if (hadCanvasFocus && free) free.scroller.focus({ preventScroll: true });
     if (keep && !entry) box.querySelector('.vr-grid').scrollTop = keep;
     if (entry && !free && !query) requestAnimationFrame(() => { const l = box.querySelector('.vr-msgs'); if (l) l.scrollTop = l.scrollHeight; });
@@ -414,7 +435,8 @@ export function mountVariables(root, el0, w) {
   // What the current search lets through (no search: everything).
   function pickMatches() {
     const q = finding ? query.trim().toLowerCase() : '';
-    const all = pickAll();
+    const locked = free?.zoned?.() || new Map(); // Dec 3: a locked Zone's contents can't be selected
+    const all = pickAll().filter((o) => !locked.has(o.id));
     if (!q) return all;
     const hits = new Set(findIds());
     return all.filter((o) => (o.kind === 'msg' ? hits.has(o.id) : `${o.text} ${o.c.url || ''} ${o.c.title || ''}`.toLowerCase().includes(q)));
@@ -1108,6 +1130,7 @@ export function mountVariables(root, el0, w) {
     const caret = typing ? [ta.selectionStart, ta.selectionEnd] : null;
     if (ta) draft = editing ? draft : ta.value;
     chatMax = !!on; store.set('architect.vr.chatMax', chatMax);
+    busy = false;
     render();
     requestAnimationFrame(() => {
       window.dispatchEvent(new Event('resize'));
@@ -1115,19 +1138,38 @@ export function mountVariables(root, el0, w) {
       if (t2 && typing) { t2.focus({ preventScroll: true }); try { t2.setSelectionRange(caret[0], caret[1]); } catch {} }
     });
   }
+  let chatOff = !!store.get('architect.vr.chatOff', false);
+  function setChatOff(on) {
+    const ta = box.querySelector('.vr-input');
+    if (ta && !editing) draft = ta.value;
+    chatOff = !!on; store.set('architect.vr.chatOff', chatOff);
+    if (chatOff) { chatMax = false; store.set('architect.vr.chatMax', false); }
+    busy = false; // a layout change rebuilds even while the composer has focus (the draft is kept above)
+    render();
+    requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+  // The slim handle a closed pane leaves at its edge: drag it (or click it) to open the pane again.
+  function reopenHandle(side, label, onOpen) {
+    const hd = h('div', { class: ['vr-pane-handle', `is-${side}`], role: 'button', tabindex: 0, 'aria-label': label, 'data-tip': label, 'data-tip-pos': side === 'right' ? 'left' : 'right' }, h('i'));
+    hd.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(null); } });
+    hd.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX; let dx = 0;
+      const mv = (ev) => { dx = ev.clientX - x0; hd.style.setProperty('--pull', `${Math.min(80, Math.abs(dx))}px`); };
+      const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); hd.style.removeProperty('--pull'); onOpen(Math.abs(dx)); };
+      window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+    });
+    return hd;
+  }
   function fvDock(x, fv, editingHere, compose) {
     const pos = x.free?.pos || {};
     const list = h('div', { class: 'vr-msgs sc-list vr-dock-list', role: 'log' }, msgRows(x, (x.notes || []).filter((m) => !pos[m.id])));
     // Nov 29e: drag the open chat's left edge to resize it (left = wider). The width is remembered and fitted to
     // the window when it opens again.
     const edge = h('div', { class: 'vr-dock-edge', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat', tabindex: 0, title: 'Drag to resize' });
-    const maxBtn = h('button', {
-      type: 'button', class: ['vr-dock-max', chatMax && 'is-on'], 'aria-pressed': String(chatMax),
-      'aria-label': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip-pos': 'bottom',
-      onclick: () => setChatMax(!chatMax),
-    }, icon(chatMax ? 'exitFullscreen' : 'fullscreen', 14), h('span', {}, chatMax ? 'Restore split' : 'Maximize'));
-    const dhead = h('div', { class: 'vr-dock-head' }, h('span', { class: 'vr-dock-name', title: x.name }, x.name || 'Chat'), maxBtn);
-    const dock = h('div', { class: 'vr-dock' }, chatMax ? null : edge, dhead, list, editingHere ? editBar(x) : null, compose);
+    // Dec 3: no header row on the chat — Maximize / Restore is a small icon beside the message field.
+    const dock = h('div', { class: 'vr-dock' }, chatMax ? null : edge, list, editingHere ? editBar(x) : null, compose);
     w?.chatToggle?.replaceChildren(); // no Show / Hide chat any more
     list.addEventListener('scroll', () => { dockScroll = list.scrollTop; }, { passive: true });
     requestAnimationFrame(() => { list.scrollTop = dockScroll ?? list.scrollHeight; });
@@ -1157,6 +1199,10 @@ export function mountVariables(root, el0, w) {
       };
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
     });
+    if (chatOff) {
+      const split0 = h('div', { class: 'vr-fv-split is-chat-off' }, fv.el, reopenHandle('right', 'Drag to open the chat', () => setChatOff(false)));
+      return split0;
+    }
     const split = h('div', { class: ['vr-fv-split', chatMax && 'is-chat-max'] }, fv.el, dock);
     if (!chatMax) wireDockResize(split, dock, edge);
     // Nov 29 — right-click an empty spot in the chat: Customize Background / Reset to Default, for this panel only
@@ -1183,10 +1229,19 @@ export function mountVariables(root, el0, w) {
       e.preventDefault(); e.stopPropagation();
       const x0 = e.clientX, w0 = dock.getBoundingClientRect().width;
       edge.setPointerCapture(e.pointerId); edge.classList.add('is-drag'); split.classList.add('is-dock-sizing');
-      const mv = (ev) => { dock.style.width = `${Math.round(Math.min(maxW(), Math.max(MIN, w0 + (x0 - ev.clientX))))}px`; };
+      // Dec 3: drag past the minimum (to the right) and the chat snaps closed — the canvas takes the room and a
+      // slim handle stays at the edge to drag it open again. The draft is kept.
+      let closing = false;
+      const mv = (ev) => {
+        const want = w0 + (x0 - ev.clientX);
+        closing = want < MIN - 70;
+        split.classList.toggle('is-dock-closing', closing);
+        dock.style.width = `${Math.round(Math.min(maxW(), Math.max(MIN, want)))}px`;
+      };
       const up = () => {
         edge.removeEventListener('pointermove', mv); edge.removeEventListener('pointerup', up); edge.removeEventListener('pointercancel', up);
-        edge.classList.remove('is-drag'); split.classList.remove('is-dock-sizing');
+        edge.classList.remove('is-drag'); split.classList.remove('is-dock-sizing', 'is-dock-closing');
+        if (closing) { setChatOff(true); return; }
         store.set(KEY, Math.round(dock.getBoundingClientRect().width));
         window.dispatchEvent(new Event('resize'));
       };
@@ -1304,6 +1359,11 @@ export function mountVariables(root, el0, w) {
     const compose = h('div', { class: ['vr-compose sc-compose', editingHere && 'is-editing'] },
       h('button', { class: ['sc-plus', sending && 'is-busy'], type: 'button', 'aria-label': 'Add a photo', disabled: sending, onclick: async () => { const fs = await pickMedia({ accept: 'image/*,video/*' }); if (fs.length) sendFiles(x.id, fs); } },
         sending ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : icon('plus', 18)),
+      free ? h('button', {
+        type: 'button', class: ['vr-maxbtn', chatMax && 'is-on'], 'aria-pressed': String(chatMax),
+        'aria-label': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip-pos': 'top',
+        onclick: () => setChatMax(!chatMax),
+      }, icon(chatMax ? 'exitFullscreen' : 'fullscreen', 15)) : null,
       ta);
     const wrap = h('div', { class: ['vr-chat is-sc', fvOn && 'is-free', free && 'has-dock'] }, head,
       finding ? findBar() : null,
@@ -1465,8 +1525,8 @@ export function mountVariables(root, el0, w) {
       },
     };
   }
-  const zonedIn = () => null; // Dec 2: zones no longer lock their contents (Blueprint behaviour)
-  const zoneLocked = (z) => toast(`In the zone “${z.name}”: read and copy only. Remove the zone to release it.`, { ms: 3000 });
+  const zonedIn = (x, id) => free?.zoned?.().get(id) || null; // Dec 3: locked unless the zone is in Edit mode
+  const zoneLocked = (z) => toast(`“${z.name}” is locked — use Edit (the pencil on the zone) to change what’s inside.`, { ms: 2600 });
 
   function msgMenu(anchor, x, m) {
     const z = zonedIn(x, m.id);
@@ -1580,7 +1640,7 @@ export function mountVariables(root, el0, w) {
   function grow(ta) { ta.style.height = 'auto'; ta.style.height = `${Math.min(160, ta.scrollHeight)}px`; }
 
   render();
-  const off = src.on((d, keys) => { if (keys && keys.every((k) => k === 'ideas')) return; render(); }); // ideas share the row: don't repaint for them
+  const off = src.on((d, keys) => { if (keys && keys.every((k) => k === 'ideas')) return; renderData(); }); // ideas share the row: don't repaint for them
   // Enter to talk (Nov 24): an open chat here is where the composer sends.
   const offSay = w?.field ? () => {} : registerVarChat({
     root: box,
@@ -1593,6 +1653,26 @@ export function mountVariables(root, el0, w) {
   const offUndo = trackUndo(box, src);
   const offRpan = w?.host?.editor ? innerRightPan(box) : () => {};
   if (w?.host?.editor) box.dataset.rpan = '1'; // Dec 2: once you've clicked into it, right-drag anywhere inside pans it
+  // Dec 3 — on a board, the screen-docked toolbar drives this object's canvas once you've clicked into it
+  // (its own rail is hidden while that toolbar shows). Board tools → this canvas's tools.
+  const TOOL_MAP = { select: 'move', hand: 'hand', sticky: 'note', text: 'text', line: 'link', pen: 'pen', eraser: 'pen', shape: 'shape', lasso: 'lasso' };
+  if (w?.host?.editor) requestAnimationFrame(() => {
+    const wgt = box.closest('.el-widget');
+    if (!wgt) return;
+    wgt._innerCanvas = {
+      name: 'Variables',
+      setTool: (t) => {
+        const fv = free || gfree;
+        if (!fv?.setTool) return false; // nothing open: the tool goes to the board
+        const mapped = TOOL_MAP[t];
+        if (!mapped) { toast('That tool isn’t available inside Variables.', { ms: 1600 }); return true; }
+        fv.setTool(mapped);
+        return true;
+      },
+      undo: () => { if (!src.undo()) toast('Nothing to undo in Variables.', { ms: 1200 }); },
+      redo: () => { if (!src.redo?.()) toast('Nothing to redo in Variables.', { ms: 1200 }); },
+    };
+  });
   src.load().then(() => {
     // Your account has no Variables yet: your personal Space's list becomes yours automatically.
     // (The shared object's old list could be anyone's, so that one waits for "Bring in".)
@@ -1615,6 +1695,9 @@ export function mountVariables(root, el0, w) {
       render();
     },
     state: () => ({ section, sub, open }),
+    zones: () => (free?.zones?.() || []),
+    focusZone: (id) => free?.focusZone?.(id),
+    openName: () => (open && entries().find((e) => e.id === open)?.name) || null,
     update(next) {
       const legacyChanged = next.entries !== el.entries;
       el = next;

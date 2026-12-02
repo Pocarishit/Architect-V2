@@ -233,7 +233,8 @@ export function updateNode(node, el, ctx) {
         node.replaceChildren(
           node._frame,
           h('span', { class: 'el-chip' }, el.provider || 'Embed'),
-          shield(el.provider === 'Spotify' || el.provider === 'Web page' || el.provider === 'Google Maps' || el.provider === 'Figma' || el.provider === 'Google Docs' || el.provider === 'Google Drive' ? 'Double-click to interact' : 'Double-click to play'),
+          // Dec 2: YouTube previews stay unobstructed — no DOUBLE-CLICK TO PLAY pill (double-click still plays)
+          el.provider === 'YouTube' ? h('div', { class: 'el-shield is-bare' }) : shield(el.provider === 'Spotify' || el.provider === 'Web page' || el.provider === 'Google Maps' || el.provider === 'Figma' || el.provider === 'Google Docs' || el.provider === 'Google Drive' ? 'Double-click to interact' : 'Double-click to play'),
         );
       }
       node.classList.toggle('is-live', live);

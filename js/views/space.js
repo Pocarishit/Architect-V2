@@ -837,6 +837,7 @@ export function mountSpace(root) {
   function sayBar() {
     openSayComposer({
       host: page,
+      spaceChat: spaceVoice, // Dec 2: the chip can send to either Space
       voiceChat: () => {
         const ed = editor();
         const ctl = [...ttsCtl.entries()].find(([id]) => ed?.byId.get(id) && !ed.isHidden(ed.byId.get(id)))?.[1];

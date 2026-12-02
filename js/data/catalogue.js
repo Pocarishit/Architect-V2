@@ -3,6 +3,34 @@
 // area: the part of Architect it touches. Add new entries at the top.
 export const CATALOGUE = [
   {
+    day: '2026-12-02', area: 'Variables', title: 'Select mode in the Variables Library',
+    text: 'A Select button beside Search: click objects to pick them without opening them, Shift+click picks a range, Ctrl/⌘+A picks everything that matches the current search. The count shows, only batch actions every picked object supports are offered (Copy text, Back to chat, Delete), and Esc clears and leaves Select mode.',
+  },
+  {
+    day: '2026-12-02', area: 'Variables', title: 'Free View is the canvas; Maximize chat',
+    text: 'Free View is always on — no View menu, no Column view, no Show/Hide chat. The chat sits beside the canvas; Maximize in its header gives a writing-only layout (the left navigation stays) and Restore split brings the canvas back where it was, with the draft intact.',
+  },
+  {
+    day: '2026-12-02', area: 'Variables', title: 'Free View works like a Blueprint',
+    text: "Paste a YouTube (or other embeddable) link on the canvas and it plays right there; other links become link cards with Open. Double-click a player to use it. Zones no longer lock what's inside — move a zone and its contents travel with it. Ctrl+V and the canvas keys work wherever the pointer is.",
+  },
+  {
+    day: '2026-12-02', area: 'Canvas', title: 'Right-drag pans over Radio and Variables',
+    text: "The Radio draws its own controls over the player, so a right-drag that starts on the Radio — even on a control you just used — pans the board and never operates it. Inside a Variables object you've clicked into, right-drag pans only its own canvas.",
+  },
+  {
+    day: '2026-12-02', area: 'Canvas', title: 'No DOUBLE-CLICK TO PLAY pill on YouTube',
+    text: 'YouTube previews are unobstructed. Double-click still plays; the YouTube badge, handles and connection points are unchanged.',
+  },
+  {
+    day: '2026-12-02', area: 'Voice Chat', title: 'Enter prompt destination chip',
+    text: 'Press Enter: the chip on the left picks any Architect Space or Variables chat (search included). The draft stays, nothing navigates, and the message goes where the chip says. The Voice Chat sidebar stays one global thread with no routing.',
+  },
+  {
+    day: '2026-12-02', area: 'Fleeting Moments', title: 'Branches on the timeline',
+    text: 'One continuous trunk; each moment hangs on a curved, tapered branch from its exact time, in its Set-Point colour (GM pale yellow), with the glow on the lines only. Cards close together are spaced so every branch stays traceable while you pan and zoom.',
+  },
+  {
     day: '2026-11-26', area: 'Variables', title: 'Zones on the chat canvas',
     text: 'A Zone tool (Z) in a chat’s Free View: drag to draw a named, colored section with a faint tint and thin border, behind the messages and connectors. Anything that touches it belongs to it and is protected — readable and copyable, but it can’t be moved, edited or deleted, batch actions included. Its label renames, recolors, presents, exports or captures it; its edges adjust what it covers; removing it frees the messages.',
   },

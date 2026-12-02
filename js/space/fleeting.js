@@ -1022,7 +1022,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     stage.replaceChildren(tl);
     stage.scrollTop = keep;
     stage.scrollLeft = extL + (keepLeft ?? 0);
-    requestAnimationFrame(() => { tl?.querySelectorAll('.fi-frag').forEach(connect); syncLinks(); });
+    requestAnimationFrame(() => { layoutBranches(); syncLinks(); });
   }
 
   // A mark every hour (every half hour once there's room); a new or moved moment snaps to the nearest one.
@@ -1099,21 +1099,100 @@ export function mountFleeting(root, el0, w, opts = {}) {
       h('b', {}, name));
   }
 
-  // Dotted line from the card to the spine, with a dot where it lands.
-  function connect(node) {
-    node.querySelector('.fi-link')?.remove();
+  // Dec 2 — branches instead of straight connectors. The Set-Point line stays one continuous trunk; every moment
+  // off the trunk hangs on a curved branch that leaves the trunk at the moment's own time, bends out to its side
+  // and tapers into the card, in the moment's Set-Point colour (GM pale yellow). Cards that would sit on top of
+  // each other are spaced apart (only on screen — a moment's time never changes), so every branch can be traced
+  // back to its point. The branches live inside the timeline, so they pan and zoom with the trunk and the cards.
+  function connect() {} // (kept for old callers: the straight dotted connector is retired)
+  const NS = 'http://www.w3.org/2000/svg';
+  function cardBox(node) {
     const card = node.querySelector('.fi-card');
-    if (!tl || !card) return;
-    const mid = tl.clientWidth / 2;
-    const at = node.offsetLeft, half = card.offsetWidth / 2;
-    const topLeft = node.classList.contains('is-tl'); // anchored by its corner, not its middle
-    const left = topLeft ? at : at - half, right = topLeft ? at + half * 2 : at + half;
-    let a = null;
-    if (right < mid - 6) a = { cls: 'to-r', from: right - at, len: mid - right };   // card on the left: line runs right to the spine
-    else if (left > mid + 6) a = { cls: 'to-l', from: mid - at, len: left - mid }; // card on the right
-    if (!a) return;
-    node.prepend(h('i', { class: ['fi-link', a.cls], style: { left: `${a.from}px`, width: `${a.len}px`, top: topLeft ? `${card.offsetHeight / 2}px` : '' } }));
+    if (!card) return null;
+    const w = card.offsetWidth, hh = card.offsetHeight;
+    const dy = Number(node.dataset.dy) || 0;
+    const tlc = node.classList.contains('is-tl');
+    const x = tlc ? node.offsetLeft : node.offsetLeft - w / 2;
+    const y = (tlc ? node.offsetTop : node.offsetTop - hh / 2) + dy;
+    return { x, y, w, h: hh };
   }
+  // Space the cards: walking down the day, a card that would overlap one above it moves down just enough.
+  function spaceCards() {
+    if (!tl) return;
+    const nodes = [...tl.querySelectorAll('.fi-frag')].filter((n) => !n.classList.contains('is-moving'));
+    for (const n of nodes) { n.dataset.dy = '0'; n.style.translate = ''; }
+    const placed = [];
+    const GAP = 12;
+    const boxes = nodes.map((n) => ({ n, b: cardBox(n) })).filter((q) => q.b).sort((a, b) => a.b.y - b.b.y);
+    for (const q of boxes) {
+      let dy = 0;
+      for (let guard = 0; guard < 40; guard++) {
+        const y = q.b.y + dy;
+        const hit = placed.find((p) => q.b.x < p.x + p.w + GAP && q.b.x + q.b.w + GAP > p.x && y < p.y + p.h + GAP && y + q.b.h + GAP > p.y);
+        if (!hit) break;
+        dy = hit.y + hit.h + GAP - q.b.y;
+      }
+      if (dy) { q.n.dataset.dy = String(Math.round(dy)); q.n.style.translate = `0 ${Math.round(dy)}px`; }
+      placed.push({ x: q.b.x, y: q.b.y + dy, w: q.b.w, h: q.b.h });
+    }
+  }
+  // A tapered cubic from the trunk point to the card's near edge.
+  function branchPath(x0, y0, x1, y1, w0 = 4.6, w1 = 1.3) {
+    const dx = x1 - x0;
+    const c1 = { x: x0 + dx * 0.55, y: y0 }, c2 = { x: x1 - dx * 0.35, y: y1 };
+    const P = (t) => {
+      const u = 1 - t;
+      return { x: u * u * u * x0 + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * x1, y: u * u * u * y0 + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * y1 };
+    };
+    const D = (t) => {
+      const u = 1 - t;
+      return { x: 3 * u * u * (c1.x - x0) + 6 * u * t * (c2.x - c1.x) + 3 * t * t * (x1 - c2.x), y: 3 * u * u * (c1.y - y0) + 6 * u * t * (c2.y - c1.y) + 3 * t * t * (y1 - c2.y) };
+    };
+    const N = 28, a = [], b = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, p = P(t), d = D(t);
+      const len = Math.hypot(d.x, d.y) || 1;
+      const nx = -d.y / len, ny = d.x / len;
+      const hw = (w0 + (w1 - w0) * Math.pow(t, 0.8)) / 2;
+      a.push(`${(p.x + nx * hw).toFixed(1)},${(p.y + ny * hw).toFixed(1)}`);
+      b.push(`${(p.x - nx * hw).toFixed(1)},${(p.y - ny * hw).toFixed(1)}`);
+    }
+    return `M${a.join(' L')} L${b.reverse().join(' L')} Z`;
+  }
+  function drawBranches() {
+    if (!tl || !tl.isConnected) return;
+    let svg = tl.querySelector(':scope > .fi-branches');
+    if (!svg) {
+      svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('class', 'fi-branches'); svg.setAttribute('aria-hidden', 'true');
+      tl.prepend(svg); // under the trunk's glass, the Set-Point names and every card
+    }
+    const mid = tl.clientWidth / 2;
+    const TH = Number(tl.dataset.th) || 0;
+    const parts = [];
+    for (const node of tl.querySelectorAll(':scope > .fi-frag')) {
+      const b = cardBox(node);
+      if (!b) continue;
+      const f = story().find((q) => q.id === node.dataset.id) || uploads.find((q) => q.id === node.dataset.id);
+      const m = f?.m ?? (((node.offsetTop - PT) / (TH || 1)) * 1440);
+      const ty = node.classList.contains('is-moving') ? node.offsetTop : PT + (m / 1440) * TH; // the moment's own point on the trunk
+      let ex;
+      if (b.x > mid + 6) ex = b.x;                 // card on the right
+      else if (b.x + b.w < mid - 6) ex = b.x + b.w; // card on the left
+      else continue;                               // on the trunk: nothing to branch
+      const ey = b.y + b.h / 2;
+      const col = spOf(m).color;
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('class', 'fi-branch'); path.setAttribute('d', branchPath(mid, ty, ex, ey));
+      path.setAttribute('data-sp', spOf(m).id); path.style.setProperty('--sp', col);
+      const dot = document.createElementNS(NS, 'circle');
+      dot.setAttribute('class', 'fi-branch-dot'); dot.setAttribute('cx', String(mid)); dot.setAttribute('cy', ty.toFixed(1)); dot.setAttribute('r', '3');
+      dot.setAttribute('data-sp', spOf(m).id); dot.style.setProperty('--sp', col);
+      parts.push(path, dot);
+    }
+    svg.replaceChildren(...parts);
+  }
+  function layoutBranches() { spaceCards(); drawBranches(); }
 
   function bindFrag(node, card, label, f) {
     card.addEventListener('pointerdown', (e) => {
@@ -1409,6 +1488,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     if (linkRaf) return;
     linkRaf = requestAnimationFrame(() => {
       linkRaf = 0;
+      try { drawBranches(); } catch {}
       const ed = edNow();
       if (ed && ed.els.some((x) => x.type === 'line' && ((x.a?.sub && x.a.id === el.id) || (x.b?.sub && x.b.id === el.id)))) ed.sync();
     });

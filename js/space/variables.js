@@ -275,7 +275,7 @@ export function mountVariables(root, el0, w) {
   const patchEntry = (id, fn) => setEntries(entries().map((x) => (x.id === id ? { ...x, ...fn(x) } : x)));
   const here = () => sub || section;
 
-  function render() { render0(); if (outbox?.size) markOutbox(); }
+  function render() { render0(); if (outbox?.size) markOutbox(); paintPick(); }
   function render0() {
     if (!ready) { box.replaceChildren(h('p', { class: 'vr-hint' }, 'Loading your variables…')); return; }
     // Nov 27: a load or sync problem is never shown as an empty account (no default tabs, no Add-only view).
@@ -288,7 +288,7 @@ export function mountVariables(root, el0, w) {
       // Typing a note: refresh the messages in place, keep the composer (and your cursor) alone.
       const x = open && entries().find((e) => e.id === open);
       const list = box.querySelector('.vr-msgs');
-      if (x && free && x.free?.on) {
+      if (x && free) { // Dec 2: Free View is always on (even before the layout's first save)
         free.update(x);
         // the chat dock beside the canvas: its messages refresh too (a sent one appears right away)
         const dl = box.querySelector('.vr-dock-list');
@@ -300,7 +300,7 @@ export function mountVariables(root, el0, w) {
         }
         markFind(false); markOutbox(); return;
       }
-      if (x && list && !x.free?.on) {
+      if (x && list && !free) {
         const atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
         list.replaceChildren(...orderRows(x));
         if (atEnd && !query) list.scrollTop = list.scrollHeight;
@@ -315,11 +315,15 @@ export function mountVariables(root, el0, w) {
     const entry = open && entries().find((x) => x.id === open);
     if (open && !entry) open = null;
     const keep = box.querySelector('.vr-grid')?.scrollTop;
+    // Dec 2: a repaint (after any save) keeps the canvas focused, so its keys and Ctrl+V keep working
+    const ae = document.activeElement;
+    const hadCanvasFocus = !!free && !!ae && box.querySelector('.vr-chat .vr-fv-stage')?.contains(ae) && !ae.closest?.('input, textarea, [contenteditable="true"]');
     free?.destroy(); free = null;
     gfree?.destroy(); gfree = null;
     if (!entry && w?.chatTools) w.chatTools.replaceChildren();
     w?.chatToggle?.replaceChildren(); // filled again by the chat dock, when there is one
     box.replaceChildren(entry ? chat(entry) : grid(t));
+    if (hadCanvasFocus && free) free.scroller.focus({ preventScroll: true });
     if (keep && !entry) box.querySelector('.vr-grid').scrollTop = keep;
     if (entry && !free && !query) requestAnimationFrame(() => { const l = box.querySelector('.vr-msgs'); if (l) l.scrollTop = l.scrollHeight; });
     if (entry) requestAnimationFrame(() => markFind(false));
@@ -366,7 +370,7 @@ export function mountVariables(root, el0, w) {
   function findBar() {
     const inp = h('input', {
       class: 'vr-find-input', type: 'search', placeholder: 'Search this chat', value: query, spellcheck: false, 'aria-label': 'Search this chat',
-      oninput: (e) => { query = e.target.value; const n = findIds().length; hit = Math.max(0, n - 1); markFind(true); }, // start from the newest match
+      oninput: (e) => { query = e.target.value; const n = findIds().length; hit = Math.max(0, n - 1); markFind(true); if (picking) paintPick(); }, // start from the newest match
       onkeydown: (e) => {
         if (e.key === 'Enter') { e.preventDefault(); stepFind(e.shiftKey ? 1 : -1); }
         else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); }
@@ -389,6 +393,145 @@ export function mountVariables(root, el0, w) {
     finding = true; query = ''; hit = 0; render();
   }
   function closeFind() { finding = false; query = ''; hit = 0; busy = false; render(); }
+
+  /* ---------------- Dec 2: Select mode — batch selection of the open Variable's objects ----------------
+     The objects are the chat's messages (beside the canvas or placed on it) and the canvas's own notes, text,
+     images, videos and links. In Select mode a click toggles an object (it never opens, edits or drags it),
+     Shift+click selects the range from the last one you clicked, and Ctrl/⌘+A selects every object that matches
+     the current search. Esc clears the selection and leaves Select mode without changing anything. Only the
+     batch actions every selected object supports are offered. Outside Select mode a click works as before. */
+  let picking = false;
+  const picked = new Set(); // 'm:<noteId>' | 'c:<cardId>'
+  let pickAnchor = null;
+  const pickEntry = () => (open && entries().find((e) => e.id === open)) || null;
+  // Every object in a stable order: messages oldest → newest, then the canvas's own objects in the order made.
+  function pickAll() {
+    const x = pickEntry();
+    if (!x) return [];
+    const cards = (x.free?.cards || []).map((c) => ({ key: `c:${c.id}`, kind: 'card', id: c.id, c, text: c.text || '' }));
+    return [...(x.notes || []).map((m) => ({ key: `m:${m.id}`, kind: 'msg', id: m.id, m, text: m.text || '', placed: !!x.free?.pos?.[m.id] })), ...cards];
+  }
+  // What the current search lets through (no search: everything).
+  function pickMatches() {
+    const q = finding ? query.trim().toLowerCase() : '';
+    const all = pickAll();
+    if (!q) return all;
+    const hits = new Set(findIds());
+    return all.filter((o) => (o.kind === 'msg' ? hits.has(o.id) : `${o.text} ${o.c.url || ''} ${o.c.title || ''}`.toLowerCase().includes(q)));
+  }
+  function setPicking(on) {
+    picking = !!on;
+    if (!picking) { picked.clear(); pickAnchor = null; }
+    render();
+  }
+  function keyOfEl(n) {
+    const card = n.closest('[data-card]');
+    if (card && box.contains(card)) return `c:${card.dataset.card}`;
+    const row = n.closest('.sc-msg[data-id]');
+    if (row && box.contains(row) && row.closest('.vr-chat')) return `m:${row.dataset.id}`;
+    return null;
+  }
+  function togglePick(key, range) {
+    const ok = pickMatches();
+    const allowed = new Set(ok.map((o) => o.key));
+    if (!allowed.has(key)) { toast('That one doesn’t match the search — clear the search to select it.', { ms: 2000 }); return; }
+    if (range && pickAnchor && allowed.has(pickAnchor)) {
+      const keys = ok.map((o) => o.key);
+      const a = keys.indexOf(pickAnchor), b = keys.indexOf(key);
+      const [lo, hi] = a < b ? [a, b] : [b, a];
+      for (let i = lo; i <= hi; i++) picked.add(keys[i]);
+    } else {
+      if (picked.has(key)) picked.delete(key); else picked.add(key);
+      pickAnchor = key;
+    }
+    paintPick();
+  }
+  function pickEverything() { picked.clear(); for (const o of pickMatches()) picked.add(o.key); pickAnchor = null; paintPick(); }
+  function pickedObjs() { const by = new Map(pickAll().map((o) => [o.key, o])); return [...picked].map((k) => by.get(k)).filter(Boolean); }
+  function paintPick() {
+    const wrap = box.querySelector('.vr-chat');
+    box.querySelector('.vr-pickbar')?.remove();
+    if (!wrap) return;
+    wrap.classList.toggle('is-picking', picking);
+    const live = new Set(pickAll().map((o) => o.key));
+    for (const k of [...picked]) if (!live.has(k)) picked.delete(k);
+    const ok = new Set(pickMatches().map((o) => o.key));
+    for (const k of [...picked]) if (!ok.has(k)) picked.delete(k); // what the search filters out is never selected
+    wrap.querySelectorAll('.sc-msg[data-id], [data-card]').forEach((n) => {
+      const k = n.dataset.card ? `c:${n.dataset.card}` : `m:${n.dataset.id}`;
+      n.classList.toggle('is-batch', picking && picked.has(k));
+      n.classList.toggle('is-unpickable', picking && !ok.has(k));
+    });
+    if (!picking) return;
+    const objs = pickedObjs();
+    const n = objs.length;
+    const all = (fn) => n > 0 && objs.every(fn);
+    const act = (label, ic, fn, extra = {}) => h('button', { type: 'button', class: ['vr-pick-act', extra.danger && 'is-danger'], onclick: fn }, icon(ic, 14), h('span', {}, label));
+    const bar = h('div', { class: 'vr-pickbar', role: 'toolbar', 'aria-label': 'Selection' },
+      h('b', { class: 'vr-pick-n', 'aria-live': 'polite' }, n ? `${n} selected` : 'Select objects'),
+      n ? null : h('span', { class: 'vr-pick-hint' }, 'Click · Shift+click a range · Ctrl+A all that match'),
+      all((o) => !!o.text) ? act('Copy text', 'copy', () => batchCopy(objs)) : null,
+      all((o) => o.kind === 'msg' && o.placed) ? act('Back to chat', 'list', () => batchUnplace(objs)) : null,
+      n ? act('Delete', 'trash', () => batchDelete(objs), { danger: true }) : null,
+      n ? h('button', { type: 'button', class: 'vr-pick-act is-quiet', onclick: () => { picked.clear(); pickAnchor = null; paintPick(); } }, 'Clear') : null,
+      h('button', { type: 'button', class: 'vr-pick-act is-done', title: 'Done (Esc)', onclick: () => setPicking(false) }, 'Done'));
+    wrap.append(bar);
+  }
+  async function batchCopy(objs) {
+    try { await navigator.clipboard.writeText(objs.map((o) => o.text).filter(Boolean).join('\n\n')); toast(`Copied ${objs.length} item${objs.length === 1 ? '' : 's'}.`, { ms: 1400 }); }
+    catch { toast('Copying isn’t allowed here.', { tone: 'error' }); }
+  }
+  function batchUnplace(objs) {
+    const x = pickEntry(); if (!x) return;
+    const ids = new Set(objs.map((o) => o.id));
+    patchEntry(x.id, (e) => {
+      const f = { pos: {}, size: {}, links: [], ...(e.free || {}) };
+      const pos = { ...f.pos }, size = { ...f.size };
+      ids.forEach((id) => { delete pos[id]; delete size[id]; });
+      return { free: { ...f, pos, size, links: (f.links || []).filter((l) => !ids.has(l.a) && !ids.has(l.b)), on: true } };
+    });
+    picked.clear(); pickAnchor = null;
+  }
+  async function batchDelete(objs) {
+    const x = pickEntry(); if (!x) return;
+    const n = objs.length;
+    if (n > 1 && !(await confirmDialog(`Delete ${n} objects?`, 'The selected messages and canvas objects are deleted. Undo (Ctrl+Z) brings them back.', { ok: `Delete ${n}` }))) return;
+    const msgs = new Set(objs.filter((o) => o.kind === 'msg').map((o) => o.id));
+    const cards = new Set(objs.filter((o) => o.kind === 'card').map((o) => o.id));
+    patchEntry(x.id, (e) => {
+      const f = { pos: {}, size: {}, links: [], cards: [], ...(e.free || {}) };
+      const pos = { ...f.pos }, size = { ...f.size };
+      msgs.forEach((id) => { delete pos[id]; delete size[id]; });
+      const gone = (id) => msgs.has(id) || cards.has(id);
+      return {
+        notes: (e.notes || []).filter((m) => !msgs.has(m.id)),
+        free: { ...f, pos, size, cards: (f.cards || []).filter((c) => !cards.has(c.id)), links: (f.links || []).filter((l) => !gone(l.a) && !gone(l.b)), on: true },
+      };
+    });
+    picked.clear(); pickAnchor = null;
+    toast(`Deleted ${n} object${n === 1 ? '' : 's'}.`, { ms: 1600 });
+  }
+  // While picking, a press on an object belongs to Select mode (no drag, no open, no edit, no lasso).
+  box.addEventListener('pointerdown', (e) => {
+    if (!picking || e.button !== 0 || !e.target.closest('.vr-chat')) return;
+    if (e.target.closest('.vr-pickbar, .vr-compose, .vr-find, .vr-dock-head, .vr-dock-edge, .vr-fv-rail, .vr-fv-railtab, .vr-fv-selbar, .vr-chat-head, input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  box.addEventListener('click', (e) => {
+    if (!picking || !e.target.closest('.vr-chat')) return;
+    if (e.target.closest('.vr-pickbar, .vr-compose, .vr-find, .vr-dock-head, .vr-fv-rail, .vr-fv-railtab, .vr-fv-selbar, .vr-chat-head, input, textarea, [contenteditable="true"]')) return;
+    e.preventDefault(); e.stopPropagation();
+    const k = keyOfEl(e.target);
+    if (k) togglePick(k, e.shiftKey);
+  }, true);
+  box.addEventListener('dblclick', (e) => { if (picking && keyOfEl(e.target)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  const onPickKey = (e) => {
+    if (!picking || !box.isConnected || !box.querySelector('.vr-chat')) return;
+    const typing = e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]') && !e.target.closest('.vr-find-input');
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a' && !typing) { e.preventDefault(); e.stopPropagation(); pickEverything(); return; }
+    if (e.key === 'Escape' && !typing && !document.querySelector('.menu, .popover, .dlg-overlay')) { e.preventDefault(); e.stopPropagation(); setPicking(false); }
+  };
+  window.addEventListener('keydown', onPickKey, true);
 
   /* ---------------- sections + grid ---------------- */
   // A section's face: its image as a thumbnail, when it has one.
@@ -619,7 +762,7 @@ export function mountVariables(root, el0, w) {
     } catch (e) { toast(friendlyError(e), { tone: 'error', ms: 5000 }); }
   }
 
-  function openEntry(id) { open = id; draft = ''; editing = null; finding = false; query = ''; hit = 0; remember(); render(); }
+  function openEntry(id) { if (id !== open) { picking = false; picked.clear(); pickAnchor = null; } open = id; draft = ''; editing = null; finding = false; query = ''; hit = 0; remember(); render(); }
 
   function renameInline(span, x) {
     if (span.isContentEditable) return;
@@ -954,31 +1097,43 @@ export function mountVariables(root, el0, w) {
   // onto the canvas to place that bubble there; placed messages show only on the canvas, the rest stay here.
   // The toggle on the dock's edge hides it (the canvas takes the full width) and brings it back as it was.
   let dockScroll = null;
+  // Dec 2 — the chat sits beside the canvas, always (no Show / Hide chat). Maximize in the chat's header turns it
+  // into a writing-only layout: the same chat fills the workspace, the canvas and its toolbar go out of view, and
+  // the sidebar's left navigation stays. Restore split (same spot) brings the canvas back where you left it.
+  // The open Variable, the conversation, the unsent draft and the canvas position / zoom survive either way.
+  let chatMax = !!store.get('architect.vr.chatMax', false);
+  function setChatMax(on) {
+    const ta = box.querySelector('.vr-input');
+    const typing = !!ta && document.activeElement === ta;
+    const caret = typing ? [ta.selectionStart, ta.selectionEnd] : null;
+    if (ta) draft = editing ? draft : ta.value;
+    chatMax = !!on; store.set('architect.vr.chatMax', chatMax);
+    render();
+    requestAnimationFrame(() => {
+      window.dispatchEvent(new Event('resize'));
+      const t2 = box.querySelector('.vr-input');
+      if (t2 && typing) { t2.focus({ preventScroll: true }); try { t2.setSelectionRange(caret[0], caret[1]); } catch {} }
+    });
+  }
   function fvDock(x, fv, editingHere, compose) {
-    const shown = store.get('architect.vr.dock', true);
     const pos = x.free?.pos || {};
     const list = h('div', { class: 'vr-msgs sc-list vr-dock-list', role: 'log' }, msgRows(x, (x.notes || []).filter((m) => !pos[m.id])));
     // Nov 29e: drag the open chat's left edge to resize it (left = wider). The width is remembered and fitted to
-    // the window when it opens again; closed, the canvas takes the space.
+    // the window when it opens again.
     const edge = h('div', { class: 'vr-dock-edge', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat', tabindex: 0, title: 'Drag to resize' });
-    const dock = h('div', { class: 'vr-dock', hidden: !shown }, edge, list, editingHere ? editBar(x) : null, compose);
-    const flip = () => { dockScroll = list.scrollTop; store.set('architect.vr.dock', !shown); render(); };
-    // In the sidebar the Show / Hide chat button sits in the header, right of Shared (no chevron on the edge).
-    const inHeader = !!w?.chatToggle;
-    const tab = inHeader ? null : h('button', {
-      type: 'button', class: ['vr-dock-tab', shown && 'is-open'], 'aria-pressed': String(shown),
-      'aria-label': shown ? 'Hide the chat' : 'Show the chat', 'data-tip': shown ? 'Hide the chat' : 'Show the chat',
-      onclick: flip,
-    }, icon(shown ? 'chevronRight' : 'chevronLeft', 15));
-    if (inHeader) w.chatToggle.replaceChildren(h('button', {
-      type: 'button', class: ['sbv-chatbtn', shown && 'is-on'], 'aria-pressed': String(shown),
-      'aria-label': shown ? 'Hide chat' : 'Show chat', 'data-tip': shown ? 'Hide chat' : 'Show chat', 'data-tip-pos': 'bottom',
-      onclick: flip,
-    }, icon('chat', 16)));
+    const maxBtn = h('button', {
+      type: 'button', class: ['vr-dock-max', chatMax && 'is-on'], 'aria-pressed': String(chatMax),
+      'aria-label': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip-pos': 'bottom',
+      onclick: () => setChatMax(!chatMax),
+    }, icon(chatMax ? 'exitFullscreen' : 'fullscreen', 14), h('span', {}, chatMax ? 'Restore split' : 'Maximize'));
+    const dhead = h('div', { class: 'vr-dock-head' }, h('span', { class: 'vr-dock-name', title: x.name }, x.name || 'Chat'), maxBtn);
+    const dock = h('div', { class: 'vr-dock' }, chatMax ? null : edge, dhead, list, editingHere ? editBar(x) : null, compose);
+    w?.chatToggle?.replaceChildren(); // no Show / Hide chat any more
     list.addEventListener('scroll', () => { dockScroll = list.scrollTop; }, { passive: true });
     requestAnimationFrame(() => { list.scrollTop = dockScroll ?? list.scrollHeight; });
     // drag a bubble out of the dock and onto the canvas
     list.addEventListener('pointerdown', (e) => {
+      if (chatMax || picking) return;
       if (e.button !== 0 || e.target.closest('button, a, video, input, textarea, [contenteditable="true"]')) return;
       const row = e.target.closest('.sc-msg[data-id]');
       if (!row) return;
@@ -1002,28 +1157,8 @@ export function mountVariables(root, el0, w) {
       };
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
     });
-    // Nov 29 — collapsed, it opens when you hover along its edge (the arrow still toggles it). It stays open
-    // while the pointer is in it, while you're typing in it, or while one of its menus is open.
-    const split = h('div', { class: ['vr-fv-split', !shown && 'is-dock-off'] }, fv.el, tab, dock);
-    wireDockResize(split, dock, edge);
-    if (!shown && !inHeader) {
-      const hot = h('div', { class: 'vr-dock-hot', 'aria-hidden': 'true' });
-      split.append(hot);
-      let t = 0;
-      const open0 = () => { clearTimeout(t); dock.hidden = false; split.classList.add('is-dock-peek'); requestAnimationFrame(() => { list.scrollTop = dockScroll ?? list.scrollHeight; }); };
-      const shut = () => {
-        clearTimeout(t);
-        t = setTimeout(() => {
-          if (dock.matches(':hover') || hot.matches(':hover') || dock.contains(document.activeElement) || document.querySelector('.menu, .popover')) { shut(); return; }
-          split.classList.remove('is-dock-peek'); dock.hidden = true;
-        }, 380);
-      };
-      hot.addEventListener('pointerenter', open0);
-      hot.addEventListener('pointerleave', shut);
-      dock.addEventListener('pointerenter', open0);
-      dock.addEventListener('pointerleave', shut);
-      dock.addEventListener('focusout', shut);
-    }
+    const split = h('div', { class: ['vr-fv-split', chatMax && 'is-chat-max'] }, fv.el, dock);
+    if (!chatMax) wireDockResize(split, dock, edge);
     // Nov 29 — right-click an empty spot in the chat: Customize Background / Reset to Default, for this panel only
     // (saved for the next time it opens). Messages and the text field keep their own menus.
     paintDockBg(dock, x.id);
@@ -1107,8 +1242,9 @@ export function mountVariables(root, el0, w) {
       onfocus: () => { busy = true; },
       onblur: () => { busy = false; if (pending) setTimeout(render, 0); },
     });
-    const fvOn = !!x.free?.on;
-    if (fvOn) {
+    // Dec 2: Free View is the canvas — always on, never a mode to pick (no Column view, no View menu).
+    const fvOn = true;
+    {
       free = mountFreeView({
         entry: () => entries().find((e) => e.id === x.id) || x,
         flowRows: (list) => msgRows(x, list),
@@ -1148,30 +1284,14 @@ export function mountVariables(root, el0, w) {
         dock: true,
       });
     }
-    const toggle = h('button', {
-      type: 'button', class: ['vr-fv-toggle', fvOn && 'is-on'], 'aria-pressed': String(fvOn),
-      title: fvOn ? 'Back to the normal column' : 'Free view: drag messages anywhere, link them, draw',
-      onclick: () => patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on: !fvOn } })),
-    }, h('i'), 'FREE VIEW');
-    // Nov 30 — in the sidebar's top bar, the Free View pill and ··· are one compact View menu: the status dot
-    // stays on the button, the menu shows the current view, and every option from ··· is still there.
-    const setFree = (on) => { if (on !== fvOn) patchEntry(x.id, (e) => ({ free: { pos: {}, links: [], ink: [], ...(e.free || {}), on } })); };
-    const viewBtn = h('button', {
-      type: 'button', class: ['vr-fv-toggle vr-viewmenu', fvOn && 'is-on'], 'aria-haspopup': 'menu', 'aria-label': `View: ${fvOn ? 'Free View' : 'Column'}`, title: 'View',
-      onclick: (e) => menu(e.currentTarget, [
-        { header: 'View' },
-        { label: 'Column', icon: 'list', checked: !fvOn, onSelect: () => setFree(false) },
-        { label: 'Free View', icon: 'hand', checked: fvOn, onSelect: () => setFree(true) },
-        '-',
-        ...entryItems(e.currentTarget, x),
-      ]),
-    }, h('i'), 'VIEW', icon('chevronDown', 12));
-    const tools = w?.chatTools ? [
-      h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15)),
-      viewBtn] : [
-      h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15)),
-      toggle,
-      h('button', { class: 'vr-card-more', type: 'button', 'aria-label': 'Options', onclick: (e) => entryMenu(e.currentTarget, x) }, icon('more', 14))];
+    const searchBtn = () => h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15));
+    const pickBtn = h('button', {
+      class: ['vr-pick-toggle', picking && 'is-on'], type: 'button', 'aria-label': picking ? 'Done selecting' : 'Select objects', 'aria-pressed': String(picking),
+      title: picking ? 'Done selecting (Esc)' : 'Select — click objects to pick several (Shift+click: a range, Ctrl+A: all that match)',
+      onclick: () => setPicking(!picking),
+    }, icon('selectAll', 15));
+    const moreBtn = h('button', { class: 'vr-card-more', type: 'button', 'aria-label': 'Options', title: 'Options', onclick: (e) => entryMenu(e.currentTarget, x) }, icon('more', 14));
+    const tools = [searchBtn(), pickBtn, moreBtn];
     // In the sidebar (Nov 24) the chat has no title row of its own — the sidebar already shows which chat
     // is open; Search, Free View and ··· ride in the top bar instead.
     if (w?.chatTools) w.chatTools.replaceChildren(...tools);
@@ -1345,7 +1465,7 @@ export function mountVariables(root, el0, w) {
       },
     };
   }
-  const zonedIn = (x, id) => (x.free?.on ? (x.free.zones || []).find((z) => (z.members || []).includes(id)) : null);
+  const zonedIn = () => null; // Dec 2: zones no longer lock their contents (Blueprint behaviour)
   const zoneLocked = (z) => toast(`In the zone “${z.name}”: read and copy only. Remove the zone to release it.`, { ms: 3000 });
 
   function msgMenu(anchor, x, m) {
@@ -1359,8 +1479,8 @@ export function mountVariables(root, el0, w) {
     }
     menu(anchor, [
       m.text ? { label: 'Copy', icon: 'copy', onSelect: async () => { try { await navigator.clipboard.writeText(m.text); toast('Copied.', { ms: 1400 }); } catch {} } } : null,
-      !x.free?.on ? { label: 'Move up', icon: 'chevronUp', disabled: (x.notes || [])[0]?.id === m.id, onSelect: () => nudgeNote(x, m, -1) } : null,
-      !x.free?.on ? { label: 'Move down', icon: 'chevronDown', disabled: (x.notes || []).at(-1)?.id === m.id, onSelect: () => nudgeNote(x, m, 1) } : null,
+      !x.free?.pos?.[m.id] ? { label: 'Move up', icon: 'chevronUp', disabled: (x.notes || [])[0]?.id === m.id, onSelect: () => nudgeNote(x, m, -1) } : null,
+      !x.free?.pos?.[m.id] ? { label: 'Move down', icon: 'chevronDown', disabled: (x.notes || []).at(-1)?.id === m.id, onSelect: () => nudgeNote(x, m, 1) } : null,
       m.text ? { label: 'Edit', icon: 'edit', kbd: '↑', onSelect: () => beginEdit(x, m) } : null,
       '-',
       { label: 'Delete note', icon: 'trash', danger: true, onSelect: () => patchEntry(x.id, (e) => ({ notes: (e.notes || []).filter((y) => y.id !== m.id) })) },
@@ -1472,6 +1592,7 @@ export function mountVariables(root, el0, w) {
   });
   const offUndo = trackUndo(box, src);
   const offRpan = w?.host?.editor ? innerRightPan(box) : () => {};
+  if (w?.host?.editor) box.dataset.rpan = '1'; // Dec 2: once you've clicked into it, right-drag anywhere inside pans it
   src.load().then(() => {
     // Your account has no Variables yet: your personal Space's list becomes yours automatically.
     // (The shared object's old list could be anyone's, so that one waits for "Bring in".)
@@ -1499,6 +1620,6 @@ export function mountVariables(root, el0, w) {
       el = next;
       if (legacyChanged && ready && !open) render();
     },
-    destroy() { off(); offSay(); offUndo(); offRpan(); offSaved(); free?.destroy(); box.remove(); },
+    destroy() { off(); offSay(); offUndo(); offRpan(); offSaved(); window.removeEventListener('keydown', onPickKey, true); free?.destroy(); box.remove(); },
   };
 }

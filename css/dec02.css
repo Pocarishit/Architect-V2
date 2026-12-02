@@ -1,0 +1,144 @@
+/* =====================================================================================================
+   Dec 2 — Architect SYSTEM Updates (sheet 3)
+   ===================================================================================================== */
+
+/* ---------- Variables: the chat always sits beside the canvas; Maximize = writing-only ---------- */
+.vr-dock-tab, .vr-dock-hot { display: none !important; }
+.vr-dock-head {
+  flex: none; display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 10px 4px 14px;
+}
+.vr-dock-name {
+  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-family: var(--f-mono); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--fg-3);
+}
+.vr-dock-max {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--line-2); background: transparent; color: var(--fg-2); cursor: pointer;
+  font-family: var(--f-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+}
+.vr-dock-max:hover { color: var(--fg); border-color: var(--fg-3); }
+.vr-dock-max.is-on { color: var(--fg); background: var(--s2); }
+.vr-fv-split.is-chat-max > .vr-fv-stage { display: none; }
+.vr-fv-split.is-chat-max > .vr-dock { flex: 1; width: auto !important; max-width: none; }
+.vr-fv-split.is-chat-max .vr-dock-list,
+.vr-fv-split.is-chat-max .vr-dock-head,
+.vr-fv-split.is-chat-max .vr-compose,
+.vr-fv-split.is-chat-max .sc-mode { width: 100%; max-width: 860px; margin-left: auto; margin-right: auto; box-sizing: border-box; }
+.vr-fv-split.is-chat-max .vr-dock .sc-msg { cursor: default; }
+
+/* ---------- Variables: Select mode ---------- */
+.vr-pick-toggle {
+  width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border-radius: 8px; cursor: pointer;
+  border: 1px solid transparent; background: transparent; color: var(--fg-2);
+}
+.vr-pick-toggle:hover { color: var(--fg); background: var(--s2); }
+.vr-pick-toggle.is-on { color: var(--bg); background: var(--fg); }
+.vr-chat { position: relative; }
+.vr-pickbar {
+  position: absolute; z-index: 40; left: 50%; top: 10px; translate: -50% 0;
+  display: flex; align-items: center; gap: 6px; max-width: calc(100% - 24px); padding: 6px 6px 6px 14px; border-radius: 999px;
+  background: color-mix(in srgb, var(--s1) 94%, transparent); border: 1px solid var(--line-2);
+  box-shadow: 0 16px 40px -18px rgba(0, 0, 0, .85); backdrop-filter: blur(10px);
+}
+.vr-pick-n { font-family: var(--f-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fg); white-space: nowrap; }
+.vr-pick-hint { font-size: 12px; color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vr-pick-act {
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--line-2); background: var(--s2); color: var(--fg); font-size: 12.5px; white-space: nowrap;
+}
+.vr-pick-act:hover { border-color: var(--fg-3); }
+.vr-pick-act.is-danger { color: #ff8a8a; }
+.vr-pick-act.is-quiet { background: transparent; color: var(--fg-2); }
+.vr-pick-act.is-done { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+.vr-chat.is-picking .sc-msg[data-id], .vr-chat.is-picking [data-card] { cursor: pointer; }
+.vr-chat.is-picking .sc-msg[data-id] * , .vr-chat.is-picking [data-card] * { cursor: pointer; }
+.vr-chat.is-picking .is-unpickable { opacity: .35; cursor: not-allowed !important; }
+.vr-chat.is-picking .sc-msg.is-batch .sc-bubble,
+.vr-chat.is-picking .sc-msg.is-batch .sc-file,
+.vr-chat.is-picking [data-card].is-batch {
+  outline: 2px solid var(--fg); outline-offset: 2px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.vr-chat.is-picking .sc-msg.is-batch { position: relative; }
+.vr-chat.is-picking .sc-msg.is-batch::before {
+  content: '✓'; position: absolute; z-index: 2; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--fg); color: var(--bg);
+}
+.vr-chat.is-picking .vr-fv-h { display: none !important; }
+
+/* ---------- Free View: links, embeds and videos (as on a Blueprint) ---------- */
+.vr-fv-note.is-media { padding: 0; min-width: 120px; overflow: hidden; border: 0; background: #000; border-radius: 12px; box-shadow: 0 0 0 1px var(--line-2), 0 12px 24px -16px rgba(0, 0, 0, .8); }
+.vr-fv-note.is-media > .vr-fv-media { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #000; object-fit: contain; pointer-events: none; }
+.vr-fv-note.is-media.is-live > .vr-fv-media { pointer-events: auto; }
+.vr-fv-note.is-media.is-live { box-shadow: 0 0 0 1.5px var(--fg), 0 12px 24px -16px rgba(0, 0, 0, .8); cursor: default; }
+.vr-fv-note.is-media.is-picked { box-shadow: 0 0 0 1.5px var(--fg), 0 12px 24px -16px rgba(0, 0, 0, .8); }
+.vr-fv-media.is-missing { display: grid !important; place-content: center; justify-items: center; gap: 8px; color: var(--fg-3); font-size: 12px; background: var(--s2) !important; }
+.vr-fv-badge {
+  position: absolute; z-index: 2; left: 10px; top: 10px; height: 22px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center;
+  background: rgba(0, 0, 0, .62); color: #fff; font-family: var(--f-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+.vr-fv-open {
+  position: absolute; z-index: 2; right: 10px; top: 10px; width: 24px; height: 24px; border-radius: 999px; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .62); color: #fff; opacity: 0; transition: opacity .15s;
+}
+.vr-fv-note.is-media:hover .vr-fv-open, .vr-fv-note.is-media.is-picked .vr-fv-open { opacity: 1; }
+.vr-fv-note.is-link { padding: 0; min-height: 96px; overflow: hidden; border: 1px solid var(--line-2); border-style: solid; background: var(--s1); border-radius: 14px; }
+.vr-fv-note.is-link .lk { position: relative; inset: auto; min-height: 96px; }
+.vr-fv-note.is-link .lk-title { font-size: 15px; }
+.vr-fv-note.is-link.is-picked { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg), 0 12px 24px -16px rgba(0, 0, 0, .8); }
+
+/* Blueprint / Space embeds: no "Double-click to play" pill on YouTube previews (double-click still plays) */
+.el-shield.is-bare .el-badge { display: none !important; }
+
+/* ---------- Radio: our own controls over the player, so the board's right-drag works everywhere ---------- */
+.rd-shield { position: absolute; inset: 0; z-index: 2; background: transparent; cursor: pointer; }
+.rd-ctl {
+  position: absolute; z-index: 3; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 4px;
+  padding: 4px 6px; border-radius: 12px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(8px);
+  opacity: 0; transition: opacity .15s; color: #fff;
+}
+.rd-stage:hover .rd-ctl, .rd-stage:focus-within .rd-ctl, .rd-ctl.is-pinned { opacity: 1; }
+.rd-cbtn { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.rd-cbtn:hover { background: rgba(255, 255, 255, .14); }
+.rd-seek, .rd-vol { appearance: none; -webkit-appearance: none; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .3); cursor: pointer; accent-color: #fff; }
+.rd-seek { flex: 1; min-width: 40px; }
+.rd-vol { width: 64px; flex: none; }
+.rd-seek::-webkit-slider-thumb, .rd-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 11px; border-radius: 50%; background: #fff; }
+.rd-time { flex: none; font-family: var(--f-mono); font-size: 10.5px; color: rgba(255, 255, 255, .8); padding: 0 4px; white-space: nowrap; }
+.rd-yt iframe { pointer-events: none; }
+
+/* ---------- Fleeting Moments: curved branches off one trunk ---------- */
+.fi-branches { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.fi-branch { fill: var(--sp); opacity: .55; }
+.fi-branch-dot { fill: var(--sp); opacity: .9; }
+.fi .fi-link { display: none !important; }
+.bp-page .fi.is-bg .fi-branch {
+  opacity: .8;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--sp) 70%, transparent)) drop-shadow(0 0 1px rgba(255, 255, 255, .35));
+}
+.bp-page .fi.is-bg [data-sp="gm"] { --sp: #FFF1A6 !important; }
+.fi-frag.is-moving ~ .fi-branches .fi-branch { transition: none; }
+
+/* ---------- Enter prompt: the destination chip is a picker ---------- */
+:where(.say-chip) { border: 0; background: none; }
+.say-chip { font: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; max-width: 220px; white-space: nowrap; }
+.say-chip > span { overflow: hidden; text-overflow: ellipsis; }
+.say-chip:hover { filter: brightness(1.25); }
+.say-pick {
+  position: absolute; left: 0; bottom: calc(100% + 8px); width: min(340px, 92vw); max-height: min(360px, 60vh);
+  display: flex; flex-direction: column; padding: 8px; border-radius: 14px; z-index: 5;
+  background: var(--s1); border: 1px solid var(--line-2); box-shadow: 0 22px 50px -20px rgba(0, 0, 0, .9);
+}
+.say-pick[hidden] { display: none; }
+.say-pick-q { flex: none; height: 34px; padding: 0 10px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--s2); color: var(--fg); font: inherit; font-size: 13px; outline: none; }
+.say-pick-q:focus { border-color: var(--fg-3); }
+.say-pick-list { flex: 1; min-height: 0; overflow-y: auto; margin-top: 6px; }
+.say-pick-head { padding: 10px 8px 4px; font-family: var(--f-mono); font-size: 10px; letter-spacing: .12em; color: var(--fg-3); }
+.say-opt { width: 100%; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.say-opt:hover, .say-opt:focus-visible { background: var(--s2); outline: none; }
+.say-opt.is-on { background: var(--s3, var(--s2)); }
+.say-opt-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.say-opt small { color: var(--fg-3); font-size: 11px; }
+.say-pick-none { padding: 14px 8px; color: var(--fg-3); font-size: 12.5px; }
+.fi-frag.is-moving { translate: none !important; }

@@ -113,7 +113,48 @@ export function mountRadio(body, el, w) {
   const stage = h('div', { class: 'rd-stage' });
   const holder = h('div', { class: 'rd-yt' });
   const tune = h('button', { class: 'rd-tune', type: 'button', onclick: () => tuneIn() }, icon('broadcast', 16), h('span', {}, 'Tune in'));
-  stage.append(holder, tune);
+  // Dec 2 — the YouTube frame no longer takes the pointer (a frame swallows every press, so a right-drag over the
+  // Radio couldn't pan the board, especially right after using one of YouTube's own controls). Architect draws
+  // the controls instead — play / pause, previous, next, seek, volume, full screen — over the video, so a
+  // right-drag that starts anywhere on the Radio (a control included) pans the board and never operates it.
+  const shield = h('div', { class: 'rd-shield', 'aria-hidden': 'true' });
+  const ic = (name) => icon(name, 16);
+  const playB = h('button', { type: 'button', class: 'rd-cbtn rd-play', 'aria-label': 'Play' }, ic('play'));
+  const prevB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Previous song', title: 'Previous' }, ic('skipPrev'));
+  const nextB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Next song', title: 'Next' }, ic('skipNext'));
+  const seek = h('input', { type: 'range', class: 'rd-seek', min: 0, max: 1000, value: 0, step: 1, 'aria-label': 'Seek' });
+  const time = h('span', { class: 'rd-time' }, '0:00');
+  const muteB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Mute', title: 'Mute' }, ic('speaker'));
+  const vol = h('input', { type: 'range', class: 'rd-vol', min: 0, max: 100, step: 1, value: Number(store.get(volKey, 70)), 'aria-label': 'Volume' });
+  const fsB = h('button', { type: 'button', class: 'rd-cbtn', 'aria-label': 'Full screen', title: 'Full screen' }, ic('fullscreen'));
+  const ctl = h('div', { class: 'rd-ctl', role: 'toolbar', 'aria-label': 'Radio controls' }, prevB, playB, nextB, seek, time, muteB, vol, fsB);
+  const left = (e) => e.button === 0; // only a left press operates a control (a right-drag pans the board)
+  playB.addEventListener('click', (e) => { if (left(e)) togglePlay(); });
+  shield.addEventListener('click', (e) => { if (left(e) && w.current().src) togglePlay(); });
+  prevB.addEventListener('click', () => { const q = queue(); const i = Math.max(0, qVids().indexOf(currentPos().vid || st().vid) - 1); if (q[i]) playItem(i); });
+  nextB.addEventListener('click', () => advanceFrom(currentPos().vid || st().vid));
+  let seeking = false;
+  seek.addEventListener('pointerdown', (e) => { if (e.button !== 0) { e.preventDefault(); return; } seeking = true; });
+  seek.addEventListener('change', () => {
+    seeking = false;
+    try { const d = player?.getDuration?.() || 0; if (ready && d) { tunedIn = true; act({ t: (Number(seek.value) / 1000) * d }); } } catch {}
+  });
+  vol.addEventListener('pointerdown', (e) => { if (e.button !== 0) e.preventDefault(); });
+  vol.addEventListener('input', () => { const v = Number(vol.value); store.set(volKey, v); try { player?.setVolume?.(v); if (v > 0) player?.unMute?.(); } catch {} paintCtl(); });
+  muteB.addEventListener('click', () => { try { if (player?.isMuted?.()) player.unMute(); else player?.mute?.(); } catch {} setTimeout(paintCtl, 60); });
+  fsB.addEventListener('click', () => { try { if (document.fullscreenElement) document.exitFullscreen(); else stage.requestFullscreen?.(); } catch {} });
+  for (const b of [playB, prevB, nextB, muteB, fsB, seek, vol]) b.addEventListener('keydown', (e) => e.stopPropagation());
+  const fmt = (t) => { t = Math.max(0, Math.floor(t || 0)); const m = Math.floor(t / 60), s2 = t % 60; return `${m}:${String(s2).padStart(2, '0')}`; };
+  function paintCtl() {
+    let playing = false, c = 0, d = 0, muted = false;
+    try { if (ready) { playing = player.getPlayerState?.() === 1; c = player.getCurrentTime?.() || 0; d = player.getDuration?.() || 0; muted = !!player.isMuted?.(); } } catch {}
+    playB.replaceChildren(ic(playing ? 'pause' : 'play'));
+    playB.setAttribute('aria-label', playing ? 'Pause' : 'Play'); playB.title = playing ? 'Pause' : 'Play';
+    if (!seeking) seek.value = d ? String(Math.round((c / d) * 1000)) : '0';
+    time.textContent = d ? `${fmt(c)} / ${fmt(d)}` : fmt(c);
+    muteB.replaceChildren(ic(muted || Number(vol.value) === 0 ? 'mute' : 'speaker'));
+  }
+  stage.append(holder, shield, ctl, tune);
   const title = h('span', { class: 'rd-title' }, 'Radio');
   const artist = h('span', { class: 'rd-artist' }, '');
   const live = h('span', { class: 'rd-live' });
@@ -210,12 +251,8 @@ export function mountRadio(body, el, w) {
     }, 9000);
   }
   const songName = (vid) => queue().find((q) => q.vid === vid)?.title || 'this song';
-  // Dec 1: only speak up when YOU just picked the song. Opening Architect (autoplay blocked, a dead shared
-  // song, a slow load) stays silent — no "Couldn't play…" toast, no error card; a song reached on its own is
-  // simply skipped.
   function showFail(vid, reason) {
     clearTimeout(watchT);
-    if (Date.now() - pickAt > 12000) return;
     failed = { vid, reason };
     try { player.pauseVideo?.(); } catch {}
     toast(`Couldn’t play “${songName(vid)}” — ${reason}`, { tone: 'error', ms: 5000 });
@@ -491,7 +528,7 @@ export function mountRadio(body, el, w) {
     let YT;
     try { YT = await loadYT(); } catch (e) { if (my === gen) { title.textContent = 'Couldn’t reach YouTube'; artist.textContent = e.message; } return; }
     if (destroyed || my !== gen) return; // a newer link was set meanwhile
-    const vars = { playsinline: 1, rel: 0, modestbranding: 1, controls: 1, fs: 1, iv_load_policy: 3, origin: location.origin };
+    const vars = { playsinline: 1, rel: 0, modestbranding: 1, controls: 0, fs: 0, disablekb: 1, iv_load_policy: 3, origin: location.origin };
     const q = Array.isArray(cur.queue) ? cur.queue : [];
     const startAt = q.length ? Math.max(0, Math.min(q.length - 1, q.findIndex((x) => x.vid === cur.st?.vid))) : 0;
     if (q.length) vars.playlist = q.map((x) => x.vid).filter((_, i) => i !== startAt).join(',');
@@ -590,6 +627,7 @@ export function mountRadio(body, el, w) {
     live.replaceChildren(...(s.by ? [h('i', { class: ['rd-dot', s.playing && 'is-on'] }), h('span', {}, s.by === me.id ? 'You' : (s.name || 'Live'))] : []));
     live.title = s.by ? (s.by === me.id ? 'You control the stream' : `${s.name || 'Someone'} controls the stream`) : '';
     tune.hidden = tunedIn || !has || !s.playing;
+    paintCtl();
   }
 
   function paintProg() {
@@ -616,6 +654,7 @@ export function mountRadio(body, el, w) {
       // the title, the NOW row and the progress line follow the song that's really playing
       const nowVid = player.getVideoData?.()?.video_id || null;
       if (nowVid && nowVid !== seenVid) { seenVid = nowVid; paint(); } else paintProg();
+      paintCtl();
       if (qPanel?.isConnected) paintNowTime();
     } catch {}
   }, 1000);

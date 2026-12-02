@@ -24,6 +24,7 @@ import { menu, confirmDialog, promptDialog, popover, closeFloating, toast } from
 import { uid, store } from '../core/util.js';
 import { ZONE_COLORS, zoneColor, overlaps, renderSection, openLibrary, openHere, present, exportSection, colorPicker, getClip } from './zones.js';
 import { dockRail } from './dock.js';
+import { parseUrl, extractUrl, looksLikeUrl, unfurl, faviconFor } from '../board/embed.js';
 
 const scrollMem = new Map(); // entry id → { left, top } so a repaint doesn't throw you back
 const selMem = new Map();    // entry id → the selection, so it survives the chat repainting after a save
@@ -31,7 +32,8 @@ const histMem = new Map();   // entry id → { undo: [], redo: [] } layout histo
 const SHAPES = [['box', 'rect', 'Rectangle'], ['ring', 'ellipse', 'Ellipse'], ['diamond', 'diamond', 'Diamond'], ['triangle', 'triangle', 'Triangle']];
 // Shortcuts as on the Blueprint (Nov 26), plus Z for the Variables-only Zone tool.
 const KEYS = { v: 'move', h: 'hand', n: 'note', t: 'text', s: 'shape', l: 'link', p: 'pen', q: 'lasso', z: 'zone' };
-const MIN_W = 60, MAX_W = 1600, MIN_H = 32, MAX_H = 2400, NOTE_W = 210, TEXT_W = 220, IMG_W = 240;
+const MIN_W = 60, MAX_W = 1600, MIN_H = 32, MAX_H = 2400, NOTE_W = 210, TEXT_W = 220, IMG_W = 240, LINK_W = 300;
+const MEDIA_KINDS = new Set(['embed', 'video', 'link']);
 const LEFT_PAD = 140; // room kept beyond the left-most object
 const sizeOf = (v) => (v == null ? null : typeof v === 'number' ? { w: v } : v); // old saves: a bare width
 const DIRS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
@@ -182,8 +184,10 @@ export function mountFreeView(o) {
   function cardEl(c) {
     const k = kindOf(c);
     let node;
-    if (k === 'img') {
-      const url = o.media?.url?.(c.path, () => { const im = node?.querySelector('img'); const u = o.media.url(c.path); if (im && u) im.src = u; else if (u && node) node.replaceChildren(h('img', { src: u, alt: '', draggable: false }), ...node.querySelectorAll('.vr-fv-h')); });
+    if (MEDIA_KINDS.has(k)) {
+      node = mediaCard(c, k);
+    } else if (k === 'img') {
+      const url = c.src && /^https:/.test(c.src) ? c.src : o.media?.url?.(c.path, () => { const im = node?.querySelector('img'); const u = o.media.url(c.path); if (im && u) im.src = u; else if (u && node) node.replaceChildren(h('img', { src: u, alt: '', draggable: false }), ...node.querySelectorAll('.vr-fv-h')); });
       node = h('div', { class: 'vr-fv-note is-img', 'data-card': c.id, style: { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || IMG_W}px`, ...(c.h ? { height: `${c.h}px` } : {}) } },
         url ? h('img', { src: url, alt: '', draggable: false }) : h('span', { class: 'vr-fv-img-ph' }, icon('image', 18)));
     } else {
@@ -194,9 +198,9 @@ export function mountFreeView(o) {
     }
     addHandles(node, {
       // Text (Nov 22): pulling a corner grows the letters with the box; edges just re-wrap it.
-      ratio: k === 'img' || k === 'text', card: true, text: k === 'text',
+      ratio: k === 'img' || k === 'text' || k === 'embed' || k === 'video', card: true, text: k === 'text',
       done: (r) => patchCard(c.id, { x: r.x, y: r.y, w: r.w, h: k === 'text' && r.fs ? undefined : r.h, ...(r.fs ? { fs: r.fs } : {}) }),
-      reset: () => patchCard(c.id, { w: k === 'img' ? IMG_W : k === 'text' ? TEXT_W : NOTE_W, h: k === 'img' ? Math.round(IMG_W * ((c.h || IMG_W) / (c.w || IMG_W))) : undefined, ...(k === 'text' ? { fs: undefined } : {}) }),
+      reset: MEDIA_KINDS.has(k) ? () => patchCard(c.id, { w: c.w0 || (k === 'link' ? LINK_W : 560), h: k === 'link' ? undefined : (c.h0 || 315) }) : () => patchCard(c.id, { w: k === 'img' ? IMG_W : k === 'text' ? TEXT_W : NOTE_W, h: k === 'img' ? Math.round(IMG_W * ((c.h || IMG_W) / (c.w || IMG_W))) : undefined, ...(k === 'text' ? { fs: undefined } : {}) }),
     });
     node.addEventListener('contextmenu', (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -210,9 +214,13 @@ export function mountFreeView(o) {
         return;
       }
       const many = isSel('cards', c.id) && selCount() > 1;
-      const label = k === 'img' ? 'image' : k === 'text' ? 'text' : 'note';
+      const label = k === 'img' ? 'image' : k === 'text' ? 'text' : k === 'embed' ? (c.provider || 'embed') : k === 'video' ? 'video' : k === 'link' ? 'link' : 'note';
+      const href = MEDIA_KINDS.has(k) ? safeLink(c.url || c.src) : null;
       menu({ x: e.clientX, y: e.clientY }, many ? selItems() : [
-        k !== 'img' ? { label: `Edit ${label}`, icon: 'edit', onSelect: () => editCard(node, c.id) } : null,
+        k === 'embed' || k === 'video' ? { label: liveCard === c.id ? 'Stop interacting' : (k === 'video' || /YouTube|Vimeo|Loom|Streamable|TikTok|Twitch/.test(c.provider || '') ? 'Play' : 'Interact'), icon: 'play', kbd: 'Dbl-click', onSelect: () => setLive(liveCard === c.id ? null : c.id) } : null,
+        href ? { label: 'Open the original', icon: 'external', onSelect: () => window.open(href, '_blank', 'noopener,noreferrer') } : null,
+        href ? { label: 'Copy link', icon: 'link', onSelect: async () => { try { await navigator.clipboard.writeText(href); toast('Link copied.', { ms: 1200 }); } catch {} } } : null,
+        k !== 'img' && !MEDIA_KINDS.has(k) ? { label: `Edit ${label}`, icon: 'edit', onSelect: () => editCard(node, c.id) } : null,
         { label: 'Remove its links', icon: 'connector', onSelect: () => save({ links: free().links.filter((l) => l.a !== c.id && l.b !== c.id) }) },
         { label: `Delete ${label}`, icon: 'trash', danger: true, onSelect: () => removeCards([c.id]) },
       ].filter(Boolean));
@@ -220,6 +228,136 @@ export function mountFreeView(o) {
     cardEls.set(c.id, node);
     return node;
   }
+  /* ---------------- Dec 2: links, embeds and videos — as on a Blueprint ----------------
+     Paste an embeddable link (YouTube, Vimeo, Loom, Spotify…) and it becomes a player on the canvas; a plain
+     link becomes a link card. Double-click a player to play / use it (a press anywhere else hands the pointer
+     back to the canvas). No overlay sits on the preview; the provider badge, the handles and the connection
+     points work like any other object. Every player keeps an Open link to the original. */
+  let liveCard = null;
+  function safeLink(u) { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } }
+  function setLive(id) {
+    liveCard = id;
+    for (const [cid, n] of cardEls) {
+      const on = cid === id;
+      n.classList.toggle('is-live', on);
+      const v = n.querySelector('video.vr-fv-media');
+      if (v) { v.controls = on; if (!on && !v.paused) v.pause(); }
+    }
+  }
+  function mediaCard(c, k) {
+    const style = { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || (k === 'link' ? LINK_W : 560)}px`, ...(k !== 'link' && c.h ? { height: `${c.h}px` } : {}) };
+    const href = safeLink(c.url || c.src);
+    const open = href ? h('a', { class: 'vr-fv-open', href, target: '_blank', rel: 'noopener noreferrer', title: 'Open the original', 'aria-label': 'Open the original' }, icon('external', 12)) : null;
+    let node;
+    if (k === 'link') {
+      const host = (() => { try { return new URL(href).hostname.replace(/^www\./, ''); } catch { return ''; } })();
+      const pic = c.image && /^https:/.test(c.image) ? h('div', { class: 'lk-pic' }, h('img', { src: c.image, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', draggable: false, onerror: (e) => e.currentTarget.parentNode.remove() })) : null;
+      node = h('div', { class: 'vr-fv-note is-link', 'data-card': c.id, style },
+        h('div', { class: ['lk', pic && 'has-pic'] }, pic,
+          h('div', { class: 'lk-top' }, host ? h('img', { class: 'lk-fav', src: faviconFor(host), alt: '', loading: 'lazy', referrerpolicy: 'no-referrer', onerror: (e) => e.currentTarget.replaceWith(icon('link', 14)) }) : icon('link', 14), h('span', { class: 'lk-host' }, c.site || host)),
+          h('div', { class: ['lk-title', c.desc && 'has-desc'] }, c.title || href || 'Link'),
+          c.desc ? h('div', { class: 'lk-desc' }, c.desc) : null,
+          href ? h('a', { class: 'lk-open', href, target: '_blank', rel: 'noopener noreferrer' }, 'Open', icon('external', 13)) : null));
+      return node;
+    }
+    let media;
+    if (k === 'video') {
+      media = h('video', { class: 'vr-fv-media', src: href || '', playsinline: '', preload: 'metadata' });
+    } else {
+      const src = safeLink(c.embed);
+      media = src ? h('iframe', {
+        class: 'vr-fv-media', src, title: c.provider || 'Embedded page', loading: 'lazy', allowfullscreen: '',
+        allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write', referrerpolicy: 'strict-origin-when-cross-origin',
+        ...(c.provider === 'Web page' ? { sandbox: 'allow-scripts allow-same-origin allow-popups allow-forms' } : {}),
+      }) : h('div', { class: 'vr-fv-media is-missing' }, icon('embed', 22), h('span', {}, 'This can’t be embedded — use Open'));
+    }
+    node = h('div', { class: ['vr-fv-note is-media', `is-${k}`, liveCard === c.id && 'is-live'], 'data-card': c.id, style },
+      media,
+      h('span', { class: 'vr-fv-badge' }, k === 'video' ? 'Video' : (c.provider || 'Embed')),
+      open);
+    node.addEventListener('dblclick', (e) => { if (e.target.closest('a')) return; e.stopPropagation(); setLive(c.id); });
+    return node;
+  }
+  // A link → the right object, placed with its middle at `at` (the view's middle by default).
+  async function addUrl(raw, at = null) {
+    const url = extractUrl(raw);
+    if (!url) return false;
+    const info = parseUrl(url);
+    if (!info) return false;
+    const p = at || viewCenter();
+    const W = wall();
+    const place = (w, hh) => ({ x: Math.round(Math.min(p.x - w / 2, W - w)), y: Math.max(0, Math.round(p.y - (hh || 120) / 2)) });
+    let card;
+    if (info.type === 'embed') {
+      const w = Math.min(info.w || 560, 480), hh = Math.round(w * ((info.h || 315) / (info.w || 560)));
+      card = { id: uid(), kind: 'embed', url: info.url, embed: info.embed, provider: info.provider, w, h: hh, w0: w, h0: hh, ...place(w, hh) };
+    } else if (info.type === 'video') {
+      card = { id: uid(), kind: 'video', url: info.src, src: info.src, w: 480, h: 270, w0: 480, h0: 270, ...place(480, 270) };
+    } else if (info.type === 'image') {
+      card = { id: uid(), kind: 'img', src: info.src, w: IMG_W, ...place(IMG_W, IMG_W) };
+    } else {
+      card = { id: uid(), kind: 'link', url: info.url, title: info.host || url, w: LINK_W, ...place(LINK_W, 90) };
+    }
+    save({ cards: [...free().cards, card] });
+    setTool('move');
+    selectOnly('cards', card.id);
+    if (card.kind === 'embed') toast(`${info.label || info.provider || 'Embed'} added — double-click to play.`, { ms: 1800 });
+    if (card.kind === 'link') {
+      unfurl(card.url).then((m) => {
+        if (!m || !free().cards.some((q) => q.id === card.id)) return;
+        save({ cards: free().cards.map((q) => (q.id === card.id ? { ...q, title: m.title || q.title, desc: m.desc || '', image: m.image || '', site: m.site || '' } : q)) }, { record: false });
+      });
+    }
+    return true;
+  }
+  async function askEmbed(at = null) {
+    const v = await promptDialog('Embed a link', { placeholder: 'Paste a YouTube, Vimeo, Loom, Spotify… link', ok: 'Add', label: 'Link', maxLength: 2000 });
+    if (!v?.trim()) return;
+    if (!(await addUrl(v.trim(), at))) toast('That doesn’t look like a link.', { tone: 'error', ms: 2400 });
+  }
+  async function pasteText(text, at = null) {
+    const t = String(text || '').trim();
+    if (!t) return false;
+    if (looksLikeUrl(t) && (await addUrl(t, at))) return true;
+    const p = at || viewCenter();
+    const W = wall();
+    const c = { id: uid(), kind: 'note', text: t.slice(0, 2000), w: NOTE_W, x: Math.round(Math.min(p.x - NOTE_W / 2, W - NOTE_W)), y: Math.max(0, Math.round(p.y - 30)) };
+    save({ cards: [...free().cards, c] });
+    selectOnly('cards', c.id);
+    return true;
+  }
+  async function pasteImages(files, at = null) {
+    if (!o.media || !files.length) return;
+    let p = at || viewCenter();
+    for (const f of files) {
+      let dim = { w: IMG_W, h: IMG_W };
+      try { const bmp = await createImageBitmap(f); dim = { w: IMG_W, h: Math.round(IMG_W * (bmp.height / bmp.width)) || IMG_W }; bmp.close?.(); } catch {}
+      try {
+        const up = await o.media.upload(f);
+        const W = wall();
+        save({ cards: [...free().cards, { id: uid(), kind: 'img', path: up.path, x: Math.round(Math.min(p.x - dim.w / 2, W - dim.w)), y: Math.max(0, Math.round(p.y - dim.h / 2)), w: dim.w, h: dim.h }] });
+        p = { x: p.x + 24, y: p.y + 24 };
+      } catch (e) { toast(e?.message || 'That image didn’t upload.', { tone: 'error' }); }
+    }
+  }
+  async function pasteFromClipboard(at = null) {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!(await pasteText(t, at))) toast('Nothing to paste.', { ms: 1400 });
+    } catch { toast('Press Ctrl+V on the canvas to paste.', { ms: 2000 }); }
+  }
+  function onStagePaste(e) {
+    if (o.preview || !e.clipboardData) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .vr-compose')) return;
+    const files = [...(e.clipboardData.files || [])].filter((f) => /^image\//.test(f.type));
+    const text = e.clipboardData.getData('text/plain');
+    if (!files.length && !text) return;
+    e.preventDefault(); e.stopPropagation();
+    if (files.length) pasteImages(files);
+    else pasteText(text);
+  }
+  stage.addEventListener('paste', onStagePaste);
+
   const patchCard = (id, p) => save({ cards: free().cards.map((c) => (c.id === id ? { ...c, ...p } : c)) });
   function removeCards(ids) {
     { const z = ids.map((id) => zoneOf(id)).find(Boolean); if (z) { lockedMsg(z); ids = ids.filter((id) => !zoneOf(id)); if (!ids.length) return; } }
@@ -254,7 +392,10 @@ export function mountFreeView(o) {
     }
     return m;
   }
-  const zoneOf = (id) => zonedMap().get(id) || null;
+  // Dec 2 — Zones behave as on a Blueprint: what's inside stays fully usable (select, move, edit, delete), and
+  // moving the zone carries its contents with it. Membership is still measured (Capture, Present, Export).
+  const zoneOf = () => null;
+  const lockMap = () => new Map();
   const lockedMsg = (z) => toast(`In the zone “${z.name}”: it can be read and copied, not moved, edited or deleted. Remove the zone to release it.`, { ms: 3200 });
   // The membership is also kept on each zone, so the chat's own menus know it without the canvas.
   function syncMembers() {
@@ -265,7 +406,7 @@ export function mountFreeView(o) {
     if (changed && !busy) o.save({ ...free(), zones: next, on: true });
   }
   function paintZoned() {
-    const zm = zonedMap();
+    const zm = lockMap();
     for (const [id, row] of items) row.classList.toggle('is-zoned', zm.has(id));
     for (const [id, n] of cardEls) n.classList.toggle('is-zoned', zm.has(id));
     for (const [id, row] of items) row.closest('.vr-fv-item')?.classList.toggle('is-zoned', zm.has(id));
@@ -280,7 +421,7 @@ export function mountFreeView(o) {
         zbtn('play', 'Present', () => presentZone(z)),
         zbtn('download', 'Export', () => exportSection(cubeOf(z))),
         zbtn('layers', 'Capture Zone (move it to the Library)', () => captureZone(z)),
-        zbtn('close', 'Remove the zone (keeps its messages)', () => removeZone(z))));
+        zbtn('close', 'Remove the zone (keeps what’s inside)', () => removeZone(z))));
     n.append(label);
     label.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) renameZone(z); });
     label.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault(); e.stopPropagation(); moveZone(e, n, z); });
@@ -313,18 +454,40 @@ export function mountFreeView(o) {
   }
   const patchZone = (id, p) => save({ zones: (free().zones || []).map((z) => (z.id === id ? { ...z, ...p } : z)) });
   async function renameZone(z) { const n = await promptDialog('Zone name', { value: z.name, maxLength: 80 }); if (n?.trim()) patchZone(z.id, { name: n.trim() }); }
-  function removeZone(z) { save({ zones: (free().zones || []).filter((q) => q.id !== z.id) }); toast(`“${z.name}” removed — its messages are free again.`, { ms: 2000 }); }
+  function removeZone(z) { save({ zones: (free().zones || []).filter((q) => q.id !== z.id) }); toast(`“${z.name}” removed — what was inside stays where it is.`, { ms: 2000 }); }
   function moveZone(e, node, z) {
     const start = local(e);
     let moved = false, at = null;
+    // everything that touches the zone travels with it (as a Blueprint frame carries its contents)
+    const mem = membersOf(z);
+    const f0 = free();
+    const mWraps = [...mem.msgs].filter((id) => f0.pos[id]).map((id) => ({ id, n: items.get(id)?.closest('.vr-fv-item'), p: f0.pos[id] })).filter((q) => q.n);
+    const cMoves = [...mem.cards].map((id) => ({ id, n: cardEls.get(id), c: f0.cards.find((c) => c.id === id) })).filter((q) => q.n && q.c);
     track((ev) => {
       const p = local(ev);
       if (!moved && Math.hypot(p.x - start.x, p.y - start.y) < 3) return;
       moved = true;
       at = { x: Math.round(z.x + p.x - start.x), y: clampY(z.y + p.y - start.y) };
+      const dx = at.x - z.x, dy = at.y - z.y;
       node.style.left = `${at.x}px`; node.style.top = `${at.y}px`;
+      for (const q of mWraps) { q.n.style.left = `${q.p.x + dx}px`; q.n.style.top = `${Math.max(0, q.p.y + dy)}px`; }
+      for (const q of cMoves) { q.n.style.left = `${q.c.x + dx}px`; q.n.style.top = `${Math.max(0, q.c.y + dy)}px`; }
+      draw();
       autoScroll(ev);
-    }, () => { if (moved && at) { eatClick(); patchZone(z.id, { ...at, members: undefined }); } });
+    }, () => {
+      if (!moved || !at) return;
+      eatClick();
+      const dx = at.x - z.x, dy = at.y - z.y;
+      const f = free();
+      const pos = { ...f.pos };
+      for (const q of mWraps) pos[q.id] = { x: Math.round(q.p.x + dx), y: Math.round(Math.max(0, q.p.y + dy)) };
+      const ids = new Set(cMoves.map((q) => q.id));
+      save({
+        pos,
+        cards: f.cards.map((c) => (ids.has(c.id) ? { ...c, x: Math.round(c.x + dx), y: Math.round(Math.max(0, c.y + dy)) } : c)),
+        zones: (f.zones || []).map((q) => (q.id === z.id ? { ...q, ...at, members: undefined } : q)),
+      });
+    });
   }
   function sizeZone(e, node, z, dir) {
     const start = local(e);
@@ -583,6 +746,7 @@ export function mountFreeView(o) {
     const row = (ic, label, fn, on) => h('button', { type: 'button', class: ['tool-opt wide', on && 'is-on'], onclick: () => { closeFloating(); fn(); } }, icon(ic, 18), h('span', {}, label));
     popover(anchor, h('div', { class: 'pop' }, h('div', { class: 'opt-col' },
       o.media ? row('image', 'Image (U)', () => addImage()) : null,
+      row('embed', 'Video or embed (link)', () => askEmbed()),
       zonesOn && o.library ? row('layers', 'Library — Zone Cubes (B)', () => openLib()) : null,
       zonesOn ? row('lasso', 'Lasso select (Q)', () => setTool('lasso'), tool === 'lasso') : null,
       row('grid', gridOn ? 'Hide dot grid (G)' : 'Show dot grid (G)', () => setGrid(!gridOn), gridOn),
@@ -613,7 +777,7 @@ export function mountFreeView(o) {
   function groupResize(e, dir, u) {
     if (e.button !== 0) return;
     e.preventDefault(); e.stopPropagation();
-    const zoned = zonedMap();
+    const zoned = lockMap();
     const ax = dir.includes('w') ? u.x + u.w : u.x, ay = dir.includes('n') ? u.y + u.h : u.y; // the opposite corner stays put
     const msgs = [...sel.msgs].filter((id) => !zoned.has(id)).map((id) => { const wrap = pullOut(id); return wrap ? { id, wrap, x0: wrap.offsetLeft, y0: wrap.offsetTop, w0: wrap.offsetWidth, h0: wrap.offsetHeight } : null; }).filter(Boolean);
     const cards = [...sel.cards].filter((id) => !zoned.has(id)).map((id) => ({ id, node: cardEls.get(id) })).filter((c) => c.node).map((c) => {
@@ -723,7 +887,7 @@ export function mountFreeView(o) {
     const f = free(), W = wall();
     const mv = (o2, w = 0) => ({ ...o2, x: Math.round(Math.min(o2.x + dx, W - w)), y: Math.round(Math.max(0, o2.y + dy)) });
     const pos = { ...f.pos };
-    const zm = zonedMap();
+    const zm = lockMap();
     for (const id of sel.msgs) if (pos[id] && !zm.has(id)) pos[id] = mv(pos[id], rectOf(id)?.w || 0);
     save({
       pos,
@@ -762,7 +926,7 @@ export function mountFreeView(o) {
   }
   async function deleteSel() {
     // Protected (zoned) items are never deleted, batch or not.
-    const zm = zonedMap();
+    const zm = lockMap();
     const held = [...sel.msgs, ...sel.cards].filter((id) => zm.has(id));
     if (held.length) { held.forEach((id) => { sel.msgs.delete(id); sel.cards.delete(id); }); lockedMsg(zm.get(held[0])); paintSel(); if (!selCount()) return; }
     // Where items can't be deleted from here (tiles and variables), Delete clears only notes and shapes.
@@ -1053,7 +1217,7 @@ export function mountFreeView(o) {
     const f = free();
     let moved = false;
     let msgs = []; // { id, wrap, x0, y0 }
-    const zoned = zonedMap(); // protected items stay where they are
+    const zoned = lockMap();
     const cards = [...sel.cards].filter((id) => !zoned.has(id)).map((id) => ({ id, node: cardEls.get(id) })).filter((c) => c.node).map((c) => ({ ...c, x0: c.node.offsetLeft, y0: c.node.offsetTop }));
     const shapes = f.shapes.filter((q) => sel.shapes.has(q.id));
     let dx = 0, dy = 0;
@@ -1268,6 +1432,9 @@ export function mountFreeView(o) {
     // Finish any note being typed first (the drags below hold focus still, so it wouldn't blur itself).
     const ae = document.activeElement;
     if (ae?.isContentEditable && world.contains(ae) && !ae.contains(e.target)) ae.blur();
+    if (e.button === 0 && !e.target.closest('input, textarea, select, [contenteditable="true"]') && document.activeElement !== scroller) { scroller.focus({ preventScroll: true }); setTimeout(() => { if (stage.isConnected && !stage.contains(document.activeElement) && !document.querySelector('.dlg-overlay, .menu, .popover')) scroller.focus({ preventScroll: true }); }, 0); }
+    // Dec 2: a playing embed stops taking the pointer once you press anywhere else
+    if (liveCard && !e.target.closest(`[data-card="${CSS.escape(liveCard)}"]`)) setLive(null);
     if (tool !== 'move' || e.button !== 0 || spaceHeld) return;
     // Controls inside an object do their own thing — except a photo / video, which is the object itself
     // (a click still opens it; a drag moves it).
@@ -1549,8 +1716,9 @@ export function mountFreeView(o) {
       e.preventDefault(); e.stopPropagation();
       menu({ x: e.clientX, y: e.clientY }, [
         clip ? { label: `Paste section “${clip.name}”`, icon: 'copy', onSelect: () => pasteSection(at) } : null,
+        { label: 'Paste here', icon: 'copy', kbd: '⌘V', onSelect: () => pasteFromClipboard(at) },
         { label: 'Draw a zone (Z)', icon: 'frame', onSelect: () => setTool('zone') },
-        o.library ? { label: 'Open Library', icon: 'layers', onSelect: () => openLib() } : null,
+        { label: 'Embed a link…', icon: 'embed', onSelect: () => askEmbed(at) },
       ].filter(Boolean));
       return;
     }
@@ -1566,7 +1734,7 @@ export function mountFreeView(o) {
     ].filter(Boolean));
   });
 
-  stage.addEventListener('keydown', (e) => {
+  function onStageKey(e) {
     if (e.target.closest('input, textarea, [contenteditable="true"], .menu, .popover')) return;
     const k = e.key.toLowerCase();
     const mod = e.ctrlKey || e.metaKey;
@@ -1592,7 +1760,19 @@ export function mountFreeView(o) {
     }
     if (e.key === 'Escape' && (tool !== 'move' || selCount())) { e.preventDefault(); e.stopPropagation(); if (tool !== 'move') setTool('move'); else clearSel(); }
     else if ((e.key === 'Delete' || e.key === 'Backspace') && selCount()) { e.preventDefault(); e.stopPropagation(); deleteSel(); }
-  });
+  }
+  stage.addEventListener('keydown', onStageKey);
+  // Dec 2 — as on a Blueprint, the canvas under the pointer takes its keys and Ctrl+V even when nothing has
+  // focus (a repaint after a save, or a click on the chat beside it, can leave focus on the page itself).
+  const idleFocus = () => { const a = document.activeElement; return !a || a === document.body || a === document.documentElement; };
+  const onWinKey = (e) => {
+    if (!stage.isConnected || !idleFocus() || !stage.matches(':hover') || o.preview) return;
+    if (document.querySelector('.dlg-overlay, .menu, .popover')) return;
+    onStageKey(e);
+  };
+  window.addEventListener('keydown', onWinKey);
+  const onWinPaste = (e) => { if (stage.isConnected && idleFocus() && stage.matches(':hover') && !o.preview) onStagePaste(e); };
+  document.addEventListener('paste', onWinPaste);
   scroller.addEventListener('scroll', () => scrollMem.set(x.id, { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom }), { passive: true });
   const ro = new ResizeObserver(() => { if (!busy) { applyFit(); size(); draw(); } });
   ro.observe(scroller);
@@ -1612,7 +1792,7 @@ export function mountFreeView(o) {
     scroller,
     tools,
     busy: () => busy,
-    zoned: () => zonedMap(),
+    zoned: () => lockMap(),
     // Nov 27: fit everything into the view by changing the zoom only — nothing moves, nothing is saved.
     fit() {
       const bw = board.offsetWidth, bh = board.offsetHeight;
@@ -1636,6 +1816,6 @@ export function mountFreeView(o) {
       setTool(tool);
       requestAnimationFrame(() => { size(); scroller.scrollLeft = (keep.left + L) * zoom; scroller.scrollTop = atEnd ? scroller.scrollHeight : keep.top * zoom; });
     },
-    destroy() { ro.disconnect(); undock?.(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); },
+    destroy() { ro.disconnect(); undock?.(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); window.removeEventListener('keydown', onWinKey); document.removeEventListener('paste', onWinPaste); },
   };
 }

@@ -106,6 +106,14 @@ export function mountFreeView(o) {
   const cardEls = new Map(); // card id → element
   let flow = null;
   let L = 0; // how far the canvas extends past the column's left edge
+  // Dec 4 — an open canvas like a Blueprint's: there's always at least a screenful of canvas past the content on
+  // every side, at any zoom, and panning toward an edge adds more (it never stops or snaps back). Zones sit on
+  // the canvas; they don't define its edges. T is the room above the content, as L is the room to its left.
+  let T = 0;
+  const ext = { l: 0, r: 0, t: 0, b: 0 }; // canvas added by panning past the edges (this session)
+  let cBot = 0; // bottom of the content (board space, below T)
+  let cBox = { x0: 0, y0: 0, x1: 1, y1: 1 }; // the content's bounds in world space (for Fit)
+  const padV = () => Math.ceil(Math.max(scroller.clientWidth || 0, scroller.clientHeight || 0, 640) / zoom);
 
   /* ---------------- build ---------------- */
   function build() {
@@ -218,6 +226,7 @@ export function mountFreeView(o) {
       node = h('div', { class: ['vr-fv-note', k === 'text' && 'is-text', c.h && 'is-sized'], 'data-card': c.id, style: { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || (k === 'text' ? TEXT_W : NOTE_W)}px`, ...(c.h ? { minHeight: `${c.h}px` } : {}) } },
         k === 'note' ? h('span', { class: 'vr-fv-note-tag' }, 'NOTE') : null, text);
       node.addEventListener('dblclick', (e) => { e.stopPropagation(); editCard(node, c.id); });
+      addPlay(node, c.id);
     }
     addHandles(node, {
       // Text (Nov 22): pulling a corner grows the letters with the box; edges just re-wrap it.
@@ -240,7 +249,8 @@ export function mountFreeView(o) {
       const label = k === 'img' ? 'image' : k === 'text' ? 'text' : k === 'embed' ? (c.provider || 'embed') : k === 'video' ? 'video' : k === 'link' ? 'link' : 'note';
       const href = MEDIA_KINDS.has(k) ? safeLink(c.url || c.src) : null;
       menu({ x: e.clientX, y: e.clientY }, many ? selItems() : [
-        k === 'embed' || k === 'video' ? { label: liveCard === c.id ? 'Stop interacting' : (k === 'video' || /YouTube|Vimeo|Loom|Streamable|TikTok|Twitch/.test(c.provider || '') ? 'Play' : 'Interact'), icon: 'play', kbd: 'Dbl-click', onSelect: () => setLive(liveCard === c.id ? null : c.id) } : null,
+        o.onPlay && o.playable?.(c.id) ? { label: 'Play', icon: 'play', onSelect: () => o.onPlay(c.id) } : null,
+        k === 'embed' || k === 'video' ? { label: liveCard === c.id ? 'Stop interacting' : (k === 'video' || /YouTube|Vimeo|Loom|Streamable|TikTok|Twitch/.test(c.provider || '') ? (o.onPlay && o.playable?.(c.id) ? 'Play in the card' : 'Play') : 'Interact'), icon: 'play', kbd: 'Dbl-click', onSelect: () => setLive(liveCard === c.id ? null : c.id) } : null,
         href ? { label: 'Open the original', icon: 'external', onSelect: () => window.open(href, '_blank', 'noopener,noreferrer') } : null,
         href ? { label: 'Copy link', icon: 'link', onSelect: async () => { try { await navigator.clipboard.writeText(href); toast('Link copied.', { ms: 1200 }); } catch {} } } : null,
         k !== 'img' && !MEDIA_KINDS.has(k) ? { label: `Edit ${label}`, icon: 'edit', onSelect: () => editCard(node, c.id) } : null,
@@ -269,6 +279,12 @@ export function mountFreeView(o) {
       if (v) { v.controls = on; if (!on && !v.paused) v.pause(); }
     }
   }
+  // Dec 4 — Play opens the Variable's shared player (upper half). It works on locked Zone objects too: playing
+  // doesn't enter Edit mode or unlock anything.
+  function addPlay(node, id) {
+    if (!o.onPlay || !o.playable?.(id)) return;
+    node.append(h('button', { type: 'button', class: 'vr-play-btn', 'aria-label': 'Play the video', title: 'Play', onclick: (e) => { e.stopPropagation(); o.onPlay(id); } }, icon('play', 16)));
+  }
   function mediaCard(c, k) {
     const style = { left: `${c.x}px`, top: `${c.y}px`, width: `${c.w || (k === 'link' ? LINK_W : 560)}px`, ...(k !== 'link' && c.h ? { height: `${c.h}px` } : {}) };
     const href = safeLink(c.url || c.src);
@@ -283,6 +299,7 @@ export function mountFreeView(o) {
           h('div', { class: ['lk-title', c.desc && 'has-desc'] }, c.title || href || 'Link'),
           c.desc ? h('div', { class: 'lk-desc' }, c.desc) : null,
           href ? h('a', { class: 'lk-open', href, target: '_blank', rel: 'noopener noreferrer' }, 'Open', icon('external', 13)) : null));
+      addPlay(node, c.id);
       return node;
     }
     let media;
@@ -321,6 +338,7 @@ export function mountFreeView(o) {
       h('span', { class: 'vr-fv-badge' }, k === 'video' ? 'Video' : (c.provider || 'Embed')),
       open);
     node.addEventListener('dblclick', (e) => { if (e.target.closest('a')) return; e.stopPropagation(); setLive(c.id); });
+    addPlay(node, c.id);
     return node;
   }
   // A link → the right object, placed with its middle at `at` (the view's middle by default).
@@ -472,15 +490,8 @@ export function mountFreeView(o) {
   function zoneEl(z) {
     const n = h('div', { class: ['vr-zone', ZONE_EDIT.has(z.id) && 'is-editing'], 'data-zone': z.id, style: { left: `${z.x}px`, top: `${z.y}px`, width: `${z.w}px`, height: `${z.h}px`, '--zc': z.color || ZONE_COLORS[0] } });
     const label = h('div', { class: 'vr-zone-label' },
-      h('span', { class: 'vr-zone-name', title: 'Drag to move the zone · double-click to rename' }, z.name || 'Zone'),
-      h('span', { class: 'vr-zone-ctl' },
-        (() => { const on = ZONE_EDIT.has(z.id); const b = zbtn('edit', on ? 'Done editing (locks the contents)' : 'Edit what’s inside', () => setZoneEdit(z, !ZONE_EDIT.has(z.id))); b.classList.add('vr-zone-editbtn'); b.classList.toggle('is-on', on); b.setAttribute('aria-pressed', String(on)); return b; })(),
-        zbtn('type', 'Rename', () => renameZone(z)),
-        zbtn('textColor', 'Color', (b) => colorPicker(b, z.color, (c) => patchZone(z.id, { color: c }))),
-        zbtn('play', 'Present', () => presentZone(z)),
-        zbtn('download', 'Export', () => exportSection(cubeOf(z))),
-        zbtn('layers', 'Capture Zone (move it to the Library)', () => captureZone(z)),
-        zbtn('close', 'Remove the zone (keeps what’s inside)', () => removeZone(z))));
+      // Dec 4: only the name on the canvas — every Zone action is in its right-click menu
+      h('span', { class: 'vr-zone-name', title: 'Drag to move the zone · right-click for its menu' }, z.name || 'Zone'));
     n.append(label);
     label.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) renameZone(z); });
     label.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('button')) return; e.preventDefault(); e.stopPropagation(); if (!o.preview) reportZone(z); moveZone(e, n, z); });
@@ -491,7 +502,7 @@ export function mountFreeView(o) {
       n.append(hd);
     }
     n.addEventListener('contextmenu', (e) => {
-      if (!e.target.closest('.vr-zone-label, .vr-zone-h')) return;
+      if (e.defaultPrevented) return;
       e.preventDefault(); e.stopPropagation();
       zoneMenu({ x: e.clientX, y: e.clientY }, z);
     });
@@ -502,7 +513,7 @@ export function mountFreeView(o) {
     const n = membersOf(z);
     menu(at, [
       { header: `${z.name} · ${n.msgs.size + n.cards.size} item${n.msgs.size + n.cards.size === 1 ? '' : 's'}` },
-      { label: ZONE_EDIT.has(z.id) ? 'Done editing (lock contents)' : 'Edit what’s inside', icon: 'edit', onSelect: () => setZoneEdit(z, !ZONE_EDIT.has(z.id)) },
+      { label: ZONE_EDIT.has(z.id) ? 'Exit Edit mode (lock contents)' : 'Edit mode', icon: 'edit', onSelect: () => setZoneEdit(z, !ZONE_EDIT.has(z.id)) },
       { label: 'Rename…', icon: 'type', onSelect: () => renameZone(z) },
       { label: 'Color…', icon: 'textColor', onSelect: () => colorPicker(at, z.color, (c) => patchZone(z.id, { color: c })) },
       { label: 'Present', icon: 'play', onSelect: () => presentZone(z) },
@@ -810,7 +821,7 @@ export function mountFreeView(o) {
       zonesOn && o.library ? row('layers', 'Library — Zone Cubes (B)', () => openLib()) : null,
       zonesOn ? row('lasso', 'Lasso select (Q)', () => setTool('lasso'), tool === 'lasso') : null,
       row('grid', gridOn ? 'Hide dot grid (G)' : 'Show dot grid (G)', () => setGrid(!gridOn), gridOn),
-      row('home', 'Back to the start', () => scroller.scrollTo({ left: L * zoom, top: 0, behavior: 'smooth' })),
+      row('home', 'Back to the start', () => scroller.scrollTo({ left: L * zoom, top: T * zoom, behavior: 'smooth' })),
       resetB.disabled ? null : row('list', `Everything back to ${home}`, () => resetAll()))), flyOpts());
   }
   // Nov 29 — several things selected (Select All too): one box around all of them. Dragging one of its corners
@@ -1031,7 +1042,7 @@ export function mountFreeView(o) {
   //    to its true edge and grows to the right as well as the left.
   //  · Inside a chat the wall is the chat's right edge at every zoom: it's worked out in board space from
   //    the visible width, so zooming out can't let anything slide past it.
-  const openRight = !!o.openRight;
+  const openRight = true; // Dec 4: no wall in chats either — the canvas is open on every side (was !!o.openRight)
   // Nov 26: the wall no longer moves with zoom. It used to be "what's visible ÷ zoom", so zooming in pulled
   // the wall left, squeezed the column and pushed objects in to fit — and the layout stayed rearranged after
   // zooming back out. Now zoom only changes what you see; objects keep their places and go off-screen,
@@ -1042,15 +1053,15 @@ export function mountFreeView(o) {
     if (!o.autoFit) return;
     const k = fitOf();
     if (Math.abs(k - fitK) < 0.01) return;
-    const keep = { left: scroller.scrollLeft / zoom, top: scroller.scrollTop / zoom };
+    const keep = { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom - T };
     fitK = k;
     zoom = Math.min(ZMAX * fitK, Math.max(ZMIN, userZ * fitK));
     fitSizer(); size(); draw();
-    scroller.scrollLeft = keep.left * zoom; scroller.scrollTop = keep.top * zoom;
+    scroller.scrollLeft = (keep.left + L) * zoom; scroller.scrollTop = (keep.top + T) * zoom;
   }
   const wall = () => (openRight ? Infinity : visW()); // the right edge nothing passes
   function viewCenter() {
-    return { x: (scroller.scrollLeft + scroller.clientWidth / 2) / zoom - L, y: (scroller.scrollTop + scroller.clientHeight / 2) / zoom };
+    return { x: (scroller.scrollLeft + scroller.clientWidth / 2) / zoom - L, y: (scroller.scrollTop + scroller.clientHeight / 2) / zoom - T };
   }
   function rectOf(id) {
     const card = cardEls.get(id);
@@ -1074,25 +1085,39 @@ export function mountFreeView(o) {
         if (n.offsetLeft + w > V) n.style.left = `${V - w}px`;
       }
     }
-    let minX = 0, maxX = 0, hgt = scroller.clientHeight / zoom;
-    for (const n of nodes) { minX = Math.min(minX, n.offsetLeft); maxX = Math.max(maxX, n.offsetLeft + n.offsetWidth); hgt = Math.max(hgt, n.offsetTop + n.offsetHeight + 160); }
-    for (const k of free().ink) for (const [px, py] of k.pts) { minX = Math.min(minX, px); maxX = Math.max(maxX, px); hgt = Math.max(hgt, py + 80); }
-    for (const raw of free().shapes) { const sh = shapeOf(raw); minX = Math.min(minX, sh.x); maxX = Math.max(maxX, sh.x + sh.w); hgt = Math.max(hgt, sh.y + sh.h + 80); }
-    for (const n of world.querySelectorAll('.vr-zone, .vr-embed')) { minX = Math.min(minX, n.offsetLeft); maxX = Math.max(maxX, n.offsetLeft + n.offsetWidth); hgt = Math.max(hgt, n.offsetTop + n.offsetHeight + 80); }
-    hgt = Math.max(hgt, flow.offsetHeight + 24);
-    // Open on the right (grid): the canvas reaches past the furthest object; a chat stops at its wall.
-    const W = openRight ? Math.max(V, flow.offsetWidth, Math.ceil(maxX + LEFT_PAD)) : V;
-    const nextL = minX < 0 ? Math.ceil(-minX + LEFT_PAD) : 0;
+    let minX = 0, maxX = 0, minY = 0, hgt = 0;
+    for (const n of nodes) { minX = Math.min(minX, n.offsetLeft); maxX = Math.max(maxX, n.offsetLeft + n.offsetWidth); minY = Math.min(minY, n.offsetTop); hgt = Math.max(hgt, n.offsetTop + n.offsetHeight); }
+    for (const k of free().ink) for (const [px, py] of k.pts) { minX = Math.min(minX, px); maxX = Math.max(maxX, px); minY = Math.min(minY, py); hgt = Math.max(hgt, py); }
+    for (const raw of free().shapes) { const sh = shapeOf(raw); minX = Math.min(minX, sh.x); maxX = Math.max(maxX, sh.x + sh.w); minY = Math.min(minY, sh.y); hgt = Math.max(hgt, sh.y + sh.h); }
+    for (const n of world.querySelectorAll('.vr-zone, .vr-embed')) { minX = Math.min(minX, n.offsetLeft); maxX = Math.max(maxX, n.offsetLeft + n.offsetWidth); minY = Math.min(minY, n.offsetTop); hgt = Math.max(hgt, n.offsetTop + n.offsetHeight); }
+    hgt = Math.max(hgt, flow.offsetHeight);
+    cBot = hgt;
+    cBox = { x0: minX, y0: minY, x1: Math.max(flow.offsetWidth, maxX, minX + 1), y1: Math.max(hgt, minY + 1) };
+    // Dec 4: open on every side — at least a screenful of canvas past the content each way (more after panning there).
+    const P = padV();
+    const W = Math.max(V, flow.offsetWidth, Math.ceil(maxX)) + P + ext.r;
+    hgt = Math.ceil(Math.max(hgt + P + ext.b, scroller.clientHeight / zoom));
+    const nextL = Math.ceil(-minX + LEFT_PAD + P + ext.l);
+    const nextT = Math.ceil(-minY + P + ext.t);
     if (nextL !== L) {
       const d = nextL - L;
       L = nextL;
       world.style.left = `${L}px`;
       board.style.width = `${W + L}px`;
-      fitSizer(W + L, hgt);
+      fitSizer(W + L, hgt + T);
       scroller.scrollLeft += d * zoom; // the view stays where it was while the canvas grows left
     } else board.style.width = `${W + L}px`;
-    board.style.height = `${hgt}px`;
-    fitSizer(W + L, hgt);
+    if (nextT !== T) {
+      const d = nextT - T;
+      T = nextT;
+      world.style.top = `${T}px`;
+      board.style.height = `${hgt + T}px`;
+      fitSizer(W + L, hgt + T);
+      scroller.scrollTop += d * zoom; // …and while it grows upward
+    }
+    board.style.height = `${hgt + T}px`;
+    board.style.backgroundPosition = `${L}px ${T}px`; // the dot grid stays put under the objects
+    fitSizer(W + L, hgt + T);
     world.style.height = `${hgt}px`;
     svg.setAttribute('width', W); svg.setAttribute('height', hgt);
     tools.classList.toggle('is-scroll', tools.scrollHeight > stage.clientHeight - 16); // short panels: the rail scrolls
@@ -1401,12 +1426,12 @@ export function mountFreeView(o) {
     const r = scroller.getBoundingClientRect();
     const ko = r.width / (scroller.offsetWidth || 1) || 1; // the Space's own zoom around us
     const px = (cx - r.left) / ko, py = (cy - r.top) / ko;
-    const bx = (scroller.scrollLeft + px) / zoom, by = (scroller.scrollTop + py) / zoom;
+    const bx = (scroller.scrollLeft + px) / zoom - L, by = (scroller.scrollTop + py) / zoom - T; // world space
     zoom = next;
     fitSizer();
-    size(); draw(); // the wall is re-measured at the new zoom
-    scroller.scrollLeft = bx * zoom - px;
-    scroller.scrollTop = by * zoom - py;
+    size(); draw(); // the room around the content is re-measured at the new zoom
+    scroller.scrollLeft = (bx + L) * zoom - px;
+    scroller.scrollTop = (by + T) * zoom - py;
     userZ = zoom / fitK;
     store.set(`vr.fv.zoom.${x.id}`, Math.round(userZ * 1000) / 1000);
     paintZoom();
@@ -1783,8 +1808,23 @@ export function mountFreeView(o) {
     else save({ ink: free().ink.filter((k) => k.id !== g.dataset.ink) });
   }
 
+  // Dec 4 — a still right-click anywhere in a Zone opens the Zone's menu (a right-drag only pans: the pan eats the
+  // menu). In Edit mode, objects inside keep their own menus.
+  function zoneAt(p) {
+    let best = null;
+    for (const z of free().zones || []) if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h && (!best || z.w * z.h < best.w * best.h)) best = z;
+    return best;
+  }
+  board.addEventListener('contextmenu', (e) => {
+    if (!zonesOn || e.defaultPrevented) return;
+    const z = zoneAt(local(e));
+    if (!z) return;
+    if (ZONE_EDIT.has(z.id) && e.target.closest(`${ITEM}[data-id], .vr-fv-item, .vr-fv-note, .vr-embed, [data-shape], [data-link], [data-ink]`)) return;
+    e.preventDefault(); e.stopPropagation();
+    zoneMenu({ x: e.clientX, y: e.clientY }, z);
+  }, true);
   // Right-click an object: its own options (the item's own menu still wins where it has one).
-  world.addEventListener('contextmenu', (e) => {
+  board.addEventListener('contextmenu', (e) => {
     const row = e.target.closest(`${ITEM}[data-id]`);
     if (!row && zonesOn && !e.defaultPrevented && !e.target.closest('.vr-fv-note, .vr-zone-label, .vr-embed, [data-shape], [data-link], [data-ink]')) {
       // Empty canvas: paste a copied section, open the Library.
@@ -1850,7 +1890,23 @@ export function mountFreeView(o) {
   window.addEventListener('keydown', onWinKey);
   const onWinPaste = (e) => { if (stage.isConnected && idleFocus() && stage.matches(':hover') && !o.preview) onStagePaste(e); };
   document.addEventListener('paste', onWinPaste);
-  scroller.addEventListener('scroll', () => scrollMem.set(x.id, { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom }), { passive: true });
+  // Dec 4: pan toward an edge and the canvas keeps going — another screenful is added before you reach it.
+  let growRaf = 0;
+  function growEdges() {
+    growRaf = 0;
+    const m = Math.max(80, scroller.clientWidth * 0.25), P = padV();
+    let grew = false;
+    if (scroller.scrollLeft < m) { ext.l += P; grew = true; }
+    if (scroller.scrollTop < m) { ext.t += P; grew = true; }
+    if (scroller.scrollWidth - scroller.scrollLeft - scroller.clientWidth < m) { ext.r += P; grew = true; }
+    if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < m) { ext.b += P; grew = true; }
+    if (grew) { size(); draw(); }
+  }
+  scroller.addEventListener('scroll', () => {
+    scrollMem.set(x.id, { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom - T });
+    if (!growRaf) growRaf = requestAnimationFrame(growEdges);
+  }, { passive: true });
+  const endTop = () => Math.max(T * zoom, (T + cBot + 24) * zoom - scroller.clientHeight); // the last message in view (never above the top)
   const ro = new ResizeObserver(() => { if (!busy) { applyFit(); size(); draw(); } });
   ro.observe(scroller);
 
@@ -1860,8 +1916,8 @@ export function mountFreeView(o) {
     applyFit();
     size();
     const m = scrollMem.get(x.id);
-    if (m) { scroller.scrollLeft = (m.left + L) * zoom; scroller.scrollTop = m.top * zoom; }
-    else { scroller.scrollLeft = L * zoom; if (!o.top) scroller.scrollTop = scroller.scrollHeight; }
+    if (m) { scroller.scrollLeft = (m.left + L) * zoom; scroller.scrollTop = (m.top + T) * zoom; }
+    else { scroller.scrollLeft = L * zoom; scroller.scrollTop = o.top ? T * zoom : Math.max(T * zoom, endTop()); }
   });
 
   return {
@@ -1873,11 +1929,13 @@ export function mountFreeView(o) {
     setTool: (t) => { setTool(t); scroller.focus({ preventScroll: true }); },
     // Nov 27: fit everything into the view by changing the zoom only — nothing moves, nothing is saved.
     fit() {
-      const bw = board.offsetWidth, bh = board.offsetHeight;
+      // Dec 4: fit the content, not the canvas (the canvas is open, so it's always bigger than what's on it)
+      const bw = cBox.x1 - cBox.x0 + 48, bh = cBox.y1 - cBox.y0 + 48;
       if (!bw || !bh || !scroller.clientWidth || !scroller.clientHeight) return;
       zoom = Math.max(0.04, Math.min(1, Math.min(scroller.clientWidth / bw, scroller.clientHeight / bh) * 0.98));
       fitSizer(); size(); draw();
-      scroller.scrollLeft = 0; scroller.scrollTop = 0;
+      scroller.scrollLeft = Math.max(0, (L + cBox.x0 + (cBox.x1 - cBox.x0) / 2) * zoom - scroller.clientWidth / 2);
+      scroller.scrollTop = Math.max(0, (T + cBox.y0 + (cBox.y1 - cBox.y0) / 2) * zoom - scroller.clientHeight / 2);
     },
     openLibrary: () => openLib(),
     // Nov 28: a message dragged in from the chat dock lands where it was dropped (the bubble itself moves).
@@ -1890,7 +1948,7 @@ export function mountFreeView(o) {
     focusZone(id) {
       const z = (free().zones || []).find((q) => q.id === id);
       if (!z) return false;
-      const cx = (z.x + L + z.w / 2) * zoom, cy = (z.y + z.h / 2) * zoom;
+      const cx = (z.x + L + z.w / 2) * zoom, cy = (z.y + T + z.h / 2) * zoom;
       scroller.scrollTo({ left: Math.max(0, cx - scroller.clientWidth / 2), top: Math.max(0, cy - scroller.clientHeight / 2), behavior: 'smooth' });
       const n = zoneLayer.querySelector(`[data-zone="${CSS.escape(id)}"]`);
       if (n) { n.classList.remove('is-flash'); void n.offsetWidth; n.classList.add('is-flash'); }
@@ -1898,12 +1956,12 @@ export function mountFreeView(o) {
     },
     zones: () => (free().zones || []).map((z) => ({ id: z.id, name: z.name || 'Zone', color: z.color || ZONE_COLORS[0], n: (z.members || []).length, editing: ZONE_EDIT.has(z.id) })),
     update(next) {
-      const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40;
+      const atEnd = Math.abs(endTop() - scroller.scrollTop) < 40;
       x = next;
-      const keep = { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom };
+      const keep = { left: scroller.scrollLeft / zoom - L, top: scroller.scrollTop / zoom - T };
       build();
       setTool(tool);
-      requestAnimationFrame(() => { size(); scroller.scrollLeft = (keep.left + L) * zoom; scroller.scrollTop = atEnd ? scroller.scrollHeight : keep.top * zoom; });
+      requestAnimationFrame(() => { size(); scroller.scrollLeft = (keep.left + L) * zoom; scroller.scrollTop = atEnd ? endTop() : (keep.top + T) * zoom; });
     },
     destroy() { ro.disconnect(); undock?.(); window.removeEventListener('keydown', onSpace, true); window.removeEventListener('keyup', onSpace, true); window.removeEventListener('keydown', onWinKey); document.removeEventListener('paste', onWinPaste); },
   };

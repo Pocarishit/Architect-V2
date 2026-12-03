@@ -94,7 +94,7 @@ export async function askSource(current = '') {
 }
 
 // w: widget helper (w.current(), w.live(patch), w.me, w.tools, w.setTitle)
-export function mountRadio(body, el, w) {
+export function mountRadio(body, el, w, opts = {}) { // Dec 4: opts.kami === false → Kami's radio commands skip it
   const me = w.me || {};
   let player = null, ready = false, tunedIn = false, destroyed = false;
   let gen = 0;                  // each (re)build of the YouTube player; stale ones bail out
@@ -673,9 +673,11 @@ export function mountRadio(body, el, w) {
     else if (op === 'now' || op === 'status') say(`${playingNow ? 'Playing' : 'Paused on'} “${songName(st().vid || currentPos().vid)}”`);
     else { d.handled = false; }
   };
-  window.addEventListener('architect:kami-radio', onKami);
+  if (opts.kami !== false) window.addEventListener('architect:kami-radio', onKami);
 
   return {
+    // Dec 4 (Variables' player): a press from outside the frame — you take the aux, as with Radio's own controls.
+    take(patch) { tunedIn = true; if (!ready) { wantPlay = true; return; } act(patch); },
     update(next) {
       const key = keyOf(next);
       if (next.src && key !== builtFor) {

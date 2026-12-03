@@ -466,7 +466,7 @@ export function mountSpace(root) {
     const flyOrAdd = (kind, test) => () => { if (!fly(widget(kind, test))) addWidget(kind); };
     return {
       path: { icon: 'toPaths', label: 'Path', run: flyOrAdd('path', (e) => e.owner === me.id) },
-      ideas: { icon: 'spark', label: 'Ideas', run: flyOrAdd('fleeting') },
+      ideas: { icon: 'spark', label: 'Moments', run: flyOrAdd('fleeting') }, // Dec 4: this was always Fleeting Moments
       variables: { icon: 'users', label: 'Variables', run: flyOrAdd('variables') },
       blueprints: { icon: 'frame', label: 'Blueprints', run: flyOrAdd('blueprints') },
       chat: { icon: 'chat', label: 'Chat', run: flyOrAdd('chat') },

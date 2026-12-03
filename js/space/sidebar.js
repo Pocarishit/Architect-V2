@@ -496,7 +496,9 @@ export function mountSidebar(ctx) {
     const acct = () => S().get() || { sections: null, entries: [] };
     const sections = () => acct().sections || [];
     const entries = () => acct().entries || [];
-    const tops = () => (mine().sections || []).filter((s) => !s.parent);
+    // Dec 4: the Organs space can no longer be opened or created from here. Its record and the Organ chats stay
+    // on your account untouched — it's only left out of the space list.
+    const tops = () => (mine().sections || []).filter((s) => !s.parent && !s.organs);
     const kids = (id) => sections().filter((s) => s.parent === id);
     const entriesIn = (id) => entries().filter((e) => e.section === id);
     const secById = (id) => sections().find((s) => s.id === id);
@@ -519,7 +521,7 @@ export function mountSidebar(ctx) {
       try { chatCtl?.destroy?.(); } catch {}
       chatHost.replaceChildren();
       chatKey = key;
-      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S(), onZones: () => { paintZones(); } });
+      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S(), onZones: () => { paintZones(); }, liveEditor: () => { try { return ctx.editor?.() || null; } catch { return null; } } });
       return chatCtl;
     }
     const side = h('aside', { class: 'sbv-side' });
@@ -690,7 +692,7 @@ export function mountSidebar(ctx) {
       const byId = new Map(all.map((x) => [x.id, x]));
       const queue = ids.map((id) => byId.get(id)).filter(Boolean);
       // the top-level sections trade places; subsections and every section's content stay exactly as they are
-      const next = all.map((x) => (!x.parent ? queue.shift() || x : x));
+      const next = all.map((x) => (!x.parent && !x.organs ? queue.shift() || x : x)); // a hidden Organs space keeps its slot
       myVarsSource.set({ sections: next });
       paintTop();
     }
@@ -700,7 +702,6 @@ export function mountSidebar(ctx) {
       e.preventDefault();
       menu({ x: e.clientX, y: e.clientY }, [
         { label: 'New space…', icon: 'plus', onSelect: newCategory },
-        tops().some((x) => x.organs) ? null : { label: 'New Organs space…', icon: 'spark', onSelect: newOrgans },
         '-', undoItem(),
       ].filter(Boolean));
     });
@@ -717,51 +718,28 @@ export function mountSidebar(ctx) {
     let chatPop = null;
     function closeChatPop() { chatPop?.remove(); chatPop = null; window.removeEventListener('pointerdown', popOutside, true); }
     function popOutside(e) { if (chatPop && !chatPop.contains(e.target) && !e.target.closest('.sbv-spacepick')) closeChatPop(); }
-    function openChatPop(anchor) {
-      if (chatPop) { closeChatPop(); return; }
-      const r = anchor.getBoundingClientRect();
-      chatPop = h('div', { class: 'sbv-chatpop', role: 'dialog', 'aria-label': 'Choose a chat', style: { left: `${Math.round(r.left)}px`, top: `${Math.round(r.bottom + 6)}px`, width: `${Math.max(260, Math.round(side.getBoundingClientRect().width || 0) - 8)}px` } },
-        h('div', { class: 'sbv-chatpop-head' }, h('span', {}, isForeign() ? (foreignItem()?.data?.name || 'Shared') : (curSpace()?.name || 'Variables')),
-          !isOrgans() && rootId() ? h('button', { type: 'button', class: 'sbv-chatpop-new', onclick: () => { adding = { parent: rootId() }; paintList(); } }, icon('plus', 12), h('span', {}, 'New chat')) : null),
-        list);
-      chatPop.addEventListener('click', (e) => { const row = e.target.closest('.sbv-row[data-eid], .sbv-row[data-oid], .sbv-ideas'); if (row && !v._dragged) setTimeout(() => { closeChatPop(); paintSide(); }, 0); });
-      chatPop.addEventListener('contextmenu', (e) => {
-        if (e.target.closest('.sbv-row, .sbv-group, input')) return;
-        e.preventDefault(); catMenu({ x: e.clientX, y: e.clientY }, curSpace());
-      });
-      chatPop.addEventListener('pointerdown', startDrag);
-      document.body.append(chatPop);
-      paintList(true);
-      setTimeout(() => window.addEventListener('pointerdown', popOutside, true), 0);
-    }
-    const zoneBox = h('div', { class: 'sbv-zones', role: 'list', 'aria-label': 'Zones' });
+    // Dec 4 — the Zones hierarchy is docked again, straight under the title row (no popup copy of it). The title
+    // is the Variable (this space) and its selector switches Variables. No + New chat in the navigation: New chat
+    // stays in the right-click menus. Groups, nested entries and the active highlight are the same list as before.
+    const zoneBox = h('div', { class: 'sbv-zones', role: 'navigation', 'aria-label': 'Zones' });
     function paintZones() {
-      if (isOrgans()) { zoneBox.replaceChildren(h('p', { class: 'sbv-hint' }, 'Organ chats have no Zones.')); return; }
-      const zs = chatCtl?.zones?.() || [];
-      if (!open) { zoneBox.replaceChildren(h('p', { class: 'sbv-hint' }, rootId() ? 'Pick a chat above.' : 'Right-click the top bar to add a space.')); return; }
-      zoneBox.replaceChildren(
-        h('div', { class: 'sbv-zones-head' }, 'ZONES'),
-        ...(zs.length ? zs.map((z) => h('button', {
-          type: 'button', role: 'listitem', class: ['sbv-row sbv-zone', z.editing && 'is-editing'], style: { '--zc': z.color }, title: `Go to ${z.name}`,
-          onclick: () => chatCtl?.focusZone?.(z.id),
-        }, h('i', { class: 'sbv-zone-dot' }), h('span', { class: 'sbv-row-name' }, z.name), z.editing ? h('em', { title: 'In Edit mode' }, icon('edit', 11)) : z.n ? h('em', {}, String(z.n)) : null))
-          : [h('p', { class: 'sbv-hint' }, 'No zones yet — press Z on the canvas and drag to draw one.')]));
+      if (!list) return;
+      if (!zoneBox.contains(list)) zoneBox.replaceChildren(h('div', { class: 'sbv-zones-head' }, 'ZONES'), list);
     }
     function paintSide() {
       applyIc(); // this space's own icon size
       v.classList.toggle('is-side-hidden', sideHidden);
+      closeChatPop();
       const sp = curSpace();
-      const openX = open && entries().find((e) => e.id === open);
-      const organ = isOrgans() ? ensureOrgans().chats().find((c) => c.id === ensureOrgans().active()) : null;
-      const name = isOrgans() ? (organ?.name || sp?.name || 'Organs') : (openX?.name || (isForeign() ? (foreignItem()?.data?.name || 'Shared') : (sp?.name || 'Variables')));
-      const pick = h('button', { type: 'button', class: 'sbv-spacepick', title: 'Choose a chat', 'aria-haspopup': 'dialog', onclick: (e) => openChatPop(e.currentTarget),
+      const name = isForeign() ? (foreignItem()?.data?.name || 'Shared') : (sp?.name || 'Variables');
+      const pick = h('button', { type: 'button', class: 'sbv-spacepick', title: 'Switch Variable', 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); catPicker(e.currentTarget); },
         oncontextmenu: (e) => { if (!sp) return; e.preventDefault(); catMenu({ x: e.clientX, y: e.clientY }, sp); },
       }, h('span', {}, name), icon('chevronDown', 14));
       list = list || h('div', { class: 'sbv-list', role: 'list' });
+      paintZones();
       side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick), zoneBox, sizer);
       destroyMini();
       paintList();
-      paintZones();
       paintSideHandle();
     }
     // the slim handle a closed Zones pane leaves at the left edge
@@ -821,7 +799,6 @@ export function mountSidebar(ctx) {
           }, h('span', { class: 'sbv-row-name' }, (c.name || 'Untitled').toUpperCase()), c.anytype_id ? h('em', { title: 'Synced with Anytype' }, icon('anytype', 11)) : null));
         }
         if (!o.chats().length) out.push(h('p', { class: 'sbv-hint' }, o.loaded() ? 'No organs yet.' : 'Loading…'));
-        out.push(h('button', { type: 'button', class: ['sbv-row sbv-ideas', act === 'ideas' && 'is-on'], onclick: () => { o.ideas(true); paintList(); } }, icon('bulb', 13), h('span', {}, 'IDEAS')));
         list.replaceChildren(...out);
         return;
       }
@@ -845,8 +822,7 @@ export function mountSidebar(ctx) {
           onclick: (e) => { e.stopPropagation(); toggleFold(s.id); },
         }, icon(folded.has(s.id) ? 'chevronRight' : 'chevronDown', 12)),
           thumb(s.img),
-          h('span', { class: 'sbv-group-name' }, s.name),
-          h('button', { type: 'button', class: 'sbv-group-add', title: `New chat in ${s.name}`, 'aria-label': `New chat in ${s.name}`, onclick: () => { adding = { parent: s.id }; paintList(); } }, icon('plus', 12)));
+          h('span', { class: 'sbv-group-name' }, s.name)); // Dec 4: no + New chat in the Zones navigation
       const addField = (parent, depth) => h('div', { class: 'sbv-row is-adding', style: { '--d': depth } },
         inline('New chat name', (n) => { adding = null; if (n) createChat(parent, n); else paintList(true); }));
       const r = rootId();

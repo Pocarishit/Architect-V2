@@ -998,7 +998,6 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       { label: picked.has(task.id) ? 'Deselect' : 'Select', icon: 'selectAll', kbd: '⌘Click', onSelect: () => togglePick(task) },
       { label: 'Duplicate', icon: 'copy', onSelect: () => duplicateTask(task) },
       readOnly ? null : { label: 'Plan for another day…', icon: 'calendar', onSelect: () => dayMenu(anchor, [task]) },
-      readOnly ? null : { label: 'Back to ideas', icon: 'spark', onSelect: () => toIdeas([task]) },
       readOnly || !embedded ? null : { label: 'Put on the board', icon: 'board', onSelect: () => window.dispatchEvent(new CustomEvent('architect:task-to-board', { detail: { id: task.id } })) },
       '-',
       { header: 'Move to' },
@@ -1051,7 +1050,6 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       { header: 'Move to' },
       ...columns.map((c) => ({ label: c.title, icon: 'toPaths', onSelect: () => bulkMove(c.id) })),
       '-',
-      readOnly ? null : { label: 'Back to ideas', icon: 'spark', onSelect: () => toIdeas(list) },
       { label: 'Clear selection', icon: 'close', kbd: 'Esc', onSelect: clearPick },
       { label: `Delete ${plural(list.length + ax.length, 'task')}`, icon: 'trash', kbd: 'Del', danger: true, onSelect: bulkDelete },
     ], { align: 'end' });
@@ -1227,7 +1225,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
     drag.ghost.style.transform = `translate(${e.clientX - drag.dx}px, ${e.clientY - drag.dy}px)`;
     const under = document.elementFromPoint(e.clientX, e.clientY);
     // Over a Fleeting Ideas object: drop it there to turn it back into an idea.
-    const fi = !readOnly ? under?.closest('.fi') : null;
+    const fi = null; // Dec 4: Fleeting Ideas is retired from the UI — tasks no longer drop back into ideas
     if (fi !== drag.fi) { drag.fi?.classList.remove('fi-drop-on'); drag.fi = fi; fi?.classList.add('fi-drop-on'); drag.ghost.classList.toggle('is-to-ideas', !!fi); }
     const colEl = under?.closest('.pcol');
     if (colEl) {

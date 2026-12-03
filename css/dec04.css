@@ -1,0 +1,58 @@
+/* Dec 4 — Architect SYSTEM Updates (sheet 5) */
+
+/* Fleeting Moments: Vertical | Horizontal switch */
+.fi-layout { display: inline-flex; align-items: center; gap: 2px; margin-left: 6px; padding: 2px; border-radius: 8px; background: var(--s2); }
+.fi-lay-opt { height: 24px; padding: 0 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 4px; font: 500 11px/1 var(--mono, 'Space Mono', monospace); letter-spacing: .04em; text-transform: uppercase; color: var(--fg-3); cursor: pointer; white-space: nowrap; }
+.fi-lay-opt:hover { color: var(--fg); }
+.fi-lay-opt.is-on { color: var(--fg); background: var(--s3); }
+.fi-lay-opt svg { flex: none; }
+
+/* Variables: the canvas column (Dec 4) — the shared player takes the upper half while it's open */
+.vr-fv-split > .vr-fv-col { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.vr-fv-col > .vr-fv-stage { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.vr-fv-split.is-chat-max > .vr-fv-col { display: none; }
+.vr-fv-split.is-chat-off > .vr-fv-col { flex: 1; min-width: 0; }
+.vr-player-slot { flex: none; height: 0; }
+.vr-fv-col.has-player > .vr-player-slot { height: 50%; border-bottom: 1px solid var(--line); }
+.vr-fv-col.has-player > .vr-fv-stage { flex: 1 1 50%; }
+
+/* the player layer (fixed over the slot, so the chat's repaints never reload it) */
+.vp-layer { position: fixed; z-index: 40; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 12px; box-sizing: border-box; background: var(--bg, #141414); }
+.vp-layer[hidden] { display: none; }
+.vp-frame { position: relative; height: 100%; max-width: calc(100% - 48px); aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; }
+.vp-frame .rd-wrap { position: absolute; inset: 0; }
+.vp-frame .rd.is-stream { padding: 0; gap: 0; }
+.vp-frame .rd-stage { border: 0; border-radius: 0; min-height: 0; }
+.vp-frame .rd-cap, .vp-frame .rd-empty { display: none !important; } /* YouTube's own title and controls only */
+.vp-side { align-self: flex-start; display: flex; flex-direction: column; gap: 6px; }
+.vp-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 7px; border: 1px solid var(--line-2); background: var(--s2); color: var(--fg-2); cursor: pointer; }
+.vp-btn:hover { color: var(--fg); border-color: var(--fg-3); }
+.vp-btn[hidden] { display: none; }
+.vp-next { margin-top: auto; }
+
+/* Play on YouTube objects — usable in a locked Zone too (playing doesn't unlock anything) */
+.vr-play-btn { position: absolute; z-index: 3; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; border: 0; background: rgba(0, 0, 0, .62); color: #fff; cursor: pointer; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+.vr-play-btn:hover { background: #e62117; }
+.vr-play-btn.is-msg { position: static; transform: none; width: auto; height: 22px; margin-top: 6px; padding: 0 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 5px; font: 600 10px/1 var(--f-mono); letter-spacing: .06em; text-transform: uppercase; box-shadow: none; background: var(--s3); color: var(--fg-2); }
+.vr-play-btn.is-msg:hover { background: #e62117; color: #fff; }
+.vr-fv-note.is-link .vr-play-btn, .vr-fv-note:not(.is-media) .vr-play-btn { top: auto; bottom: 8px; left: auto; right: 8px; transform: none; width: 32px; height: 32px; }
+.vr-fv .is-zoned .vr-play-btn { pointer-events: auto !important; cursor: pointer; }
+
+/* Free View: an open canvas like a Blueprint's (no scrollbars, no wall) */
+.vr-msgs.vr-fv { scrollbar-width: none; }
+.vr-msgs.vr-fv::-webkit-scrollbar { display: none; }
+.vr-fv-board { overflow: visible; }
+
+/* Zones: only the name on the canvas */
+.vr-zone .vr-zone-ctl { display: none !important; }
+
+/* Variables sidebar: the Zones hierarchy docked under the title */
+.sbv-zones > .sbv-list { flex: none; overflow: visible; padding: 0 0 10px; }
+.sbv-zones .sbv-zones-head { padding: 12px 10px 6px; }
+
+/* Fleeting Moments on the board (Moment Zone): the layout switch under the title */
+.fi-bglayout { display: flex; justify-content: center; }
+.fi-bglayout:empty { display: none; }
+.bp-page .fi.is-bg .fi-layout { margin: 0; background: rgba(0, 0, 0, .28); }
+.bp-page .fi.is-bg .fi-lay-opt { color: rgba(246, 228, 208, .55); }
+.bp-page .fi.is-bg .fi-lay-opt.is-on { color: var(--fi-accent, #f6e4d0); background: rgba(246, 228, 208, .12); }

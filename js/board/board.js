@@ -438,6 +438,9 @@ export function mountBoard(root, boardId, opts = {}) {
         loadFromDb: async () => (await api.db.get('blueprints', boardId))?.data?.elements || [],
       });
       cleanups.push(() => collab.stop());
+      // Dec 4: other parts of the Space (Variables' shared player) send on the same live channel
+      editor.liveX = (kind, data) => (collab ? collab.x(kind, data) : false);
+      cleanups.push(() => { editor.liveX = null; });
       if (api.mode !== 'local') api.rpc('board_people', { b: boardId }).then((rows) => { people = rows?.length || 1; }).catch(() => {});
     })();
 

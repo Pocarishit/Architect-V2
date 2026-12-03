@@ -536,7 +536,8 @@ export function mountSideChat({ me, embed = null, launcher = true, onChats = nul
   });
   // Nov 26 — on a phone the Ideas side chat is gone from the UI (its tab, its bulb, and anything that opened it).
   // Only the UI: saved ideas and chats are untouched, and the desktop keeps it as it was.
-  const noIdeas = launcher === false;
+  // Dec 4: Fleeting Ideas is out of the interface everywhere (desktop too). Saved ideas stay on your account.
+  const noIdeas = true;
   let ideasOn = !noIdeas && !!store.get(`architect.sidechat.ideas.${uidKey}`, false);
   let ideasCtl = null;
   const ideasEl = { id: `sidechat-ideas-${uidKey}`, ideas: [] };

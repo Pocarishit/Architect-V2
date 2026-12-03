@@ -140,8 +140,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
   const selFr = new Set();                // Ctrl-click selection of moments
   let frontId = null;                     // picked from a stack: drawn on top
   const undoMoves = [];                   // { day, list } before each move — Ctrl+Z
-  let horiz = !!mem.hz; // Dec 3: the horizontal timeline
-  const remember = () => store.set(memKey, { tab, cal, iv: ideaView, zt: zoomT, hz: horiz });
+  // Dec 3: the horizontal timeline. Dec 4: the choice is also kept on your account, so the zone reopens in it.
+  let horiz = 'hz' in mem ? !!mem.hz : !!getPref('fiHoriz', false);
+  const remember = () => { store.set(memKey, { tab, cal, iv: ideaView, zt: zoomT, hz: horiz }); if (!!getPref('fiHoriz', false) !== horiz) setPref('fiHoriz', horiz).catch(() => {}); };
   const view = () => (tab === 'story' && cal ? 'tracker' : tab);
 
   const tabsRow = h('div', { class: 'fi-tabs', role: 'tablist' });
@@ -164,7 +165,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
   // Title beside the tabs (like Path): the tab strip rides in the widget header, right after the name.
   // Nov 27: the header carries Story's day navigation as one group (‹ TODAY ›); there's no second toolbar row.
   const navGroup = h('div', { class: 'fi-navgroup', role: 'group', 'aria-label': 'Day' });
-  if (bg) { tab = 'story'; bgHead.append(navGroup); } else if (w.slot && !only) w.slot.replaceChildren(tabsRow, navGroup);
+  // Dec 4: on the board (the Moment Zone) the day navigation stays hidden, but the Vertical | Horizontal switch shows
+  const laySlot = bg ? h('div', { class: 'fi-bglayout' }) : null;
+  if (bg) { tab = 'story'; bgHead.append(navGroup, laySlot); } else if (w.slot && !only) w.slot.replaceChildren(tabsRow, navGroup);
 
   // Paste photos/videos straight into Story (or into Ideas → they land in today's story).
   box.addEventListener('paste', (e) => {
@@ -262,7 +265,8 @@ export function mountFleeting(root, el0, w, opts = {}) {
     // standalone calendar icon are gone, and so is the second row: the timeline starts right under the top bar.
     // Without a widget header (an embedded copy) the same group sits in the row instead.
     const inHead = !!((w.slot || bg) && !only);
-    navGroup.replaceChildren(...(inHead && tab === 'story' ? [...dayNav(), layoutBtn()] : []));
+    navGroup.replaceChildren(...(inHead && tab === 'story' ? [...dayNav(), ...(bg ? [] : [layoutBtn()])] : []));
+    laySlot?.replaceChildren(...(tab === 'story' ? [layoutBtn()] : []));
     aside.replaceChildren(...(tab === 'story' ? (inHead ? [] : [...dayNav(), layoutBtn(), fullBtn()]) : tab === 'ideas' ? [viewSwitch()] : []));
     box.classList.toggle('no-top', tab === 'story' && inHead);
     if (tab === 'ideas') input.placeholder = ideaView === 'shared' ? 'add to the shared pool…' : 'type an idea…';
@@ -305,7 +309,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const opt = (id, label, ic, title) => h('button', {
       type: 'button', role: 'radio', class: ['fi-view', ideaView === id && 'is-on'], 'aria-checked': String(ideaView === id), title,
       onclick: () => setIdeaView(id),
-    }, icon(ic, 13), h('span', {}, label));
+    }, h('span', {}, label));
     return h('div', { class: 'fi-views', role: 'radiogroup', 'aria-label': 'Ideas view' },
       opt('mine', 'Mine', 'lock', 'Your ideas — only you see them, in every Space'),
       opt('shared', 'Shared', 'users', 'The shared pool — ideas shared with you or made there'));
@@ -911,6 +915,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
   const onDropIdea = (e) => {
     const d = e.detail;
     if (!d || d.handled || !d.texts?.length || !box.isConnected || box.offsetParent === null) return;
+    if (only !== 'ideas') return; // Dec 4: no hidden ideas from Fleeting Moments (Fleeting Ideas is out of the UI)
     let at = null;
     if (d.x != null) {
       const hit = document.elementFromPoint(d.x, d.y)?.closest?.('.fi');
@@ -967,12 +972,16 @@ export function mountFleeting(root, el0, w, opts = {}) {
     requestAnimationFrame(() => body.querySelector('.fi-tcal-d.is-sel, .fi-tcal-d.is-today')?.focus({ preventScroll: true }));
   }
   // Dec 3 — vertical ⇄ horizontal. Only the layout changes; the moments and their times stay as they are.
+  // Dec 4: a two-way switch (Vertical | Horizontal) instead of a single toggle.
   function layoutBtn() {
-    return h('button', {
-      class: ['fi-nav fi-layout', horiz && 'is-on'], type: 'button', 'aria-pressed': String(horiz),
-      title: horiz ? 'Vertical timeline' : 'Horizontal timeline', 'aria-label': horiz ? 'Switch to the vertical timeline' : 'Switch to the horizontal timeline',
-      onclick: (e) => { e.stopPropagation(); horiz = !horiz; cal = false; remember(); paint(); },
-    }, icon('rotate', 14));
+    const opt = (on, label) => h('button', {
+      class: ['fi-lay-opt', horiz === on && 'is-on'], type: 'button', role: 'radio', 'aria-checked': String(horiz === on),
+      title: `${label} timeline`, 'aria-label': `${label} timeline`,
+      onclick: (e) => { e.stopPropagation(); if (horiz === on) return; horiz = on; cal = false; remember(); paint(); },
+    }, h('span', {}, label));
+    const g = h('div', { class: 'fi-layout', role: 'radiogroup', 'aria-label': 'Layout' }, opt(false, 'Vertical'), opt(true, 'Horizontal'));
+    g.addEventListener('pointerdown', (e) => { if (e.button === 0) e.stopPropagation(); });
+    return g;
   }
   function dayNav() {
     const today = storyKey();
@@ -1098,9 +1107,11 @@ export function mountFleeting(root, el0, w, opts = {}) {
         body = [url ? h('img', { class: 'fi-hpic', src: url, alt: f.text || '', loading: 'lazy', draggable: false }) : null, f.text ? h('span', { class: 'fi-frag-text' }, f.text) : null];
       } else if (f.kind === 'video') body = [h('span', { class: 'fi-frag-text' }, `▶ ${f.text || (f.name || 'video').replace(/\.\w+$/, '')}`)];
       else body = [h('span', { class: 'fi-frag-text' }, f.text || '')];
-      const card = h('div', { class: ['fi-card fi-hcard', `is-${f.kind || 'text'}`], 'data-sp': sp.id, 'data-id': f.id, style: { left: `${x}px`, top: `${y}px`, width: `${CW}px`, height: `${CH}px`, '--sp': sp.color }, title: `${sp.label} · ${clockOf(f.m)}` },
+      const card = h('div', { class: ['fi-card fi-hcard', `is-${f.kind || 'text'}`], 'data-sp': sp.id, 'data-id': f.id, 'data-sub-host': el.id, 'data-sub': f.id, style: { left: `${x}px`, top: `${y}px`, width: `${CW}px`, height: `${CH}px`, '--sp': sp.color }, title: `${sp.label} · ${clockOf(f.m)}` },
         h('span', { class: 'fi-frag-sp' }, sp.label, h('em', {}, clockOf(f.m))), whoHead(f), ...body);
       card.addEventListener('dblclick', (e) => { e.stopPropagation(); horiz = false; remember(); paint(); requestAnimationFrame(() => tl?.querySelector(`.fi-frag[data-id="${CSS.escape(f.id)}"]`)?.scrollIntoView({ block: 'center' })); });
+      // Dec 4: the same card menu as the vertical view (Edit, Delete Moment…), without leaving the zone.
+      if (!f.uploading) card.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); fragMenu({ x: e.clientX, y: e.clientY }, f); });
       ht.append(card);
       // the branch: from the moment's time on the trunk to the card's nearest edge
       const x0 = xOf(f.m), y0 = TY, x1 = x + CW / 2, y1 = side < 0 ? y + CH : y;
@@ -1545,14 +1556,33 @@ export function mountFleeting(root, el0, w, opts = {}) {
   };
   window.addEventListener('keydown', onFullEsc, true);
 
+  const cardOf = (id) => stage.querySelector(`.fi-frag[data-id="${CSS.escape(id)}"] .fi-card, .fi-hcard[data-id="${CSS.escape(id)}"]`);
   function fragMenu(anchor, f) {
     menu(anchor, [
-      { label: f.kind === 'text' ? 'Edit' : f.text ? 'Edit caption' : 'Add a caption', icon: 'edit', onSelect: () => { const c = tl?.querySelector(`.fi-frag[data-id="${f.id}"] .fi-card`); if (c) editFrag(c, f); } },
+      { label: f.kind === 'text' ? 'Edit' : f.text ? 'Edit caption' : 'Add a caption', icon: 'edit', onSelect: () => { const c = cardOf(f.id); if (c) editFrag(c, f); } },
       day === storyKey() ? { label: 'Move to now', icon: 'clock', onSelect: () => setStory(day, story().map((q) => (q.id === f.id ? { ...q, m: storyMin() } : q))) } : null,
       f.kind !== 'text' ? { label: f.kind === 'video' ? 'Play' : 'View', icon: f.kind === 'video' ? 'play' : 'eye', onSelect: () => lightbox(f) } : null,
       '-',
-      { label: 'Remove from story', icon: 'trash', danger: true, onSelect: () => setStory(day, story().filter((q) => q.id !== f.id)) },
+      { label: 'Delete Moment', icon: 'trash', danger: true, onSelect: () => deleteMoment(f) },
     ].filter(Boolean), { align: 'end' });
+  }
+  // Dec 4 — delete a moment in place: confirm, then remove just that moment and the board lines attached to
+  // it. The zone, the timeline, the layout and every other moment stay as they are; the write is the normal
+  // story save, so it stays gone after a reload.
+  async function deleteMoment(f) {
+    const label = (f.text || (f.kind === 'photo' ? 'this photo' : f.kind === 'video' ? 'this video' : 'this moment')).replace(/\s+/g, ' ').slice(0, 60);
+    if (!(await confirmDialog('Delete Moment?', `“${label}” at ${clockOf(f.m)} will be removed. Lines attached to it go too.`, { ok: 'Delete' }))) return;
+    const k = day;
+    setStory(k, story(k).filter((q) => q.id !== f.id));
+    selFr.delete(f.id);
+    if (frontId === f.id) frontId = null;
+    try {
+      const ed = edNow();
+      const att = (e) => e?.id === el.id && e.sub === f.id;
+      const lines = ed ? ed.els.filter((x) => x.type === 'line' && (att(x.a) || att(x.b))).map((x) => x.id) : [];
+      if (lines.length) ed.removeEls(lines);
+    } catch {}
+    toast('Moment deleted.', { ms: 3000 });
   }
 
   function mediaBtn() {
@@ -1589,7 +1619,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
   // Connectors on the board find a Moment's card here (board coordinates); repaint them when cards move.
   registerSubAnchors(el.id, (sub) => {
     const ed = edNow();
-    const c = tl?.querySelector(`.fi-frag[data-id="${CSS.escape(sub)}"] .fi-card`);
+    const c = cardOf(sub);
     if (!ed || !c || !c.getClientRects().length || !onBoard()) return null;
     const r = c.getBoundingClientRect();
     const a = ed.toWorld(r.left, r.top), b = ed.toWorld(r.right, r.bottom);

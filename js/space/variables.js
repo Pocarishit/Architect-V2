@@ -18,6 +18,7 @@ import { registerVarChat } from './saycomposer.js';
 import { mountFreeView } from './freeview.js';
 import { zoneOverlay } from './zones.js';
 import { shareCategory, unshareCategory } from '../data/varshare.js';
+import { createVarPlayer, ytOf } from './vplayer.js';
 
 export const DEFAULT_SECTIONS = ['School', 'Family', 'Business', 'Friends'];
 export const defaultVariables = () => ({ sections: DEFAULT_SECTIONS.map((name) => ({ id: uid(), name })), entries: [] });
@@ -274,6 +275,45 @@ export function mountVariables(root, el0, w) {
   const setEntries = (list) => save({ entries: list });
   const patchEntry = (id, fn) => setEntries(entries().map((x) => (x.id === id ? { ...x, ...fn(x) } : x)));
   const here = () => sub || section;
+
+  /* ---------- Dec 4: the shared player (upper half of the canvas column) ---------- */
+  // What plays from an object in a Variable: a YouTube embed / link card, a note, or a message with a link.
+  function playableOf(e, id) {
+    if (!e || !id) return null;
+    const c = (e.free?.cards || []).find((q) => q.id === id);
+    if (c) return ytOf(c.embed, c.url, c.src, c.text);
+    const m = (e.notes || []).find((q) => q.id === id);
+    return m ? ytOf(m.text) : null;
+  }
+  // Next follows the current video's outgoing connector (not the order on screen).
+  function nextPlayable(eid, from) {
+    const e = entries().find((q) => q.id === eid);
+    if (!e || !from) return null;
+    for (const l of e.free?.links || []) {
+      if (l.side) continue; // "show alongside" links aren't connectors
+      const to = l.a === from ? l.b : (l.arrow === false && l.b === from ? l.a : null);
+      if (!to || to === from) continue;
+      const v = playableOf(e, to);
+      if (v) return { id: to, ...v };
+    }
+    return null;
+  }
+  const liveEd = () => { try { return w?.liveEditor?.() || w?.host?.editor?.() || null; } catch { return null; } };
+  const player = w?.preview || w?.field ? null : createVarPlayer({
+    me,
+    slotOf: () => box.querySelector('.vr-player-slot'),
+    entryOf: () => (ready && open) || null,
+    bus: () => { const ed = liveEd(); return ed?.on ? { ed, send: (k, d) => ed.liveX?.(k, d), on: (fn) => ed.on('collab-x', fn) } : null; },
+    nextOf: nextPlayable,
+    onLayout: (on) => box.querySelector('.vr-fv-col')?.classList.toggle('has-player', !!on),
+  });
+  function playFrom(eid, id) {
+    const e = entries().find((q) => q.id === eid);
+    const v = playableOf(e, id);
+    if (!v || !player) return false;
+    player.play({ entry: eid, from: id, vid: v.vid, url: v.url }); // never unlocks a Zone or enters Edit mode
+    return true;
+  }
 
   function render() { render0(); if (outbox?.size) markOutbox(); paintPick(); w?.onZones?.(); }
   // Dec 3: a data change (a save here, a sync from elsewhere) refreshes the open chat in place — the canvas is
@@ -1199,11 +1239,13 @@ export function mountVariables(root, el0, w) {
       };
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
     });
+    // Dec 4: the canvas column — the shared player takes its upper half while it's open (the slot), the canvas the rest
+    const col = h('div', { class: ['vr-fv-col', player?.isOpen() && 'has-player'] }, h('div', { class: 'vr-player-slot', 'data-entry': x.id, 'aria-hidden': 'true' }), fv.el);
     if (chatOff) {
-      const split0 = h('div', { class: 'vr-fv-split is-chat-off' }, fv.el, reopenHandle('right', 'Drag to open the chat', () => setChatOff(false)));
+      const split0 = h('div', { class: 'vr-fv-split is-chat-off' }, col, reopenHandle('right', 'Drag to open the chat', () => setChatOff(false)));
       return split0;
     }
-    const split = h('div', { class: ['vr-fv-split', chatMax && 'is-chat-max'] }, fv.el, dock);
+    const split = h('div', { class: ['vr-fv-split', chatMax && 'is-chat-max'] }, col, dock);
     if (!chatMax) wireDockResize(split, dock, edge);
     // Nov 29 — right-click an empty spot in the chat: Customize Background / Reset to Default, for this panel only
     // (saved for the next time it opens). Messages and the text field keep their own menus.
@@ -1337,7 +1379,11 @@ export function mountVariables(root, el0, w) {
         paste: async (notes, fp) => patchEntry(x.id, (e) => ({ notes: [...(e.notes || []), ...notes].slice(-MAX_NOTES), free: { ...(e.free || {}), ...fp, on: true } })),
         library: libraryOf(x),
         dock: true,
+        // Dec 4: Play on a YouTube object opens the shared player (no Edit mode, no unlocking)
+        onPlay: player ? (id) => playFrom(x.id, id) : null,
+        playable: player ? (id) => !!playableOf(entries().find((q) => q.id === x.id) || x, id) : null,
       });
+      player?.attach();
     }
     const searchBtn = () => h('button', { class: ['vr-find-toggle', finding && 'is-on'], type: 'button', 'aria-label': 'Search this chat', 'aria-pressed': String(finding), title: 'Search this chat', onclick: () => (finding ? closeFind() : openFind()) }, icon('search', 15));
     const pickBtn = h('button', {
@@ -1406,11 +1452,17 @@ export function mountVariables(root, el0, w) {
 
   function bubble(x, m, cont = false) {
     const mine = !m.by || m.by === me?.id;
-    return bubbleRow({ id: m.id, text: m.text, files: m.files, at: m.ts, edited: m.edited }, {
+    const row = bubbleRow({ id: m.id, text: m.text, files: m.files, at: m.ts, edited: m.edited }, {
       cont, theirs: !mine, who: m.name || '',
       onAsset: render,
       onMenu: (e) => msgMenu({ x: e.clientX, y: e.clientY }, x, m),
     });
+    // Dec 4: a message with a YouTube link gets a Play button (works in a locked Zone too; nothing unlocks)
+    if (player && ytOf(m.text)) {
+      const b = h('button', { type: 'button', class: 'vr-play-btn is-msg', 'aria-label': 'Play the video', title: 'Play', onclick: (e) => { e.stopPropagation(); playFrom(x.id, m.id); } }, icon('play', 11), h('span', {}, 'Play'));
+      (row.querySelector('.sc-bubble') || row).append(b);
+    }
+    return row;
   }
 
   // A chat's Library of Zone Cubes (Nov 26).
@@ -1703,6 +1755,6 @@ export function mountVariables(root, el0, w) {
       el = next;
       if (legacyChanged && ready && !open) render();
     },
-    destroy() { off(); offSay(); offUndo(); offRpan(); offSaved(); window.removeEventListener('keydown', onPickKey, true); free?.destroy(); box.remove(); },
+    destroy() { off(); offSay(); offUndo(); offRpan(); offSaved(); window.removeEventListener('keydown', onPickKey, true); free?.destroy(); player?.destroy(); box.remove(); },
   };
 }

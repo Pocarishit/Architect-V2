@@ -3,6 +3,22 @@
 // area: the part of Architect it touches. Add new entries at the top.
 export const CATALOGUE = [
   {
+    day: '2026-12-04', area: 'Fleeting Moments', title: 'Delete a moment in place; Vertical | Horizontal switch',
+    text: 'Right-click a moment card in either layout → Delete Moment. After you confirm, only that moment and the lines attached to it go; the zone, the timeline and the other moments stay. The layout switch now reads Vertical | Horizontal, and the zone reopens in the layout you last chose.',
+  },
+  {
+    day: '2026-12-04', area: 'Variables', title: 'Shared player in the upper half; Next follows the connector',
+    text: "Press Play on a YouTube video in the open Variable (a locked Zone embed, a link card, or a link in a message). It plays in the upper half of the canvas column, and the canvas stays usable below. Playing doesn't enter Edit mode or unlock anything. It follows Radio's rules: anyone can control it, everyone in the Space who has the Variable open follows along, and closing it only closes it for you. The Next arrow follows the video's outgoing connector.",
+  },
+  {
+    day: '2026-12-04', area: 'Variables', title: 'Docked Zones hierarchy; open canvas',
+    text: "The title is the Variable, and its selector switches Variables (no popup copy of the sidebar). The Zones hierarchy (groups, nested chats, active highlight) is docked under it, with no + New chat. Free View is an open canvas like a Blueprint's: pan in every direction and zoom out with no wall or frame. A Zone shows only its name. A still right-click anywhere in it opens its menu (Edit mode is there), and a right-drag only pans.",
+  },
+  {
+    day: '2026-12-04', area: 'Architect', title: 'Organs space and Fleeting Ideas removed from the interface',
+    text: 'New Organs space… is gone from the space menu, and neither the Organs space nor Fleeting Ideas can be opened or created. Your Organ chats and saved ideas are untouched. Fleeting Moments is unchanged.',
+  },
+  {
     day: '2026-12-03', area: 'Kami', title: 'Multi-step operations that know what you are working on',
     text: 'One request can run several steps, even on a single-turn model: Kami proposes a step, Architect checks and runs it, and the real result feeds the next step. The target is frozen when you ask (clicking elsewhere changes nothing), a retried step never writes twice, and the report lists only what actually saved. Kami sees the space, board or Variable and the selected object\'s type, asks when "this" is ambiguous, and can read and add Fleeting Moments.',
   },

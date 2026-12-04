@@ -61,7 +61,7 @@
 .fi .fi-addm.is-h { left: 0; transform: translateY(-50%); z-index: 6; }
 .fi .fi-addm.is-h:not(.is-now) { top: auto; transform: translateY(-50%); }
 .fi.is-horiz .fi-htl { cursor: text; }
-.fi.is-horiz .fi-hcard { cursor: default; }
-/* Dec 4c — horizontal cards sit exactly where they're placed (the vertical card's centring doesn't apply) */
-.fi.is-horiz .fi-hcard { translate: none; touch-action: none; }
-.fi.is-horiz .fi-hcard.is-moving { z-index: 8; cursor: grabbing; }
+/* Dec 4d — horizontal cards are the vertical timeline's cards, placed by their top-left corner */
+.fi.is-horiz .fi-frag.is-h { z-index: 2; }
+.fi.is-horiz .fi-frag.is-h:hover, .fi.is-horiz .fi-frag.is-h.is-front { z-index: 3; }
+.fi.is-horiz .fi-frag.is-h.is-moving { z-index: 8; }

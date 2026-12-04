@@ -1052,126 +1052,129 @@ export function mountFleeting(root, el0, w, opts = {}) {
      trunk; a curved, tapered branch drops from each moment's exact time to its card. Cards that would collide
      move further out (another lane), never along the time axis, so every branch traces back to its point.
      Everything lives in one layer, so panning and zooming keep trunk, branches, labels and cards together. */
+  // Dec 4d: the horizontal timeline uses the vertical timeline's own cards (same label, who, text, photo and
+  // video, ⋯ menu, hover time) at their natural size. A moment you placed keeps its spot: hx / hy are its card's
+  // top-left offset from its point on the trunk. Others hang above / below, spaced so nothing overlaps.
+  let hGeo = null;
   function renderStoryH() {
     tl = null; // the vertical timeline's tools stay out of this layout
     box.classList.add('is-horiz');
     const keepLeft = stage.scrollLeft;
     const list = [...story(), ...uploads.filter((u) => u.day === day)].sort((a, b) => a.m - b.m);
-    const PL = 70, PR = 110, CW = 196, CH = 118, GAP = 14, LANE0 = 74;
+    const PL = 70, PR = 160, GAP = 22, LANE0 = 60; // GAP leaves room for the Set-Point label above each card
     const TW = bg ? 2400 : Math.max(2400, (stage.clientWidth || 900) * 2.2);
     const xOf = (m) => PL + (m / 1440) * TW;
-    // lanes above (-1) and below (+1): each lane keeps the right edge of its last card
-    const lanes = { '-1': [], '1': [] };
-    // Dec 4c: a moment you placed yourself (clicked or dragged) keeps its spot: its left edge sits on its time
-    // and hy is its top, in px from the trunk — the same physics as the vertical timeline. Others take lanes.
-    let ai = 0;
-    const placed = list.map((f) => {
-      if (f.hy != null) return { f, side: f.hy < 0 ? -1 : 1, x: Math.round(xOf(f.m)), own: true };
-      const side = ai++ % 2 ? 1 : -1;
-      const x = Math.round(xOf(f.m) - CW / 2);
-      const ls = lanes[side];
-      let k = 0;
-      while (ls[k] != null && ls[k] > x - GAP) k++;
-      ls[k] = x + CW;
-      return { f, side, x, lane: k };
-    });
-    const maxLane = { '-1': Math.max(0, lanes['-1'].length - 1), '1': Math.max(0, lanes['1'].length - 1) };
-    const above = LANE0 + (maxLane['-1'] + 1) * (CH + GAP) + 40;
-    const below = LANE0 + (maxLane['1'] + 1) * (CH + GAP) + 30;
-    const hys = placed.filter((q) => q.own).map((q) => q.f.hy);
-    const TY = Math.max(above, 160, ...hys.map((v) => -v + 40));
-    const H = TY + Math.max(below, 140, ...hys.map((v) => v + CH + 30));
     const W = PL + TW + PR;
-    const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: `${H}px`, '--ty': `${TY}px` } });
+    const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: '400px' } });
+    ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
+    if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box
+    stage.replaceChildren(ht);
+    // cards first, measured as they'll be shown
+    const items = list.map((f) => { const node = hFragment(f); ht.append(node); const c = node.firstChild; return { f, node, w: c.offsetWidth || 200, h: c.offsetHeight || 70 }; });
+    const rects = [];
+    const hitOf = (r) => rects.find((p) => r.x < p.x + p.w + GAP && r.x + r.w + GAP > p.x && r.y < p.y + p.h + GAP && r.y + r.h + GAP > p.y);
+    for (const q of items) if (q.f.hy != null) { q.own = true; q.x = Math.round(xOf(q.f.m) + (Number(q.f.hx) || 0)); q.y = Number(q.f.hy); rects.push(q); }
+    let ai = 0;
+    for (const q of items) {
+      if (q.own) continue;
+      const side = ai++ % 2 ? 1 : -1;
+      q.x = Math.round(xOf(q.f.m) - q.w / 2);
+      q.y = side < 0 ? -LANE0 - q.h : LANE0;
+      for (let g = 0, p; g < 60 && (p = hitOf(q)); g++) q.y = side < 0 ? p.y - GAP - q.h : p.y + p.h + GAP;
+      rects.push(q);
+    }
+    const TY = Math.round(Math.max(170, ...items.map((q) => -q.y + 30)));
+    const H = Math.round(TY + Math.max(150, ...items.map((q) => q.y + q.h + 30)));
+    ht.style.height = `${H}px`; ht.style.setProperty('--ty', `${TY}px`);
+    for (const q of items) { q.node.style.left = `${q.x}px`; q.node.style.top = `${TY + q.y}px`; }
+    hGeo = { xOf, PL, TW, TY };
+    ht.dataset.pl = PL; ht.dataset.tw = TW; ht.dataset.ty = TY;
+    // the trunk (under the cards): one continuous line in four Set-Point stretches
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'fi-branches'); svg.setAttribute('aria-hidden', 'true');
-    ht.append(svg);
-    // the trunk: one continuous line in four Set-Point stretches
+    const under = [svg];
     SETPOINTS.forEach((sp, i) => {
       const x0 = xOf(sp.from), x1 = i < SETPOINTS.length - 1 ? xOf(SETPOINTS[i + 1].from) : xOf(1440);
-      ht.append(
+      under.push(
         h('i', { class: 'fi-hseg', 'data-sp': sp.id, style: { left: `${x0}px`, width: `${x1 - x0}px`, top: `${TY - 3}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
         h('i', { class: 'fi-htick', 'data-sp': sp.id, style: { left: `${x0}px`, top: `${TY}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
         h('span', { class: 'fi-hlabel', 'data-sp': sp.id, style: { left: `${x0 + 10}px`, top: `${TY + 14}px`, '--sp': sp.color } }, sp.label));
     });
     for (let m = 60; m < 1440; m += 60) {
       if (SETPOINTS.some((sp) => sp.from === m)) continue;
-      ht.append(h('i', { class: 'fi-hhour', style: { left: `${xOf(m)}px`, top: `${TY + 6}px` } }, h('em', {}, clockOf(m))));
+      under.push(h('i', { class: 'fi-hhour', style: { left: `${xOf(m)}px`, top: `${TY + 6}px` } }, h('em', {}, clockOf(m))));
     }
-    ht.append(h('span', { class: 'fi-hend', style: { left: `${xOf(1440) + 10}px`, top: `${TY - 7}px` } }, 'NEW MORNING'));
-    if (day === storyKey()) { const now = storyMin(); ht.append(h('span', { class: 'fi-hnow', style: { left: `${xOf(now)}px`, top: `${TY}px`, '--sp': spOf(now).color }, title: `Now · ${clockOf(now)}` }, h('i'))); }
+    under.push(h('span', { class: 'fi-hend', style: { left: `${xOf(1440) + 10}px`, top: `${TY - 7}px` } }, 'NEW MORNING'));
+    if (day === storyKey()) { const now = storyMin(); under.push(h('span', { class: 'fi-hnow', style: { left: `${xOf(now)}px`, top: `${TY}px`, '--sp': spOf(now).color }, title: `Now · ${clockOf(now)}` }, h('i'))); }
+    ht.prepend(...under);
+    // branches: from the moment's time on the trunk to the card's nearest edge
     const paths = [];
-    for (const q of placed) {
-      const { f, side, x, lane } = q;
-      const sp = spOf(f.m);
-      const y = q.own ? TY + f.hy : side < 0 ? TY - LANE0 - lane * (CH + GAP) - CH : TY + LANE0 + lane * (CH + GAP);
-      let body;
-      if (f.kind === 'photo') {
-        const url = urlOf(f.path, () => tab === 'story' && refresh());
-        body = [url ? h('img', { class: 'fi-hpic', src: url, alt: f.text || '', loading: 'lazy', draggable: false }) : null, f.text ? h('span', { class: 'fi-frag-text' }, f.text) : null];
-      } else if (f.kind === 'video') body = [h('span', { class: 'fi-frag-text' }, `▶ ${f.text || (f.name || 'video').replace(/\.\w+$/, '')}`)];
-      else body = [h('span', { class: 'fi-frag-text' }, f.text || '')];
-      const card = h('div', { class: ['fi-card fi-hcard', `is-${f.kind || 'text'}`], 'data-sp': sp.id, 'data-id': f.id, 'data-sub-host': el.id, 'data-sub': f.id, style: { left: `${x}px`, top: `${y}px`, width: `${CW}px`, height: `${CH}px`, '--sp': sp.color }, title: `${sp.label} · ${clockOf(f.m)}` },
-        h('span', { class: 'fi-frag-sp' }, sp.label, h('em', {}, clockOf(f.m))), whoHead(f), ...body);
-      // Dec 4c: same as the vertical cards — drag to move it (time along the trunk, free up/down), double-click edits.
-      if (!f.uploading) dragHCard(card, f, { xOf, PL, TW, TY });
-      card.addEventListener('dblclick', (e) => { e.stopPropagation(); clearTimeout(card._open); if (!e.target.closest('button')) editFrag(card, f); });
-      // Dec 4: the same card menu as the vertical view (Edit, Delete Moment…), without leaving the zone.
-      if (!f.uploading) card.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); fragMenu({ x: e.clientX, y: e.clientY }, f); });
-      ht.append(card);
-      // the branch: from the moment's time on the trunk to the card's nearest edge
-      const x0 = xOf(f.m), y0 = TY, x1 = q.own ? x + 18 : x + CW / 2, y1 = y + CH < TY ? y + CH : y;
-      if (q.own && y < TY + 6 && y + CH > TY - 6) continue; // sitting on the trunk: nothing to branch
+    for (const q of items) {
+      const sp = spOf(q.f.m);
+      const cy = TY + q.y;
+      if (cy < TY + 4 && cy + q.h > TY - 4) continue; // sitting on the trunk: nothing to branch
+      const x0 = xOf(q.f.m), y1 = cy + q.h <= TY ? cy + q.h : cy;
+      const x1 = Math.min(q.x + q.w - 16, Math.max(q.x + 16, x0));
       const path = document.createElementNS(NS, 'path');
-      path.setAttribute('class', 'fi-branch'); path.setAttribute('data-sp', sp.id); path.dataset.id = f.id; path.style.setProperty('--sp', sp.color);
-      path.setAttribute('d', branchPathV(x0, y0, x1, y1));
+      path.setAttribute('class', 'fi-branch'); path.setAttribute('data-sp', sp.id); path.dataset.id = q.f.id; path.style.setProperty('--sp', sp.color);
+      path.setAttribute('d', branchPathV(x0, TY, x1, y1));
       const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('class', 'fi-branch-dot'); dot.setAttribute('data-sp', sp.id); dot.dataset.id = f.id; dot.style.setProperty('--sp', sp.color);
-      dot.setAttribute('cx', x0.toFixed(1)); dot.setAttribute('cy', String(y0)); dot.setAttribute('r', '3');
+      dot.setAttribute('class', 'fi-branch-dot'); dot.setAttribute('data-sp', sp.id); dot.dataset.id = q.f.id; dot.style.setProperty('--sp', sp.color);
+      dot.setAttribute('cx', x0.toFixed(1)); dot.setAttribute('cy', String(TY)); dot.setAttribute('r', '3');
       paths.push(path, dot);
     }
     svg.replaceChildren(...paths);
-    // Dec 4b: + Add Moment on the trunk (at Now today, at GM on another day), like the vertical timeline
+    // + Add Moment on the trunk (at Now today, at GM on another day), like the vertical timeline
     ht.append(addMomentBtn((m) => ({ left: `${xOf(m) + 16}px`, top: `${TY}px` }), 'is-h'));
-    ht.dataset.pl = PL; ht.dataset.tw = TW; ht.dataset.ty = TY;
     if (!list.length) ht.append(h('p', { class: 'fi-hempty', style: { left: `${PL}px`, top: `${TY - 64}px` } }, 'No moments on this day yet.'));
-    ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
-    if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box: make room
-    stage.replaceChildren(ht);
+    lookupWho(list.map((f) => f.by), () => { if (tab === 'story') refresh(); });
     stage.scrollTop = 0;
     stage.scrollLeft = keepLeft || (day === storyKey() ? Math.max(0, xOf(storyMin()) - (stage.clientWidth || 600) / 2) : 0);
   }
-  function dragHCard(card, f, { xOf, PL, TW, TY }) {
+  function hFragment(f) {
+    const { card } = fragCard(f, false);
+    const node = h('div', { class: ['fi-frag is-tl is-h', selFr.has(f.id) && 'is-sel', frontId === f.id && 'is-front'], 'data-id': f.id }, card);
+    if (f.uploading) return node;
+    dragH(node, card, f);
+    card.addEventListener('dblclick', (e) => { e.stopPropagation(); clearTimeout(card._open); if (!e.target.closest('button')) editFrag(card, f); });
+    card.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); fragMenu({ x: e.clientX, y: e.clientY }, f); });
+    return node;
+  }
+  // Drag a horizontal card: it follows the pointer exactly; its time follows its movement along the trunk.
+  function dragH(node, card, f) {
     card.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button, [contenteditable="true"]')) return;
+      if (e.button !== 0 || e.target.closest('button, [contenteditable="true"]') || !hGeo) return;
       const bt = boardTool();
       if (bt && bt !== 'select') return;
       e.preventDefault();
-      const ht = card.parentElement;
+      const { xOf, PL, TW, TY } = hGeo;
+      const ht = node.parentElement;
       const k = ht.getBoundingClientRect().width / (ht.offsetWidth || 1);
-      const sx = e.clientX, sy = e.clientY, l0 = card.offsetLeft, t0 = card.offsetTop;
-      let moved = false, m = f.m, top = t0;
+      const sx = e.clientX, sy = e.clientY, l0 = node.offsetLeft, t0 = node.offsetTop;
+      const off = l0 - xOf(f.m); // the card's offset from its point on the trunk
+      let moved = false, m = f.m, left = l0, top = t0;
       hold++;
+      const lb = card.querySelector('.fi-frag-sp');
       const move = (ev) => {
         const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
         if (!moved && Math.hypot(dx, dy) < 4) return;
-        if (!moved) { moved = true; card.classList.add('is-moving'); ht.querySelectorAll(`[data-id="${CSS.escape(f.id)}"]:not(.fi-hcard)`).forEach((n) => n.remove()); }
-        m = snapM(Math.round(Math.min(1439, Math.max(0, ((l0 + dx - PL) / TW) * 1440))), ev.altKey);
-        top = Math.round(t0 + dy);
-        card.style.left = `${xOf(m)}px`; card.style.top = `${top}px`;
-        const sp = spOf(m), lb = card.querySelector('.fi-frag-sp');
-        card.style.setProperty('--sp', sp.color);
+        if (!moved) { moved = true; node.classList.add('is-moving'); ht.querySelectorAll(`.fi-branches [data-id="${CSS.escape(f.id)}"]`).forEach((n) => n.remove()); }
+        left = Math.round(l0 + dx); top = Math.round(t0 + dy);
+        m = snapM(Math.round(Math.min(1439, Math.max(0, ((left - off - PL) / TW) * 1440))), ev.altKey);
+        node.style.left = `${left}px`; node.style.top = `${top}px`;
+        const sp = spOf(m);
+        card.style.setProperty('--sp', sp.color); card.dataset.sp = sp.id;
         if (lb) { lb.firstChild.textContent = sp.label; lb.querySelector('em').textContent = clockOf(m); }
       };
       const up = () => {
         card.removeEventListener('pointermove', move); card.removeEventListener('pointerup', up); card.removeEventListener('pointercancel', up);
         try { card.releasePointerCapture(e.pointerId); } catch {}
-        card.classList.remove('is-moving');
+        node.classList.remove('is-moving');
         if (moved) {
           const before = story();
           undoMoves.push({ day, list: before }); if (undoMoves.length > 40) undoMoves.shift();
-          setStory(day, before.map((q) => (q.id === f.id ? { ...q, m, hy: top - TY } : q)));
+          setStory(day, before.map((q) => (q.id === f.id ? { ...q, m, hx: Math.round(left - xOf(m)), hy: top - TY } : q)));
           release();
           return;
         }
@@ -1237,7 +1240,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
   }
   const hideGuide = () => { guide.hidden = true; dragTime.hidden = true; };
 
-  function fragment(f, yOf) {
+  function fragCard(f, handles = true) {
     const sp = spOf(f.m);
     const label = h('span', { class: 'fi-frag-sp' }, sp.label, h('em', {}, clockOf(f.m)));
     let content;
@@ -1254,7 +1257,11 @@ export function mountFleeting(root, el0, w, opts = {}) {
     // with Select its corner handles resize it (f.cw / f.ch) without touching its time.
     const sized = Number(f.cw) > 0 ? { width: `${Math.round(f.cw)}px`, maxWidth: 'none', ...(Number(f.ch) > 0 ? { height: `${Math.round(f.ch)}px` } : {}) } : {};
     const card = h('div', { class: ['fi-card', `is-${f.kind}`, f.uploading && 'is-uploading', Number(f.cw) > 0 && 'is-sized'], 'data-sp': sp.id, 'data-sub-host': el.id, 'data-sub': f.id, style: { '--sp': sp.color, ...sized } }, label, whoHead(f), ...content, f.uploading ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : more,
-      ...(f.uploading ? [] : ['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `fi-rh is-${d}`, 'data-rh': d, 'aria-hidden': 'true' }))));
+      ...(f.uploading || !handles ? [] : ['nw', 'ne', 'sw', 'se'].map((d) => h('i', { class: `fi-rh is-${d}`, 'data-rh': d, 'aria-hidden': 'true' }))));
+    return { card, label };
+  }
+  function fragment(f, yOf) {
+    const { card, label } = fragCard(f);
     const x = f.x ?? 0.5;
     const far = x < 0.1 || x > 0.9; // pulled out into the open space: it sits a touch askew, like a loose note
     if (far) card.style.rotate = `${(glassOf(f.id).tilt * 0.55).toFixed(2)}deg`;
@@ -1703,17 +1710,19 @@ export function mountFleeting(root, el0, w, opts = {}) {
   stage.addEventListener('click', (e) => {
     if (view() !== 'story' || !horiz || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
     { const bt = boardTool(); if (bt && bt !== 'select') return; }
-    if (e.target.closest('.fi-hcard, .fi-addm, button, a, input, [contenteditable="true"]')) return;
+    if (e.target.closest('.fi-frag, .fi-addm, button, a, input, [contenteditable="true"]')) return;
     const m0 = hMinute(e);
     if (m0 == null) return;
     const m = snapM(m0, e.altKey);
     // born under the cursor, like the vertical timeline: the click is the card's top-left corner
     const ht = stage.querySelector(':scope > .fi-htl');
     const r = ht.getBoundingClientRect(), k = r.width / (ht.offsetWidth || 1);
-    const hy = Math.round((e.clientY - r.top) / k - Number(ht.dataset.ty));
-    const frag = addFragment({ kind: 'text', text: '', tl: true }, day, { m, hy, x: story().length % 2 ? 0.71 : 0.29 });
+    const cx = (e.clientX - r.left) / k, cy = (e.clientY - r.top) / k;
+    const hx = Math.round(cx - (Number(ht.dataset.pl) + (m / 1440) * Number(ht.dataset.tw)));
+    const hy = Math.round(cy - Number(ht.dataset.ty));
+    const frag = addFragment({ kind: 'text', text: '', tl: true }, day, { m, hx, hy, x: story().length % 2 ? 0.71 : 0.29 });
     requestAnimationFrame(() => {
-      const card = stage.querySelector(`.fi-hcard[data-id="${CSS.escape(frag.id)}"]`);
+      const card = stage.querySelector(`.fi-frag.is-h[data-id="${CSS.escape(frag.id)}"] .fi-card`);
       if (card) editFrag(card, frag);
     });
   });

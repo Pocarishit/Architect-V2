@@ -1062,8 +1062,12 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const xOf = (m) => PL + (m / 1440) * TW;
     // lanes above (-1) and below (+1): each lane keeps the right edge of its last card
     const lanes = { '-1': [], '1': [] };
-    const placed = list.map((f, i) => {
-      const side = i % 2 ? 1 : -1;
+    // Dec 4c: a moment you placed yourself (clicked or dragged) keeps its spot: its left edge sits on its time
+    // and hy is its top, in px from the trunk — the same physics as the vertical timeline. Others take lanes.
+    let ai = 0;
+    const placed = list.map((f) => {
+      if (f.hy != null) return { f, side: f.hy < 0 ? -1 : 1, x: Math.round(xOf(f.m)), own: true };
+      const side = ai++ % 2 ? 1 : -1;
       const x = Math.round(xOf(f.m) - CW / 2);
       const ls = lanes[side];
       let k = 0;
@@ -1074,8 +1078,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const maxLane = { '-1': Math.max(0, lanes['-1'].length - 1), '1': Math.max(0, lanes['1'].length - 1) };
     const above = LANE0 + (maxLane['-1'] + 1) * (CH + GAP) + 40;
     const below = LANE0 + (maxLane['1'] + 1) * (CH + GAP) + 30;
-    const TY = Math.max(above, 160);
-    const H = TY + Math.max(below, 140);
+    const hys = placed.filter((q) => q.own).map((q) => q.f.hy);
+    const TY = Math.max(above, 160, ...hys.map((v) => -v + 40));
+    const H = TY + Math.max(below, 140, ...hys.map((v) => v + CH + 30));
     const W = PL + TW + PR;
     const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: `${H}px`, '--ty': `${TY}px` } });
     const NS = 'http://www.w3.org/2000/svg';
@@ -1100,7 +1105,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     for (const q of placed) {
       const { f, side, x, lane } = q;
       const sp = spOf(f.m);
-      const y = side < 0 ? TY - LANE0 - lane * (CH + GAP) - CH : TY + LANE0 + lane * (CH + GAP);
+      const y = q.own ? TY + f.hy : side < 0 ? TY - LANE0 - lane * (CH + GAP) - CH : TY + LANE0 + lane * (CH + GAP);
       let body;
       if (f.kind === 'photo') {
         const url = urlOf(f.path, () => tab === 'story' && refresh());
@@ -1109,30 +1114,73 @@ export function mountFleeting(root, el0, w, opts = {}) {
       else body = [h('span', { class: 'fi-frag-text' }, f.text || '')];
       const card = h('div', { class: ['fi-card fi-hcard', `is-${f.kind || 'text'}`], 'data-sp': sp.id, 'data-id': f.id, 'data-sub-host': el.id, 'data-sub': f.id, style: { left: `${x}px`, top: `${y}px`, width: `${CW}px`, height: `${CH}px`, '--sp': sp.color }, title: `${sp.label} · ${clockOf(f.m)}` },
         h('span', { class: 'fi-frag-sp' }, sp.label, h('em', {}, clockOf(f.m))), whoHead(f), ...body);
-      card.addEventListener('dblclick', (e) => { e.stopPropagation(); horiz = false; remember(); paint(); requestAnimationFrame(() => tl?.querySelector(`.fi-frag[data-id="${CSS.escape(f.id)}"]`)?.scrollIntoView({ block: 'center' })); });
+      // Dec 4c: same as the vertical cards — drag to move it (time along the trunk, free up/down), double-click edits.
+      if (!f.uploading) dragHCard(card, f, { xOf, PL, TW, TY });
+      card.addEventListener('dblclick', (e) => { e.stopPropagation(); clearTimeout(card._open); if (!e.target.closest('button')) editFrag(card, f); });
       // Dec 4: the same card menu as the vertical view (Edit, Delete Moment…), without leaving the zone.
       if (!f.uploading) card.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); fragMenu({ x: e.clientX, y: e.clientY }, f); });
       ht.append(card);
       // the branch: from the moment's time on the trunk to the card's nearest edge
-      const x0 = xOf(f.m), y0 = TY, x1 = x + CW / 2, y1 = side < 0 ? y + CH : y;
+      const x0 = xOf(f.m), y0 = TY, x1 = q.own ? x + 18 : x + CW / 2, y1 = y + CH < TY ? y + CH : y;
+      if (q.own && y < TY + 6 && y + CH > TY - 6) continue; // sitting on the trunk: nothing to branch
       const path = document.createElementNS(NS, 'path');
-      path.setAttribute('class', 'fi-branch'); path.setAttribute('data-sp', sp.id); path.style.setProperty('--sp', sp.color);
+      path.setAttribute('class', 'fi-branch'); path.setAttribute('data-sp', sp.id); path.dataset.id = f.id; path.style.setProperty('--sp', sp.color);
       path.setAttribute('d', branchPathV(x0, y0, x1, y1));
       const dot = document.createElementNS(NS, 'circle');
-      dot.setAttribute('class', 'fi-branch-dot'); dot.setAttribute('data-sp', sp.id); dot.style.setProperty('--sp', sp.color);
+      dot.setAttribute('class', 'fi-branch-dot'); dot.setAttribute('data-sp', sp.id); dot.dataset.id = f.id; dot.style.setProperty('--sp', sp.color);
       dot.setAttribute('cx', x0.toFixed(1)); dot.setAttribute('cy', String(y0)); dot.setAttribute('r', '3');
       paths.push(path, dot);
     }
     svg.replaceChildren(...paths);
     // Dec 4b: + Add Moment on the trunk (at Now today, at GM on another day), like the vertical timeline
     ht.append(addMomentBtn((m) => ({ left: `${xOf(m) + 16}px`, top: `${TY}px` }), 'is-h'));
-    ht.dataset.pl = PL; ht.dataset.tw = TW;
+    ht.dataset.pl = PL; ht.dataset.tw = TW; ht.dataset.ty = TY;
     if (!list.length) ht.append(h('p', { class: 'fi-hempty', style: { left: `${PL}px`, top: `${TY - 64}px` } }, 'No moments on this day yet.'));
     ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
     if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box: make room
     stage.replaceChildren(ht);
     stage.scrollTop = 0;
     stage.scrollLeft = keepLeft || (day === storyKey() ? Math.max(0, xOf(storyMin()) - (stage.clientWidth || 600) / 2) : 0);
+  }
+  function dragHCard(card, f, { xOf, PL, TW, TY }) {
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, [contenteditable="true"]')) return;
+      const bt = boardTool();
+      if (bt && bt !== 'select') return;
+      e.preventDefault();
+      const ht = card.parentElement;
+      const k = ht.getBoundingClientRect().width / (ht.offsetWidth || 1);
+      const sx = e.clientX, sy = e.clientY, l0 = card.offsetLeft, t0 = card.offsetTop;
+      let moved = false, m = f.m, top = t0;
+      hold++;
+      const move = (ev) => {
+        const dx = (ev.clientX - sx) / k, dy = (ev.clientY - sy) / k;
+        if (!moved && Math.hypot(dx, dy) < 4) return;
+        if (!moved) { moved = true; card.classList.add('is-moving'); ht.querySelectorAll(`[data-id="${CSS.escape(f.id)}"]:not(.fi-hcard)`).forEach((n) => n.remove()); }
+        m = snapM(Math.round(Math.min(1439, Math.max(0, ((l0 + dx - PL) / TW) * 1440))), ev.altKey);
+        top = Math.round(t0 + dy);
+        card.style.left = `${xOf(m)}px`; card.style.top = `${top}px`;
+        const sp = spOf(m), lb = card.querySelector('.fi-frag-sp');
+        card.style.setProperty('--sp', sp.color);
+        if (lb) { lb.firstChild.textContent = sp.label; lb.querySelector('em').textContent = clockOf(m); }
+      };
+      const up = () => {
+        card.removeEventListener('pointermove', move); card.removeEventListener('pointerup', up); card.removeEventListener('pointercancel', up);
+        try { card.releasePointerCapture(e.pointerId); } catch {}
+        card.classList.remove('is-moving');
+        if (moved) {
+          const before = story();
+          undoMoves.push({ day, list: before }); if (undoMoves.length > 40) undoMoves.shift();
+          setStory(day, before.map((q) => (q.id === f.id ? { ...q, m, hy: top - TY } : q)));
+          release();
+          return;
+        }
+        release();
+        if (f.kind === 'photo' || f.kind === 'video') { clearTimeout(card._open); card._open = setTimeout(() => lightbox(f), 240); }
+      };
+      card.setPointerCapture(e.pointerId);
+      card.addEventListener('pointermove', move); card.addEventListener('pointerup', up); card.addEventListener('pointercancel', up);
+    });
   }
   // A tapered cubic from the trunk point going up / down to the card.
   function branchPathV(x0, y0, x1, y1, w0 = 4.6, w1 = 1.3) {
@@ -1659,7 +1707,11 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const m0 = hMinute(e);
     if (m0 == null) return;
     const m = snapM(m0, e.altKey);
-    const frag = addFragment({ kind: 'text', text: '', tl: true }, day, { m, x: story().length % 2 ? 0.71 : 0.29 });
+    // born under the cursor, like the vertical timeline: the click is the card's top-left corner
+    const ht = stage.querySelector(':scope > .fi-htl');
+    const r = ht.getBoundingClientRect(), k = r.width / (ht.offsetWidth || 1);
+    const hy = Math.round((e.clientY - r.top) / k - Number(ht.dataset.ty));
+    const frag = addFragment({ kind: 'text', text: '', tl: true }, day, { m, hy, x: story().length % 2 ? 0.71 : 0.29 });
     requestAnimationFrame(() => {
       const card = stage.querySelector(`.fi-hcard[data-id="${CSS.escape(frag.id)}"]`);
       if (card) editFrag(card, frag);

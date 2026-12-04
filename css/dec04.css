@@ -62,3 +62,6 @@
 .fi .fi-addm.is-h:not(.is-now) { top: auto; transform: translateY(-50%); }
 .fi.is-horiz .fi-htl { cursor: text; }
 .fi.is-horiz .fi-hcard { cursor: default; }
+/* Dec 4c — horizontal cards sit exactly where they're placed (the vertical card's centring doesn't apply) */
+.fi.is-horiz .fi-hcard { translate: none; touch-action: none; }
+.fi.is-horiz .fi-hcard.is-moving { z-index: 8; cursor: grabbing; }

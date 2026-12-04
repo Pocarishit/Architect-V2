@@ -1036,7 +1036,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     if (day === storyKey()) { const now = storyMin(); tl.append(h('span', { class: 'fi-now is-ring', style: { top: `${yOf(now)}px`, '--sp': spOf(now).color }, title: `Now · ${clockOf(now)}`, role: 'img', 'aria-label': `Now, ${clockOf(now)}` }, h('i'), h('b', {}, 'Now'))); }
     // Nov 27: an empty day shows just the timeline (clicking the line and dropping media still work).
     for (const f of list) tl.append(fragment(f, yOf));
-    tl.append(addMomentBtn(yOf)); // Nov 29: beside Now, on the board and in Path
+    tl.append(addMomentBtn((m) => ({ top: `${yOf(m)}px` }))); // Nov 29: beside Now, on the board and in Path
     tl.append(guide, dragTime);
     applyZoom();
     lookupWho(list.map((f) => f.by), () => { if (tab === 'story') refresh(); });
@@ -1124,6 +1124,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
       paths.push(path, dot);
     }
     svg.replaceChildren(...paths);
+    // Dec 4b: + Add Moment on the trunk (at Now today, at GM on another day), like the vertical timeline
+    ht.append(addMomentBtn((m) => ({ left: `${xOf(m) + 16}px`, top: `${TY}px` }), 'is-h'));
+    ht.dataset.pl = PL; ht.dataset.tw = TW;
     if (!list.length) ht.append(h('p', { class: 'fi-hempty', style: { left: `${PL}px`, top: `${TY - 64}px` } }, 'No moments on this day yet.'));
     ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
     if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box: make room
@@ -1640,6 +1643,28 @@ export function mountFleeting(root, el0, w, opts = {}) {
   // clicked, and so is the side. Empty when you leave it? It goes away again.
   let downAt = null;
   stage.addEventListener('pointerdown', (e) => { downAt = e.button === 0 && !stage.querySelector('[contenteditable="true"]') ? { x: e.clientX, y: e.clientY } : null; }, true);
+  // Dec 4b: the horizontal timeline's minute under a screen point (null when outside the day).
+  const hMinute = (e) => {
+    const ht = horiz && stage.querySelector(':scope > .fi-htl');
+    if (!ht) return null;
+    const r = ht.getBoundingClientRect();
+    const k = r.width / (ht.offsetWidth || 1);
+    const m = (((e.clientX - r.left) / k - Number(ht.dataset.pl)) / Number(ht.dataset.tw)) * 1440;
+    return m < -30 || m > 1470 ? null : Math.round(Math.min(1439, Math.max(0, m)));
+  };
+  stage.addEventListener('click', (e) => {
+    if (view() !== 'story' || !horiz || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
+    { const bt = boardTool(); if (bt && bt !== 'select') return; }
+    if (e.target.closest('.fi-hcard, .fi-addm, button, a, input, [contenteditable="true"]')) return;
+    const m0 = hMinute(e);
+    if (m0 == null) return;
+    const m = snapM(m0, e.altKey);
+    const frag = addFragment({ kind: 'text', text: '', tl: true }, day, { m, x: story().length % 2 ? 0.71 : 0.29 });
+    requestAnimationFrame(() => {
+      const card = stage.querySelector(`.fi-hcard[data-id="${CSS.escape(frag.id)}"]`);
+      if (card) editFrag(card, frag);
+    });
+  });
   stage.addEventListener('click', (e) => {
     if (view() !== 'story' || !tl || !downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
     { const bt = boardTool(); if (bt && bt !== 'select') return; }
@@ -1752,10 +1777,10 @@ export function mountFleeting(root, el0, w, opts = {}) {
 
   // Nov 28 (board background): + Add Moment sits on the timeline — at Now today, at the top on another day. It
   // opens a one-line field right there; Enter adds the moment (Esc or leaving it empty cancels).
-  function addMomentBtn(yOf) {
+  function addMomentBtn(posOf, cls = null) {
     const today = day === storyKey();
     const m = today ? storyMin() : 0;
-    const wrap = h('div', { class: ['fi-addm', today && 'is-now'], style: { top: `${yOf(m)}px` }, 'data-noptr': '' });
+    const wrap = h('div', { class: ['fi-addm', today && 'is-now', cls], style: posOf(m), 'data-noptr': '' });
     const btn = h('button', { type: 'button', class: 'fi-addm-btn', 'aria-label': today ? 'Add Moment now' : `Add Moment to ${shortDate(parseKey(day))}`, onclick: () => open0() }, icon('plus', 14), h('span', {}, 'Add Moment'));
     const open0 = () => {
       const f = h('input', { class: 'fi-addm-input', type: 'text', maxlength: 400, placeholder: today ? 'Narrate this moment…' : `Add to ${shortDate(parseKey(day))}…`, 'aria-label': 'New moment — Enter saves, Esc cancels' });
@@ -1847,6 +1872,8 @@ export function mountFleeting(root, el0, w, opts = {}) {
     if (!files.length) return;
     e.preventDefault(); e.stopPropagation();
     if (tab === 'ideas') { if (only) return; day = storyKey(); setTab('story'); addMediaToStory(files); return; }
+    if (horiz) { const m = hMinute(e); addMediaToStory(files, m == null ? null : { m, x: story().length % 2 ? 0.71 : 0.29 }); return; }
+    if (!tl) return;
     const r = tl.getBoundingClientRect();
     const scale = r.width / (tl.clientWidth || 1);
     const TH = Number(tl.dataset.th);

@@ -56,3 +56,9 @@
 .bp-page .fi.is-bg .fi-layout { margin: 0; background: rgba(0, 0, 0, .28); }
 .bp-page .fi.is-bg .fi-lay-opt { color: rgba(246, 228, 208, .55); }
 .bp-page .fi.is-bg .fi-lay-opt.is-on { color: var(--fi-accent, #f6e4d0); background: rgba(246, 228, 208, .12); }
+
+/* Dec 4b — + Add Moment on the horizontal trunk */
+.fi .fi-addm.is-h { left: 0; transform: translateY(-50%); z-index: 6; }
+.fi .fi-addm.is-h:not(.is-now) { top: auto; transform: translateY(-50%); }
+.fi.is-horiz .fi-htl { cursor: text; }
+.fi.is-horiz .fi-hcard { cursor: default; }

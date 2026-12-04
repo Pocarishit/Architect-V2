@@ -65,3 +65,6 @@
 .fi.is-horiz .fi-frag.is-h { z-index: 2; }
 .fi.is-horiz .fi-frag.is-h:hover, .fi.is-horiz .fi-frag.is-h.is-front { z-index: 3; }
 .fi.is-horiz .fi-frag.is-h.is-moving { z-index: 8; }
+/* Dec 4e — fixed horizontal bar: cards may hang outside its box; branches follow them there */
+.fi-htl { overflow: visible; }
+.fi-htl > .fi-branches { overflow: visible; }

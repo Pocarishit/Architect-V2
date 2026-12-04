@@ -166,8 +166,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
   // Nov 27: the header carries Story's day navigation as one group (‹ TODAY ›); there's no second toolbar row.
   const navGroup = h('div', { class: 'fi-navgroup', role: 'group', 'aria-label': 'Day' });
   // Dec 4: on the board (the Moment Zone) the day navigation stays hidden, but the Vertical | Horizontal switch shows
-  const laySlot = bg ? h('div', { class: 'fi-bglayout' }) : null;
-  if (bg) { tab = 'story'; bgHead.append(navGroup, laySlot); } else if (w.slot && !only) w.slot.replaceChildren(tabsRow, navGroup);
+  if (bg) { tab = 'story'; bgHead.append(navGroup); } else if (w.slot && !only) w.slot.replaceChildren(tabsRow, navGroup);
 
   // Paste photos/videos straight into Story (or into Ideas → they land in today's story).
   box.addEventListener('paste', (e) => {
@@ -265,9 +264,9 @@ export function mountFleeting(root, el0, w, opts = {}) {
     // standalone calendar icon are gone, and so is the second row: the timeline starts right under the top bar.
     // Without a widget header (an embedded copy) the same group sits in the row instead.
     const inHead = !!((w.slot || bg) && !only);
-    navGroup.replaceChildren(...(inHead && tab === 'story' ? [...dayNav(), ...(bg ? [] : [layoutBtn()])] : []));
-    laySlot?.replaceChildren(...(tab === 'story' ? [layoutBtn()] : []));
-    aside.replaceChildren(...(tab === 'story' ? (inHead ? [] : [...dayNav(), layoutBtn(), fullBtn()]) : tab === 'ideas' ? [viewSwitch()] : []));
+    // Dec 4e: the layout lives in the title's right-click menu (no buttons under the title)
+    navGroup.replaceChildren(...(inHead && tab === 'story' ? dayNav() : []));
+    aside.replaceChildren(...(tab === 'story' ? (inHead ? [] : [...dayNav(), fullBtn()]) : tab === 'ideas' ? [viewSwitch()] : []));
     box.classList.toggle('no-top', tab === 'story' && inHead);
     if (tab === 'ideas') input.placeholder = ideaView === 'shared' ? 'add to the shared pool…' : 'type an idea…';
     stopIdeas();
@@ -973,6 +972,19 @@ export function mountFleeting(root, el0, w, opts = {}) {
   }
   // Dec 3 — vertical ⇄ horizontal. Only the layout changes; the moments and their times stay as they are.
   // Dec 4: a two-way switch (Vertical | Horizontal) instead of a single toggle.
+  // Dec 4e: Vertical / Horizontal from the title's right-click menu, the active one ticked. Only the view
+  // changes — saved moments and their times are untouched.
+  function layoutMenu(e) {
+    e.preventDefault(); e.stopPropagation();
+    const set = (on) => { if (horiz === on) return; horiz = on; cal = false; remember(); paint(); };
+    menu({ x: e.clientX, y: e.clientY }, [
+      { header: 'Layout' },
+      { label: 'Vertical', icon: 'distV', checked: !horiz, onSelect: () => set(false) },
+      { label: 'Horizontal', icon: 'distH', checked: horiz, onSelect: () => set(true) },
+    ]);
+  }
+  bgTitle?.addEventListener('contextmenu', layoutMenu);
+  tabsRow.addEventListener('contextmenu', layoutMenu);
   function layoutBtn() {
     const opt = (on, label) => h('button', {
       class: ['fi-lay-opt', horiz === on && 'is-on'], type: 'button', role: 'radio', 'aria-checked': String(horiz === on),
@@ -1059,13 +1071,15 @@ export function mountFleeting(root, el0, w, opts = {}) {
   function renderStoryH() {
     tl = null; // the vertical timeline's tools stay out of this layout
     box.classList.add('is-horiz');
-    const keepLeft = stage.scrollLeft;
+    const keepLeft = stage.scrollLeft, keepTop = stage.scrollTop, first = !stage.querySelector(':scope > .fi-htl');
     const list = [...story(), ...uploads.filter((u) => u.day === day)].sort((a, b) => a.m - b.m);
     const PL = 70, PR = 160, GAP = 22, LANE0 = 60; // GAP leaves room for the Set-Point label above each card
-    const TW = bg ? 2400 : Math.max(2400, (stage.clientWidth || 900) * 2.2);
+    // Dec 4e: the bar is fixed — same length and place whatever the moments do. Cards and branches move;
+    // the bar never stretches, shifts or recentres (cards beyond the box simply hang outside it).
+    const TW = 2400, TY = 260, H = 520;
     const xOf = (m) => PL + (m / 1440) * TW;
     const W = PL + TW + PR;
-    const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: '400px' } });
+    const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: `${H}px` } });
     ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
     if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box
     stage.replaceChildren(ht);
@@ -1083,9 +1097,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
       for (let g = 0, p; g < 60 && (p = hitOf(q)); g++) q.y = side < 0 ? p.y - GAP - q.h : p.y + p.h + GAP;
       rects.push(q);
     }
-    const TY = Math.round(Math.max(170, ...items.map((q) => -q.y + 30)));
-    const H = Math.round(TY + Math.max(150, ...items.map((q) => q.y + q.h + 30)));
-    ht.style.height = `${H}px`; ht.style.setProperty('--ty', `${TY}px`);
+    ht.style.setProperty('--ty', `${TY}px`);
     for (const q of items) { q.node.style.left = `${q.x}px`; q.node.style.top = `${TY + q.y}px`; }
     hGeo = { xOf, PL, TW, TY };
     ht.dataset.pl = PL; ht.dataset.tw = TW; ht.dataset.ty = TY;
@@ -1101,10 +1113,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
         h('i', { class: 'fi-htick', 'data-sp': sp.id, style: { left: `${x0}px`, top: `${TY}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
         h('span', { class: 'fi-hlabel', 'data-sp': sp.id, style: { left: `${x0 + 10}px`, top: `${TY + 14}px`, '--sp': sp.color } }, sp.label));
     });
-    for (let m = 60; m < 1440; m += 60) {
-      if (SETPOINTS.some((sp) => sp.from === m)) continue;
-      under.push(h('i', { class: 'fi-hhour', style: { left: `${xOf(m)}px`, top: `${TY + 6}px` } }, h('em', {}, clockOf(m))));
-    }
+    // Dec 4e: no hour ticks or timestamps on the bar — only the Set-Points
     under.push(h('span', { class: 'fi-hend', style: { left: `${xOf(1440) + 10}px`, top: `${TY - 7}px` } }, 'NEW MORNING'));
     if (day === storyKey()) { const now = storyMin(); under.push(h('span', { class: 'fi-hnow', style: { left: `${xOf(now)}px`, top: `${TY}px`, '--sp': spOf(now).color }, title: `Now · ${clockOf(now)}` }, h('i'))); }
     ht.prepend(...under);
@@ -1129,8 +1138,10 @@ export function mountFleeting(root, el0, w, opts = {}) {
     ht.append(addMomentBtn((m) => ({ left: `${xOf(m) + 16}px`, top: `${TY}px` }), 'is-h'));
     if (!list.length) ht.append(h('p', { class: 'fi-hempty', style: { left: `${PL}px`, top: `${TY - 64}px` } }, 'No moments on this day yet.'));
     lookupWho(list.map((f) => f.by), () => { if (tab === 'story') refresh(); });
-    stage.scrollTop = 0;
-    stage.scrollLeft = keepLeft || (day === storyKey() ? Math.max(0, xOf(storyMin()) - (stage.clientWidth || 600) / 2) : 0);
+    if (first) {
+      stage.scrollTop = Math.max(0, TY * (Number(ht.style.zoom) || 1) - (stage.clientHeight || 400) / 2);
+      stage.scrollLeft = day === storyKey() ? Math.max(0, xOf(storyMin()) - (stage.clientWidth || 600) / 2) : 0;
+    } else { stage.scrollTop = keepTop; stage.scrollLeft = keepLeft; }
   }
   function hFragment(f) {
     const { card } = fragCard(f, false);

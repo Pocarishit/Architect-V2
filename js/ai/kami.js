@@ -7,6 +7,7 @@
 // ↑ in an empty box edits your last message · Esc stops, then closes.
 import { icon } from '../core/icons.js';
 import { prettyNode } from '../core/pretty.js';
+import { refreshJobs } from './kami-jobs.js';
 import { createEye } from './kami-eye.js';
 import { parseActions, parseLookups, runActions, spokenPart, quickCommand } from './kami-hands.js';
 import {
@@ -49,7 +50,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-06';
+export const KAMI_BUILD = '2026-12-06b';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -268,6 +269,7 @@ export function mountKami({ me } = {}) {
         if (stick) list.scrollTop = list.scrollHeight;
         if (state === 'thinking') setState('idle', '');
       };
+      await refreshJobs().catch(() => {}); // Dec 6: Kami knows what he's carrying on the server
       const ask = (ctx) => complete(systemPrompt(ctx, me), [...history, { role: 'user', content: text }], {
         onText: (t) => { liveText = spokenPart(t); voice?.update(liveText.replace(/ › /g, ', ')); if (!raf) raf = requestAnimationFrame(paintLive); },
       });

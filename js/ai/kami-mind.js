@@ -12,6 +12,7 @@
 import { api } from '../data/api.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
 import { getSettings } from './kami-brain.js';
+import { syncMemory } from './kami-jobs.js';
 
 const KEY = 'kamiMind';
 const LIMITS = { vital: 80, traits: 30, days: 42, months: 18, rawLines: 80, line: 160, sum: 600 };
@@ -67,6 +68,7 @@ function save() {
   saveT = setTimeout(async () => {
     if (!loaded) await loadMind(); // never write over your account's mind with a half-loaded copy
     setPref(KEY, mind()).catch(() => {});
+    syncMemory(mind()); // Dec 6: kami_memory is the table of record; prefs stays the cache
     window.dispatchEvent(new CustomEvent('architect:kami-mind'));
   }, 1200);
 }

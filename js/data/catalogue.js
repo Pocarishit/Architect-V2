@@ -3,6 +3,10 @@
 // area: the part of Architect it touches. Add new entries at the top.
 export const CATALOGUE = [
   {
+    day: '2026-12-06', area: 'Kami', title: 'Commissions: Kami keeps working with Architect closed',
+    text: 'Ask Kami for something bigger than one reply, with a check for when it’s done, and he commissions it. The work runs on the server a step at a time, so it carries on with your laptop closed and survives a crash (at most one step is lost, and none runs twice). Progress, questions and the closing report arrive as bubbles in Variables › Kami. Tell Kami to stop, answer or extend a job; deletes still wait for you, and Fleeting Moments stay yours alone.',
+  },
+  {
     day: '2026-12-06', area: 'Architect', title: 'Pasted text keeps its shape everywhere',
     text: 'Paste notes from ChatGPT, Claude, Google Docs, Notion or a web page into any message box, note, card or Blueprint text, and the bullets, numbered steps, nesting, headings and bold come with it. Every chat, note, task note, comment and card then shows that text formatted, with real bullets, numbered and nested lists with hanging indents, headings, quotes, bold, italic, code and clickable links. Click into an editable note and you edit the plain text; the formatting comes back when you click away.',
   },

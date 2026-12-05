@@ -14,6 +14,7 @@ import { foreignCats } from '../data/varshare.js';
 import { ACTIONS_PROMPT } from './kami-hands.js';
 import { searchLibrary, builtInReady } from './kami-library.js';
 import { getPref, setPref, loadPrefs } from '../data/prefs.js';
+import { jobsPrompt } from './kami-jobs.js';
 
 // ── settings (this device first; your account too if you turn on sync; config.js as a fallback) ──────────────
 const SKEY = 'architect.kami.settings';
@@ -915,6 +916,7 @@ ${libraryBlock(name)}
 These are your character, spoken plainly, not a speech. Don't recite them.
 
 ${(getSettings().memory || []).length ? `# What you have archived for ${name}\n${getSettings().memory.slice(-60).map((m) => `- ${m.text}`).join('\n')}\n` : ''}
+${jobsPrompt()}
 ${ACTIONS_PROMPT}
 
 Before every reply ask: would a creator who has seen everything waste a single word here? If not, cut it.

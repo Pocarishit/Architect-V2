@@ -9,6 +9,7 @@ import { myVars, myVarsSource, loadMyVars } from '../data/myvars.js';
 import { foreignCats, sharedSource } from '../data/varshare.js';
 import { invalidateKnowledge } from './kami-brain.js';
 import { learn, unlearn, mind, myId } from './kami-mind.js';
+import { commission, cancelJob, reopenJob, answerJob, unanswerJob, extendJob, findJob } from './kami-jobs.js';
 
 /* ---------------- the protocol, for the system prompt ---------------- */
 export const ACTIONS_PROMPT = `# Your hands
@@ -30,6 +31,8 @@ Actions (use the exact names you see in Architect; leave out fields you don't ne
 - remember {text, kind?:"vital"|"trait", about?:name} — keep in your memory something that will still matter in a month: a goal, decision, commitment or date (vital), or who someone is (trait). "about" = a person in the Space (default: the user). Never small talk, moods, or what's already in Architect. · forget {text} — erase a kept memory that is obsolete or wrong
 - Never write to Fleeting Moments (there is no action for it): they are the user's alone.
 - open {place} — take the user there
+- commission {goal, acceptance, budget?:tokens} — work you carry on the server while Architect is closed (many steps, hours). Only when a job is bigger than one reply. acceptance = an observable check anyone could verify; if the user hasn't given one and you can't state one, ask instead of commissioning. Reports arrive in Variables › Kami.
+- cancel_job {job?} · answer_job {job?, text} — the user's answer to a job waiting on them · extend_job {job?, tokens} — more budget ("job" = a few words of its goal; leave out when only one is active)
 Only act when asked or clearly implied. Never claim you did something without the block. Deleting asks the user to confirm.`;
 
 /* ---------------- finding things by name ---------------- */
@@ -274,6 +277,31 @@ const HANDLERS = {
     const hit = unlearn(String(a.text || ''));
     if (!hit) throw new Error(`Nothing kept like “${a.text}”.`);
     return { label: `Erased: ${hit.x.t}`, undo: () => hit.restore() };
+  },
+  // Dec 6: commissions — units of work Kami carries on the server (kami-jobs.js, api/kami-worker.js)
+  async commission(a) {
+    const j = await commission({ goal: a.goal, acceptance: a.acceptance, budget: a.budget, maxSteps: a.max_steps });
+    return { label: `Commissioned: ${j.goal}`, undo: () => cancelJob(j.id) };
+  },
+  async cancel_job(a) {
+    const j = await findJob(a.job);
+    if (!j) throw new Error(a.job ? `No job like “${a.job}”.` : 'Which job? More than one is active.');
+    if (!(await cancelJob(j.id))) throw new Error('That job had already finished.');
+    return { label: `Stopped: ${j.goal}`, undo: () => reopenJob(j.id) };
+  },
+  async answer_job(a) {
+    const j = await findJob(a.job);
+    if (!j) throw new Error('No job is waiting on you.');
+    if (!(await answerJob(j.id, a.text))) throw new Error('That job isn’t waiting for an answer.');
+    return { label: `Answered: ${j.goal}`, undo: () => unanswerJob(j.id) };
+  },
+  async extend_job(a) {
+    const j = await findJob(a.job);
+    if (!j) throw new Error('Which job?');
+    const n = Math.max(1000, Math.round(Number(a.tokens) || 40000));
+    const b = await extendJob(j.id, n);
+    if (b == null) throw new Error('That job had already finished.');
+    return { label: `Budget for “${j.goal}” is now ${b} tokens`, undo: () => extendJob(j.id, -n) };
   },
   async open(a) {
     return { label: `Opening ${a.place}`, open: a.place };

@@ -11,6 +11,9 @@ import { applyCustom, clearCustom } from './core/custom.js';
 import { mountBoard } from './board/board.js';
 import { installGuards, onEscapeFull } from './core/guard.js';
 import { go } from './core/router.js';
+import { installPretty } from './core/pretty.js';
+
+installPretty(); // Dec 6: pasted text keeps its shape, everywhere
 
 const app = document.getElementById('app');
 let session = null;

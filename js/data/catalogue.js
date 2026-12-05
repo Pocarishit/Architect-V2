@@ -3,6 +3,10 @@
 // area: the part of Architect it touches. Add new entries at the top.
 export const CATALOGUE = [
   {
+    day: '2026-12-06', area: 'Architect', title: 'Pasted text keeps its shape everywhere',
+    text: 'Paste notes from ChatGPT, Claude, Google Docs, Notion or a web page into any message box, note, card or Blueprint text, and the bullets, numbered steps, nesting, headings and bold come with it. Every chat, note, task note, comment and card then shows that text formatted, with real bullets, numbered and nested lists with hanging indents, headings, quotes, bold, italic, code and clickable links. Click into an editable note and you edit the plain text; the formatting comes back when you click away.',
+  },
+  {
     day: '2026-12-04', area: 'Fleeting Moments', title: 'Delete a moment in place; Vertical | Horizontal switch',
     text: 'Right-click a moment card in either layout → Delete Moment. After you confirm, only that moment and the lines attached to it go; the zone, the timeline and the other moments stay. The layout switch now reads Vertical | Horizontal, and the zone reopens in the layout you last chose.',
   },

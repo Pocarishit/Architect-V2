@@ -6,6 +6,7 @@
 // Shortcuts (Dec 1): X (when not typing), Alt+K or Ctrl/⌘+Shift+K open/close · Alt+M talk · Alt+S settings · Alt+N new chat ·
 // ↑ in an empty box edits your last message · Esc stops, then closes.
 import { icon } from '../core/icons.js';
+import { prettyNode } from '../core/pretty.js';
 import { createEye } from './kami-eye.js';
 import { parseActions, parseLookups, runActions, spokenPart, quickCommand } from './kami-hands.js';
 import {
@@ -41,20 +42,14 @@ function el(tag, attrs = {}, ...kids) {
 const ic = (name, size = 16) => { try { return icon(name, size); } catch { return el('span'); } };
 
 /** Render a reply: paragraphs and "- " lists, nothing else. */
+// Dec 6: Kami's replies use the same formatter as the rest of Architect (nested and numbered lists, headings, bold…).
 function richText(text) {
   const box = el('div', { class: 'km-text' });
-  let list = null;
-  for (const raw of String(text).split('\n')) {
-    const line = raw.replace(/\*\*(.+?)\*\*/g, '$1').trim();
-    if (!line) { list = null; continue; }
-    const m = line.match(/^[-•*]\s+(.*)/);
-    if (m) { if (!list) { list = el('ul'); box.append(list); } list.append(el('li', { text: m[1] })); }
-    else { list = null; box.append(el('p', { text: line.replace(/^#+\s*/, '') })); }
-  }
+  box.append(prettyNode(text));
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-04';
+export const KAMI_BUILD = '2026-12-06';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };

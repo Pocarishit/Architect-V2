@@ -1,0 +1,42 @@
+/* Dec 6 — Pretty text (js/core/pretty.js): pasted notes keep their shape wherever text is shown. */
+.pt-md { display: block; text-align: inherit; }
+.pt-md > * { margin: 0; }
+.pt-p, .pt-li, .pt-q, .pt-h { overflow-wrap: anywhere; }
+.pt-gap { height: .55em; }
+
+/* lists: real hanging indents, nested by the indent you typed */
+.pt-li { position: relative; padding-left: calc(var(--d, 0) * 1.35em + var(--w, 1.25em)); margin: .1em 0; text-align: left; }
+.pt-mk { position: absolute; left: calc(var(--d, 0) * 1.35em); top: 0; width: var(--w, 1.25em); white-space: nowrap; user-select: none; }
+.pt-li.is-ul > .pt-mk { opacity: .8; }
+.pt-li.is-ol > .pt-mk { font-variant-numeric: tabular-nums; opacity: .85; }
+.pt-li.is-done > .pt-tx { text-decoration: line-through; opacity: .6; }
+.pt-cont { padding-left: calc(var(--d, 1) * 1.35em); }
+
+/* blocks */
+.pt-h { font-weight: 700; line-height: 1.3; margin: .25em 0 .1em; }
+.pt-md > .pt-h:first-child { margin-top: 0; }
+.pt-h1 { font-size: 1.22em; }
+.pt-h2 { font-size: 1.1em; }
+.pt-h3 { font-size: 1em; }
+.pt-q { border-left: 3px solid currentColor; padding-left: .7em; opacity: .78; margin: .15em 0; }
+.pt-hr { height: 0; border-top: 1px solid currentColor; opacity: .22; margin: .55em 0; }
+.pt-pre {
+  font-family: var(--f-mono); font-size: .88em; line-height: 1.5; white-space: pre; overflow-x: auto;
+  padding: .55em .75em; margin: .3em 0; border-radius: 8px; background: rgb(127 127 127 / .16); text-align: left;
+}
+
+/* inline */
+.pt-md strong { font-weight: 700; }
+.pt-md em { font-style: italic; }
+.pt-code { font-family: var(--f-mono); font-size: .88em; padding: .05em .32em; border-radius: 4px; background: rgb(127 127 127 / .18); }
+.pt-a { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
+.pt-a:hover { opacity: .8; }
+
+/* Side Chat / Variables bubbles: keep room for the time on the last line, not on an extra line */
+.sc-text.pt-on { display: block; }
+.sc-text.pt-on::after { content: none; }
+.sc-text.pt-on .pt-md > :last-child::after { content: ''; display: inline-block; width: var(--meta-w, 40px); }
+
+/* Kami's replies */
+.km-text > .pt-md { white-space: normal; }
+.km-text .pt-li, .km-text .pt-p, .km-text .pt-q, .km-text .pt-h { white-space: pre-wrap; }

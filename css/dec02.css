@@ -84,7 +84,8 @@
 .el-shield.is-bare .el-badge { display: none !important; }
 
 /* ---------- Radio: YouTube's own player; a layer above its control strip keeps right-drag panning ---------- */
-.rd-shield { position: absolute; left: 0; right: 0; top: 0; bottom: 56px; z-index: 2; background: transparent; cursor: pointer; }
+.rd-shield { position: absolute; left: 0; right: 0; top: 0; bottom: max(72px, 22%); z-index: 2; background: transparent; cursor: pointer; } /* Dec 8: leave YouTube's whole control strip + seek bar open */
+@media (hover: none), (pointer: coarse) { .rd-shield { display: none; } } /* touch: taps go straight to YouTube */
 .rd-stage.is-native .rd-shield { pointer-events: none; }
 .rd-qctl { display: inline-flex; align-items: center; gap: 2px; flex: none; margin-left: 6px; }
 .rd-cbtn { width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--fg-2); cursor: pointer; }

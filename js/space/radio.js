@@ -120,8 +120,11 @@ export function mountRadio(body, el, w, opts = {}) { // Dec 4: opts.kami === fal
   // open. Once you click into YouTube's controls, the layer steps aside so its menus (CC languages, Settings)
   // can be used, and it comes back as soon as the pointer leaves the player.
   const shield = h('div', { class: 'rd-shield', 'aria-hidden': 'true' });
-  shield.addEventListener('click', (e) => { if (e.button === 0 && w.current().src) togglePlay(); });
+  // Dec 8 fix: the layer used to keep every hover and tap away from YouTube, so its controls never woke up
+  // (they show only while the pointer moves inside the frame, or after a tap on touch screens). Now a left
+  // click plays / pauses AND hands the player to YouTube until the pointer leaves it; a right-drag still pans.
   const native = (on) => stage.classList.toggle('is-native', !!on);
+  shield.addEventListener('click', (e) => { if (e.button !== 0) return; if (w.current().src) togglePlay(); native(true); });
   const onBlur = () => setTimeout(() => { const a = document.activeElement; if (a?.tagName === 'IFRAME' && stage.contains(a)) native(true); }, 0);
   const onOver = (e) => { if (stage.classList.contains('is-native') && !(e.target instanceof Element && e.target.closest('.rd-yt'))) native(false); };
   window.addEventListener('blur', onBlur);

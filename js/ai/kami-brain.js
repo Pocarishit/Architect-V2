@@ -342,7 +342,19 @@ const visibleText = (raw) => {
   return stripThink(t);
 };
 
+// Dec 8: long replies. Ask for a big answer; if a model refuses that size, remember and drop to 4096 for it.
+const BIG_OUT = { gemini: 32768, anthropic: 8192, other: 8192 };
+const SMALL_OUT = new Set();
+const outCap = (provider, model) => (SMALL_OUT.has(`${provider}:${model}`) ? 4096 : BIG_OUT[provider] || BIG_OUT.other);
+const tooBig = (e) => e?.status === 400 && /max[_ ]?(output[_ ]?|completion[_ ]?)?tokens|maxOutputTokens|context length|too large|exceeds/i.test(e?.message || '');
 async function askOnce(provider, key, model, system, messages, onText) {
+  try { return await askOnce0(provider, key, model, system, messages, onText); }
+  catch (e) {
+    if (tooBig(e) && !SMALL_OUT.has(`${provider}:${model}`)) { SMALL_OUT.add(`${provider}:${model}`); return askOnce0(provider, key, model, system, messages, onText); }
+    throw e;
+  }
+}
+async function askOnce0(provider, key, model, system, messages, onText) {
   let raw = '';
   const emit = (piece) => { if (!piece) return; raw += piece; onText?.(provider === 'gemini' || provider === 'anthropic' ? raw : visibleText(raw)); };
   if (provider === 'gemini') {
@@ -350,7 +362,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
     const body = {
       systemInstruction: { parts: [{ text: system }] },
       contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: { temperature: 0.4, maxOutputTokens: 4096, ...(think ? { thinkingConfig: think } : {}) },
+      generationConfig: { temperature: 0.4, maxOutputTokens: outCap(provider, model), ...(think ? { thinkingConfig: think } : {}) },
     };
     let blocked = false;
     try {
@@ -360,7 +372,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
         emit((cand?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join(''));
       }, { firstMs: 25_000, idleMs: 20_000 });
     } catch (e) {
-      if (think && e.status === 400 && /thinking/i.test(e.message)) { NO_THINK.add(model); return askOnce(provider, key, model, system, messages, onText); }
+      if (think && e.status === 400 && /thinking/i.test(e.message)) { NO_THINK.add(model); return askOnce0(provider, key, model, system, messages, onText); }
       throw e;
     }
     if (!raw.trim() && blocked) throw new KeyError('Gemini blocked this answer for safety reasons.', 'other', 200);
@@ -369,7 +381,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
   if (provider === 'anthropic') {
     await streamPost('https://api.anthropic.com/v1/messages', {
       'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
-    }, { model, system, messages, max_tokens: 1200, temperature: 0.3, stream: true }, (d, whole) => {
+    }, { model, system, messages, max_tokens: outCap(provider, model), temperature: 0.3, stream: true }, (d, whole) => {
       if (whole) emit((d?.content || []).map((p) => p.text || '').join(''));
       else if (d?.type === 'content_block_delta') emit(d.delta?.text || '');
     });
@@ -377,7 +389,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
   }
   const noThinkKw = provider === 'nvidia' && !NO_THINK.has(`nv:${model}`);
   const body = {
-    model, temperature: 0.3, max_tokens: provider === 'nvidia' ? 2048 : 1200, stream: true,
+    model, temperature: 0.3, max_tokens: outCap(provider, model), stream: true,
     messages: [{ role: 'system', content: system }, ...messages],
     // reasoning models on NVIDIA (GLM, DeepSeek, Qwen…) answer much faster with thinking off
     ...(noThinkKw ? { chat_template_kwargs: { thinking: false, enable_thinking: false } } : {}),
@@ -390,7 +402,7 @@ async function askOnce(provider, key, model, system, messages, onText) {
     try {
       await streamPost('/api/kami?to=nvidia&path=chat', { Authorization: `Bearer ${key}` }, body, onChunk, { firstMs: 45_000, idleMs: 30_000 });
     } catch (e) {
-      if (noThinkKw && e.status === 400 && !raw) { NO_THINK.add(`nv:${model}`); return askOnce(provider, key, model, system, messages, onText); }
+      if (noThinkKw && e.status === 400 && !raw) { NO_THINK.add(`nv:${model}`); return askOnce0(provider, key, model, system, messages, onText); }
       throw e;
     }
     return stripThink(raw);

@@ -29,7 +29,7 @@ async function handler(req) {
   let body, stream = false;
   if (t.method === 'POST') {
     body = await req.text();
-    if (body.length > 400_000) return json(413, { error: { message: 'Request too large.' } });
+    if (body.length > 4_000_000) return json(413, { error: { message: 'Request too large.' } });
     try { const b = JSON.parse(body); stream = b.stream === true; body = JSON.stringify(b); } catch { return json(400, { error: { message: 'Bad JSON.' } }); }
   }
   try {

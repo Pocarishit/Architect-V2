@@ -50,7 +50,7 @@ function richText(text) {
   return box;
 }
 
-export const KAMI_BUILD = '2026-12-07';
+export const KAMI_BUILD = '2026-12-08';
 export function mountKami({ me } = {}) {
   const logKey = `architect.kami.log.${me?.id || 'me'}`;
   const readLog = () => { try { return JSON.parse(localStorage.getItem(logKey)) || []; } catch { return []; } };
@@ -80,7 +80,7 @@ export function mountKami({ me } = {}) {
   closeBtn.addEventListener('click', () => toggle(false));
 
   const list = el('div', { class: 'km-log', role: 'log', 'aria-live': 'polite' });
-  const input = el('textarea', { class: 'km-input', rows: '1', placeholder: 'Ask Kami…', 'aria-label': 'Ask Kami', maxlength: '4000' });
+  const input = el('textarea', { class: 'km-input', rows: '1', placeholder: 'Ask Kami…', 'aria-label': 'Ask Kami' }); // Dec 8: no length cap
   const sendBtn = el('button', { type: 'button', class: 'km-send', 'aria-label': 'Send', title: 'Send (Enter)' }, ic('send', 15));
   const waveCanvas = el('canvas', { class: 'km-wave', 'aria-hidden': 'true' });
   const voiceBtn = el('button', { type: 'button', class: 'km-voice', 'aria-label': 'Talk to Kami', title: canListen() ? 'Talk (Alt+M · tap again to send)' : 'Voice input needs Chrome or Edge' }, waveCanvas);

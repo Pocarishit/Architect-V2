@@ -133,7 +133,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
     if (last === today) { if (tasks.some((t) => t.day && t.day <= today)) await promote(today); return false; }
     const job = (async () => {
       const setpointCols = new Set(columns.filter((c) => windowOf(c)).map((c) => c.id));
-      const stale = last ? tasks.filter((t) => setpointCols.has(t.column_id) && (!t.day || t.day < today)) : [];
+      const stale = last ? tasks.filter((t) => !t.repeat && setpointCols.has(t.column_id) && (!t.day || t.day < today)) : [];
       try { await setPref('pathsDay', today); } catch {}
       if (stale.length) {
         const ids = new Set(stale.map((t) => t.id));
@@ -162,6 +162,51 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
     try { await Promise.all(due.map((t) => db.update('path_tasks', t.id, { day: null }))); } catch (e) { dayFail(e) || console.warn(e); }
   }
 
+  /* ---- Dec 8: recurring tasks — never cleared, uncheck themselves on their days ---- */
+  // repeat = weekday bitmask (bit 0 = Sunday … bit 6 = Saturday; 127 = every day). done_on = the day it was ticked.
+  const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const wdOf = (k) => new Date(`${k}T12:00:00`).getDay();
+  const repeatLabel = (m) => (m === 127 ? 'Daily' : m === 62 ? 'Weekdays' : m === 65 ? 'Weekends' : WD.filter((_, i) => m & (1 << i)).join(' '));
+  // The patch for ticking / unticking a task (recurring ones remember which day they were ticked).
+  const doneP = (t, done) => (t.repeat && done ? { done, done_on: todayKey() } : { done });
+  function repeatFail(e) {
+    if (!/repeat|done_on/i.test(String(e?.message || e))) return false;
+    toast('Recurring tasks need one database update — run supabase/paths-repeat-dec08.sql in Supabase.', { tone: 'error', ms: 7000 });
+    return true;
+  }
+  async function resetRepeats(today) {
+    const due = tasks.filter((t) => {
+      if (!t.repeat || !t.done || (t.done_on && t.done_on >= today)) return false;
+      if (!t.done_on) return !!(t.repeat & (1 << wdOf(today)));
+      for (let k = addDays(t.done_on, 1), i = 0; k <= today && i < 7; k = addDays(k, 1), i++) if (t.repeat & (1 << wdOf(k))) return true;
+      return false;
+    });
+    if (!due.length) return;
+    due.forEach((t) => { t.done = false; });
+    try { await Promise.all(due.map((t) => db.update('path_tasks', t.id, { done: false }))); } catch (e) { console.warn(e); }
+  }
+  async function setRepeat(t, mask) {
+    const patch = mask ? { repeat: mask, ...(t.done ? { done_on: t.done_on || todayKey() } : {}) } : { repeat: null };
+    Object.assign(t, patch);
+    render();
+    try { await db.update('path_tasks', t.id, patch); } catch (e) { repeatFail(e) || fail(e); }
+  }
+  function repeatMenu(anchor, t) {
+    const m = t.repeat || 0;
+    const reopen = (mask) => { setRepeat(t, mask); setTimeout(() => repeatMenu(anchor, t), 0); };
+    menu(anchor, [
+      { header: 'Repeat — stays on the path, unchecks itself' },
+      { label: 'Every day', icon: 'repeat', checked: m === 127, onSelect: () => setRepeat(t, 127) },
+      { label: 'Weekdays', icon: 'repeat', checked: m === 62, onSelect: () => setRepeat(t, 62) },
+      { label: 'Weekends', icon: 'repeat', checked: m === 65, onSelect: () => setRepeat(t, 65) },
+      '-',
+      { header: 'Or pick days' },
+      ...[1, 2, 3, 4, 5, 6, 0].map((i) => ({ label: WD[i], icon: 'calendar', checked: !!(m & (1 << i)), onSelect: () => reopen(m ^ (1 << i) || null) })),
+      m ? '-' : null,
+      m ? { label: 'Stop repeating', icon: 'close', onSelect: () => setRepeat(t, null) } : null,
+    ].filter(Boolean), { align: 'end' });
+  }
+
   async function load() {
     try {
       const [cols, ts] = await Promise.all([
@@ -173,6 +218,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       columns = cols;
       tasks = ts;
       if (!readOnly && await rollover()) tasks = await api.db.select('path_tasks', { order: 'position.asc', filters: owner ? { user_id: owner } : {} });
+      if (!readOnly) await resetRepeats(todayKey());
       title = getPref('pathsTitle', DEFAULT_TITLE) || DEFAULT_TITLE;
       if (!columns.length && !readOnly) {
         seeding = seeding || db.insert('path_columns', DEFAULT_PATHS.map((t, i) => ({ id: uid(), title: t, position: (i + 1) * 1024 })));
@@ -519,7 +565,8 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       h('div', { class: 'ptask-body' },
         editTitle
           ? textEditor(t.title, 'title')
-          : h('div', { class: 'ptask-title', 'data-act': 'edit-title' }, t.private ? h('span', { class: 'ptask-lock', title: 'Only you can see this' }, icon('lock', 11)) : null, titleView(t.title)),
+          : h('div', { class: 'ptask-title', 'data-act': 'edit-title' }, t.private ? h('span', { class: 'ptask-lock', title: 'Only you can see this' }, icon('lock', 11)) : null, titleView(t.title),
+            t.repeat ? h('span', { class: 'ptask-rep', title: `Repeats: ${repeatLabel(t.repeat)} — never cleared, unchecks itself` }, icon('repeat', 10), repeatLabel(t.repeat)) : null),
         editNote
           ? textEditor(t.note, 'note')
           : t.note ? h('div', { class: 'ptask-note', 'data-act': 'edit-note' }, t.note) : null),
@@ -600,9 +647,9 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
     const day = goalDay();
     for (const it of axPicked()) if (checkOf(it.key, day, { item: it, dayOf: axDayOf }).done !== done) setCheck(it.key, day, done, it);
     const list = pickedTasks().filter((t) => !!t.done !== done);
-    list.forEach((t) => { t.done = done; });
+    const patches = list.map((t) => { const p = doneP(t, done); Object.assign(t, p); return p; });
     render();
-    try { await Promise.all(list.map((t) => db.update('path_tasks', t.id, { done }))); } catch (e) { fail(e); }
+    try { await Promise.all(list.map((t, i) => db.update('path_tasks', t.id, patches[i]))); } catch (e) { fail(e); }
   }
 
   function bulkMoveMenu(anchor) {
@@ -695,7 +742,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
   async function patchTask(t, patch) {
     Object.assign(t, patch);
     render();
-    try { await db.update('path_tasks', t.id, patch); } catch (e) { dayFail(e) || fail(e); }
+    try { await db.update('path_tasks', t.id, patch); } catch (e) { repeatFail(e) || dayFail(e) || fail(e); }
   }
   // Planning ahead needs the `day` column (supabase/nov12.sql).
   function dayFail(e) {
@@ -773,7 +820,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
   }
 
   async function clearDone(col) {
-    const gone = tasksOf(col.id).filter((t) => t.done);
+    const gone = tasksOf(col.id).filter((t) => t.done && !t.repeat); // recurring tasks are never cleared
     if (!gone.length) return;
     const ids = gone.map((t) => t.id);
     tasks = tasks.filter((t) => !ids.includes(t.id));
@@ -930,7 +977,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
     }
     if (act === 'goal-toggle' && col) { const g = goalOf(col); if (g.text) saveGoal(col, { done: !g.done }); return; }
     if (act === 'edit-goal' && col) { editing = { id: `goal:${col.id}`, field: 'goal' }; composerFor = null; render(); return; }
-    if (act === 'toggle' && task) patchTask(task, { done: !task.done });
+    if (act === 'toggle' && task) patchTask(task, doneP(task, !task.done));
     else if ((act === 'edit-title' || act === 'open-ticket') && task) { editing = { id: task.id, field: 'title' }; composerFor = null; render(); }
     else if (act === 'edit-note' && task) { editing = { id: task.id, field: 'note' }; composerFor = null; render(); }
     else if (act === 'add-task' && col) { composerFor = col.id; editing = null; render(); }
@@ -994,7 +1041,8 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       { label: task.private ? 'Show to others' : 'Hide from others', icon: task.private ? 'eye' : 'lock', onSelect: () => patchTask(task, { private: !task.private }) },
       { label: 'Edit task', icon: 'edit', onSelect: () => { editing = { id: task.id, field: 'title' }; render(); } },
       { label: task.note ? 'Edit note' : 'Add note', icon: 'note', onSelect: () => { editing = { id: task.id, field: 'note' }; render(); } },
-      { label: task.done ? 'Mark not done' : 'Mark done', icon: 'check', onSelect: () => patchTask(task, { done: !task.done }) },
+      { label: task.done ? 'Mark not done' : 'Mark done', icon: 'check', onSelect: () => patchTask(task, doneP(task, !task.done)) },
+      readOnly ? null : { label: task.repeat ? `Repeat: ${repeatLabel(task.repeat)}…` : 'Repeat…', icon: 'repeat', onSelect: () => setTimeout(() => repeatMenu(anchor, task), 0) },
       { label: picked.has(task.id) ? 'Deselect' : 'Select', icon: 'selectAll', kbd: '⌘Click', onSelect: () => togglePick(task) },
       { label: 'Duplicate', icon: 'copy', onSelect: () => duplicateTask(task) },
       readOnly ? null : { label: 'Plan for another day…', icon: 'calendar', onSelect: () => dayMenu(anchor, [task]) },
@@ -1057,7 +1105,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
 
   function colMenu(anchor, col) {
     const i = columns.indexOf(col);
-    const doneCount = tasksOf(col.id).filter((t) => t.done).length;
+    const doneCount = tasksOf(col.id).filter((t) => t.done && !t.repeat).length;
     const n = tasksOf(col.id).length;
     menu(anchor, [
       { label: 'Rename', icon: 'edit', onSelect: () => { renamingCol = col.id; render(); } },

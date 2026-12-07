@@ -48,3 +48,7 @@
 .km-worker-list{margin:6px 0 8px 18px;padding:0}
 .km-worker-btn{font:inherit;font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;opacity:.9}
 .km-worker-btn:hover{opacity:1}
+
+/* Dec 8 — recurring Path tasks */
+.ptask-rep { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); font-family: var(--f-mono); font-size: 9.5px; letter-spacing: .04em; color: var(--fg-3); vertical-align: 1px; white-space: nowrap; }
+.ptask.is-done .ptask-rep { text-decoration: none; }

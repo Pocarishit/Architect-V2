@@ -4,6 +4,7 @@
 // progress and the closing report arrive as bubbles in Variables › Kami. This module creates, cancels, answers
 // and extends jobs, and gives Kami's prompt a short view of what is in flight.
 import { api } from '../data/api.js';
+import { store } from '../core/util.js';
 
 const ACTIVE = ['pending', 'running', 'waiting'];
 let cache = { at: 0, jobs: [] };
@@ -16,7 +17,7 @@ export async function listJobs({ all = false, limit = 12 } = {}) {
   if (!live() || !meId()) return [];
   try {
     const rows = await api.db.select('kami_jobs', {
-      columns: 'id,goal,acceptance,status,spent_tokens,budget_tokens,next_step,report,created_at,heartbeat_at,last_error',
+      columns: 'id,goal,acceptance,status,spent_tokens,budget_tokens,next_step,report,created_at,started_at,heartbeat_at,last_error',
       filters: all ? { user_id: meId() } : { user_id: meId(), status: ACTIVE },
       order: 'created_at.desc', limit,
     });
@@ -81,4 +82,40 @@ export async function syncMemory(mind) {
     for (const [mo, t] of Object.entries(p.months || {})) if (t) rows.push({ person, kind: 'month', key: mo, text: String(t) });
   }
   try { await api.rpc('kami_memory_sync', { rows }); } catch { /* not set up yet: prefs alone, as before */ }
+}
+
+/* ── Dec 7: make a silent worker visible ─────────────────────────────────────────────────────────────────── */
+const STALL_MS = 10 * 60_000;
+const ago = (t) => { const m = Math.round((Date.now() - Date.parse(t)) / 60_000); return m < 60 ? `${m} min` : `${Math.round(m / 60)} h`; };
+let wcache = { at: 0, v: null };
+/** null when everything is fine; otherwise { text, problems[], health } for the Variables › Kami banner. */
+export async function workerStatus({ fresh = false } = {}) {
+  if (!fresh && Date.now() - wcache.at < 60_000) return wcache.v;
+  const jobs = await listJobs();
+  const stuck = jobs.filter((j) => (j.status === 'pending' || j.status === 'running')
+    && Date.now() - Date.parse(j.heartbeat_at || j.created_at) > STALL_MS);
+  let v = null;
+  if (stuck.length) {
+    const j = stuck[stuck.length - 1];
+    let health = null, problems = [];
+    try {
+      const r = await fetch('/api/kami-worker?health=1', { cache: 'no-store' });
+      if (r.status === 404) problems = ['The worker isn’t deployed (api/kami-worker.js → 404).'];
+      else { health = await r.json().catch(() => null); problems = health?.problems || [`The worker answered HTTP ${r.status}.`]; }
+    } catch { problems = ['Couldn’t reach /api/kami-worker.']; }
+    const what = j.heartbeat_at ? `no tick for ${ago(j.heartbeat_at)}` : `no tick yet — queued ${ago(j.created_at)} ago`;
+    v = { text: `Waiting for the worker — ${what} (“${j.goal.slice(0, 80)}”${stuck.length > 1 ? ` +${stuck.length - 1} more` : ''}).`, problems, health };
+  }
+  wcache = { at: Date.now(), v };
+  return v;
+}
+/** Run ONE tick of your own jobs now (no CRON_SECRET, no pg_cron). */
+export async function tickNow() {
+  const token = (await api.live?.token?.().catch(() => null)) || store.get('architect.sb.session')?.access_token;
+  if (!token) throw new Error('Sign in first.');
+  const r = await fetch('/api/kami-worker?mine=1', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+  const body = await r.json().catch(() => ({}));
+  wcache.at = 0; cache.at = 0;
+  if (!r.ok) throw new Error(body.error || `HTTP ${r.status}`);
+  return body;
 }

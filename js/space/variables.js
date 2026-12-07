@@ -16,6 +16,7 @@ import { bubbleRow, dayRow, chatDayLabel, CHAT_GROUP_MS } from './sidechat.js';
 import { myVarsSource, myVarsStatus, onMyVarsSaved, flushMyVars, myVarsDirty } from '../data/myvars.js';
 import { registerVarChat } from './saycomposer.js';
 import { mountFreeView } from './freeview.js';
+import { workerStatus, tickNow } from '../ai/kami-jobs.js';
 import { zoneOverlay } from './zones.js';
 import { shareCategory, unshareCategory } from '../data/varshare.js';
 import { createVarPlayer, ytOf } from './vplayer.js';
@@ -1413,6 +1414,7 @@ export function mountVariables(root, el0, w) {
       ta);
     const wrap = h('div', { class: ['vr-chat is-sc', fvOn && 'is-free', free && 'has-dock'] }, head,
       finding ? findBar() : null,
+      kamiWorkerBanner(x),
       free ? fvDock(x, free, editingHere, compose) : h('div', { class: 'vr-msgs sc-list', role: 'log' }, orderRows(x)),
       free ? null : editingHere ? editBar(x) : null,
       free ? null : compose);
@@ -1757,4 +1759,33 @@ export function mountVariables(root, el0, w) {
     },
     destroy() { off(); offSay(); offUndo(); offRpan(); offSaved(); window.removeEventListener('keydown', onPickKey, true); free?.destroy(); player?.destroy(); box.remove(); },
   };
+}
+
+// Dec 7: Variables › Kami says out loud when the server worker is silent (a job with no tick for 10 min).
+const KAMI_HUB_ID = '81dea119-642e-4cc4-93f9-6c77a916913b';
+function kamiWorkerBanner(x) {
+  if (!(x && (x.id === KAMI_HUB_ID || x.owner === 'kami'))) return null;
+  const box = h('div', { class: 'km-worker-note', hidden: true, role: 'status' });
+  const fill = async (fresh) => {
+    const st = await workerStatus({ fresh }).catch(() => null);
+    if (!box.isConnected && !fresh) return;
+    if (!st) { box.hidden = true; box.replaceChildren(); return; }
+    let busy = false;
+    const btn = h('button', { type: 'button', class: 'km-worker-btn', onclick: async () => {
+      if (busy) return; busy = true; btn.textContent = 'Running…';
+      try {
+        const r = await tickNow();
+        const res = (r.results || []).map((o) => o.error || o.retry || o.closed || (o.idx != null ? `step ${o.idx}` : '')).filter(Boolean).join(', ');
+        toast(r.claimed ? `Ran ${r.claimed} job${r.claimed > 1 ? 's' : ''}${res ? `: ${res}` : ''}` : 'Nothing to run (no job of yours is due).');
+      } catch (e) { toast(`Tick failed: ${e.message}`); }
+      busy = false; fill(true);
+    } }, 'Run one tick now');
+    box.replaceChildren(
+      h('div', { class: 'km-worker-title' }, st.text),
+      st.problems.length ? h('ul', { class: 'km-worker-list' }, ...st.problems.map((p) => h('li', {}, p))) : null,
+      btn);
+    box.hidden = false;
+  };
+  requestAnimationFrame(() => fill(false));
+  return box;
 }

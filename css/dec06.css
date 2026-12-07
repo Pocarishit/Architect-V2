@@ -40,3 +40,11 @@
 /* Kami's replies */
 .km-text > .pt-md { white-space: normal; }
 .km-text .pt-li, .km-text .pt-p, .km-text .pt-q, .km-text .pt-h { white-space: pre-wrap; }
+
+/* Dec 7 — Variables › Kami: the worker is silent */
+.km-worker-note{margin:8px 12px 0;padding:10px 12px;border-radius:10px;border:1px solid color-mix(in srgb,#e0a030 45%,transparent);background:color-mix(in srgb,#e0a030 10%,transparent);font-size:13px;line-height:1.45}
+.km-worker-note[hidden]{display:none}
+.km-worker-title{font-weight:600}
+.km-worker-list{margin:6px 0 8px 18px;padding:0}
+.km-worker-btn{font:inherit;font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;opacity:.9}
+.km-worker-btn:hover{opacity:1}

@@ -373,7 +373,8 @@ select p.user_id, pe.key, 'month', mm.key, left(mm.value #>> '{}', 2000), jsonb_
  where jsonb_typeof(mm.value) = 'string'
 on conflict (user_id, person, kind, key) do nothing;
 
--- ─────────────────────────────────────────────── the schedule (pick ONE, see UPDATES-dec06b.md)
+-- ─────────────────────────────────────────────── the schedule — SUPERSEDED: use supabase/kami-life-dec07.sql §4
+-- (reads the secret from Vault; the worker accepts Bearer, x-cron-secret or ?secret=). Kept for reference:
 -- Option A (any Supabase plan): pg_cron + pg_net call the worker every 2 minutes. Enable both extensions in
 -- Database → Extensions first, put your site and CRON_SECRET in, then run:
 --

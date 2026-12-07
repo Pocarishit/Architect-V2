@@ -16,8 +16,10 @@
 // only says what step results show.
 //
 // Env (Vercel → Settings → Environment Variables):
-//   SUPABASE_SERVICE_ROLE_KEY  required — Supabase → Project Settings → API keys → secret / service_role
-//   CRON_SECRET                required — any long random string; the scheduler sends it as a Bearer token
+//   SUPABASE_SERVICE_ROLE_KEY  required — Supabase → Project Settings → API Keys → a secret key (sb_secret_…);
+//                              the legacy service_role JWT (eyJ…) also works. sb_ keys go in `apikey` only.
+//   CRON_SECRET                required — any long random string; send it as Authorization: Bearer, x-cron-secret,
+//                              or ?secret= (see the contract above handler()). Not needed for ?mine=1 or ?health=1.
 //   SUPABASE_URL               optional — defaults to the project in config.js
 //   KAMI_OFF=1                 optional — kill switch (also: update kami_control set paused = true)
 import { createHash } from 'node:crypto';
@@ -49,7 +51,7 @@ export function supabase({ url, key, fetchImpl = fetch }) {
   async function rest(path, { method = 'GET', body, prefer } = {}) {
     const res = await fetchImpl(`${base}/${path}`, {
       method,
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', Accept: 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
+      headers: { apikey: key, ...(key.startsWith('eyJ') ? { Authorization: `Bearer ${key}` } : {}), 'Content-Type': 'application/json', Accept: 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const text = await res.text();
@@ -417,9 +419,9 @@ async function userContext(db, userId, cache) {
   return ctx;
 }
 
-export async function runWorker({ db, owner = 'worker', limit = 4, model, fetchImpl, timeBudgetMs = TIME_BUDGET_MS } = {}) {
+export async function runWorker({ db, owner = 'worker', limit = 4, model, fetchImpl, timeBudgetMs = TIME_BUDGET_MS, userId = null } = {}) {
   const started = Date.now();
-  const jobs = await db.rpc('kami_claim', { n: limit, owner });
+  const jobs = userId ? await db.rpc('kami_claim_user', { u: userId, n: limit, owner }) : await db.rpc('kami_claim', { n: limit, owner });
   const out = [];
   const cache = new Map();
   for (const job of jobs || []) {
@@ -435,16 +437,103 @@ export async function runWorker({ db, owner = 'worker', limit = 4, model, fetchI
   return { claimed: (jobs || []).length, results: out, ms: Date.now() - started };
 }
 
+/* ───────────────────────────── auth + entry points (Dec 7) ─────────────────────────────
+ * Contract — one of these, all three accepted, compared after trimming whitespace/quotes on BOTH sides:
+ *   Authorization: Bearer <CRON_SECRET>      ·   x-cron-secret: <CRON_SECRET>   ·   ?secret=<CRON_SECRET>
+ * GET  /api/kami-worker?health=1             no secret. Which env vars are set, a fingerprint of CRON_SECRET
+ *                                            (first 8 hex of sha256) to compare with yours, last tick time.
+ * POST /api/kami-worker?mine=1               Authorization: Bearer <your Supabase access token>. Runs ONE tick
+ *                                            for your own jobs only. Needs no CRON_SECRET and no pg_cron.
+ */
+const PUBLISHABLE = 'sb_publishable_-i8zqVpYeHwlYgvo3Vx0Vg_dQ1NVwRn'; // same public key as config.js
+const tidy = (v) => String(v ?? '').trim().replace(/^["']+|["']+$/g, '').trim();
+const fp = (v) => (v ? createHash('sha256').update(v).digest('hex').slice(0, 8) : null);
+function sameSecret(a, b) {
+  const x = createHash('sha256').update(a).digest(), y = createHash('sha256').update(b).digest();
+  let d = 0; for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0 && a.length === b.length;
+}
+function presented(req, url) {
+  const auth = req.headers.get('authorization') || '';
+  const m = auth.match(/^\s*bearer\s+(.+)$/i);
+  if (m) return { via: 'bearer', value: tidy(m[1]) };
+  if (req.headers.get('x-cron-secret')) return { via: 'x-cron-secret', value: tidy(req.headers.get('x-cron-secret')) };
+  if (url.searchParams.get('secret')) return { via: 'query', value: tidy(url.searchParams.get('secret')) };
+  return { via: 'none', value: '' };
+}
+const envOn = (k) => !!tidy(process.env[k]);
+async function stampTick(db, via) {
+  await db.update('kami_control', { id: 'eq.1' }, { last_tick_at: new Date().toISOString(), last_tick_via: via }).catch(() => {});
+}
+async function health() {
+  const secret = tidy(process.env.CRON_SECRET), key = tidy(process.env.SUPABASE_SERVICE_ROLE_KEY);
+  const out = {
+    ok: false, build: '2026-12-07',
+    env: { CRON_SECRET: !!secret, SUPABASE_SERVICE_ROLE_KEY: !!key, SUPABASE_URL: envOn('SUPABASE_URL'), KAMI_OFF: envOn('KAMI_OFF') },
+    cron_secret: secret ? { length: secret.length, sha256_8: fp(secret) } : null,
+    model: 'No model env var: each job uses its owner’s own Kami keys (Settings › Kami, synced to architect_prefs.data.kami.keys).',
+    problems: [],
+  };
+  if (!secret) out.problems.push('CRON_SECRET is not set on Vercel (or the site wasn’t redeployed after setting it).');
+  if (!key) out.problems.push('SUPABASE_SERVICE_ROLE_KEY is not set on Vercel.');
+  if (key) {
+    try {
+      const db = supabase({ url: tidy(process.env.SUPABASE_URL) || DEFAULT_URL, key });
+      const [c] = await db.select('kami_control', { id: 'eq.1', select: '*' });
+      out.paused = !!c?.paused; out.last_tick_at = c?.last_tick_at ?? null; out.last_tick_via = c?.last_tick_via ?? null;
+      if (c && !('last_tick_at' in c)) out.problems.push('Run supabase/kami-life-dec07.sql (adds last_tick_at and kami_claim_user).');
+      else if (!out.last_tick_at) out.problems.push('No tick has ever reached the worker — the schedule (pg_cron + pg_net) is not running.');
+      else if (Date.now() - Date.parse(out.last_tick_at) > 10 * 60_000) out.problems.push(`The last tick was at ${out.last_tick_at} — the schedule has stopped.`);
+      if (out.paused) out.problems.push('Kami is paused (kami_control.paused = true).');
+    } catch (e) { out.problems.push(`The worker can’t read Supabase with its key: ${clip(e.message, 160)}`); }
+  }
+  if (out.env.KAMI_OFF) out.problems.push('KAMI_OFF is set on Vercel (kill switch).');
+  out.ok = !out.problems.length;
+  return out;
+}
+async function userOf(token) {
+  const base = tidy(process.env.SUPABASE_URL) || DEFAULT_URL;
+  const res = await fetch(`${base}/auth/v1/user`, { headers: { apikey: PUBLISHABLE, Authorization: `Bearer ${token}` } });
+  if (!res.ok) return null;
+  const u = await res.json().catch(() => null);
+  return u?.id || null;
+}
+
 async function handler(req) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return json(500, { error: 'Set CRON_SECRET on Vercel first.' });
-  if ((req.headers.get('authorization') || '') !== `Bearer ${secret}`) return json(401, { error: 'Not allowed.' });
-  if (/^(1|true|yes|on)$/i.test(process.env.KAMI_OFF || '')) return json(200, { paused: 'KAMI_OFF' });
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = new URL(req.url);
+  if (url.searchParams.has('health')) return json(200, await health());
+  if (/^(1|true|yes|on)$/i.test(tidy(process.env.KAMI_OFF))) return json(200, { paused: 'KAMI_OFF' });
+  const key = tidy(process.env.SUPABASE_SERVICE_ROLE_KEY);
   if (!key) return json(500, { error: 'Set SUPABASE_SERVICE_ROLE_KEY on Vercel first.' });
-  const db = supabase({ url: process.env.SUPABASE_URL || DEFAULT_URL, key });
+  const db = supabase({ url: tidy(process.env.SUPABASE_URL) || DEFAULT_URL, key });
+
+  // manual tick: the signed-in user's own jobs, one tick, no CRON_SECRET involved
+  if (url.searchParams.has('mine')) {
+    if (req.method !== 'POST') return json(405, { error: 'Use POST.' });
+    const p = presented(req, url);
+    const userId = p.via === 'bearer' ? await userOf(p.value) : null;
+    if (!userId) return json(401, { error: 'Sign in: send your Supabase access token as Authorization: Bearer <token>.' });
+    try {
+      const out = await runWorker({ db, owner: `manual-${userId.slice(0, 8)}`, userId });
+      await stampTick(db, 'manual');
+      return json(200, { mode: 'manual', user: userId, ...out });
+    } catch (e) { return json(500, { error: clip(e.message, 300) }); }
+  }
+
+  const secret = tidy(process.env.CRON_SECRET);
+  if (!secret) return json(500, { error: 'Set CRON_SECRET on Vercel first (then redeploy).' });
+  const p = presented(req, url);
+  if (!p.value || !sameSecret(p.value, secret)) {
+    return json(401, {
+      error: 'Not allowed.', got: p.via, got_length: p.value.length,
+      expected: { length: secret.length, sha256_8: fp(secret) },
+      hint: 'Send CRON_SECRET as Authorization: Bearer <s>, x-cron-secret: <s>, or ?secret=<s>. Compare: printf %s "<s>" | sha256sum | cut -c1-8',
+    });
+  }
   try {
-    return json(200, await runWorker({ db, owner: `vercel-${Math.random().toString(36).slice(2, 8)}` }));
+    const out = await runWorker({ db, owner: `cron-${Math.random().toString(36).slice(2, 8)}` });
+    await stampTick(db, `cron:${p.via}`);
+    return json(200, { mode: 'cron', ...out });
   } catch (e) {
     return json(500, { error: clip(e.message, 300) });
   }

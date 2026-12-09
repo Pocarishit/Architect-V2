@@ -549,8 +549,8 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       }, icon('check', 12, { weight: 2.4 })),
       h('div', { class: 'ptask-body' },
         ed
-          ? h('textarea', { class: 'ptask-input', rows: 1, 'data-editor': 'goal', maxlength: 140, placeholder: 'Add a goal', 'aria-label': `${col.title} goal`, value: g.text })
-          : h('div', { class: 'ptask-title', 'data-act': 'edit-goal', title: readOnly ? null : 'Click to set this setpoint’s goal' }, g.text || 'Add a goal')));
+          ? h('textarea', { class: 'ptask-input', rows: 1, 'data-editor': 'goal', maxlength: 140, placeholder: 'Setpoint Goal', 'aria-label': `${col.title} goal`, value: g.text })
+          : h('div', { class: 'ptask-title', 'data-act': 'edit-goal', title: readOnly ? null : 'Click to set this setpoint’s goal' }, g.text || 'Setpoint Goal')));
   }
 
   function taskView(t) {

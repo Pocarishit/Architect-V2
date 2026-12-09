@@ -658,11 +658,11 @@ export function mountBoard(root, boardId, opts = {}) {
           box.removeEventListener('pointermove', mv); box.removeEventListener('pointerup', up);
           // Dec 9: resizing changes only how far the zone reaches. The moments, their connectors and the
           // timeline are pinned to fmAnchor (the content's own frame on the board), so they never move or
-          // recentre. Dragging the whole zone is the one deliberate move: the content travels with it.
+          // recentre. Dec 10: dragging the zone works the same way — only the zone moves; the moments,
+          // connectors and timeline stay where they are during the drag and after release.
           if (live) {
             const a0 = e0.fmAnchor || r0;
-            const fmAnchor = d ? { x: a0.x, y: a0.y, w: a0.w, h: a0.h }
-              : { x: a0.x + (live.x - r0.x), y: a0.y + (live.y - r0.y), w: a0.w, h: a0.h };
+            const fmAnchor = { x: a0.x, y: a0.y, w: a0.w, h: a0.h };
             editor.updateEls([el.id], { ...live, fmAnchor });
           }
           live = null;

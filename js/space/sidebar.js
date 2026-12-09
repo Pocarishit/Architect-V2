@@ -73,14 +73,32 @@ const RAIL_ICONS = {
   nib: '<path d="M12 21 6.6 12.9c-.55-.82-.47-1.9.2-2.62L12 4.6l5.2 5.68c.67.72.75 1.8.2 2.62Z"/><path d="M9.3 4.6h5.4"/><circle cx="12" cy="12.2" r="1.35"/><path d="M12 13.55V21"/>',
   // Dec 9 — Call moved off the floating control bar into the rail (the same camera glyph it had there)
   camera: '<rect x="3" y="6.5" width="12.5" height="11" rx="3.2"/><path d="M15.5 10.4 20.2 8v8l-4.7-2.4"/>',
+  // Dec 10 — the four buttons below the logo (Variables, Path, Blueprints, Call): bold, soft-white filled
+  // symbols from the approved reference — a ringed planet, an angled fountain pen drawing a line, a drafting
+  // compass with a curved crossbar, and a solid video camera. Each piece sets its own stroke width.
+
+  planet: '<defs><mask id="sbm-planet" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><path d="M-10.4 0A10.4 2.7 0 0 0 10.4 0" transform="translate(12 12) rotate(-26)" stroke="#000" stroke-width="4" fill="none"/></mask></defs>'
+    + '<ellipse cx="12" cy="12" rx="10.4" ry="2.7" transform="rotate(-26 12 12)" stroke-width="2" fill="none"/>'
+    + '<circle cx="12" cy="12" r="6.3" fill="currentColor" stroke="none" mask="url(#sbm-planet)"/>'
+    + '<path d="M-10.4 0A10.4 2.7 0 0 0 10.4 0" transform="translate(12 12) rotate(-26)" stroke-width="2" fill="none"/>',
+  pen: '<defs><mask id="sbm-pen" maskUnits="userSpaceOnUse" x="-20" y="-20" width="44" height="44"><rect x="-20" y="-20" width="44" height="44" fill="#fff"/><path d="M0 .6V-4.6" stroke="#000" stroke-width="1.2"/><circle cx="0" cy="-5" r="1.25" fill="#000" stroke="none"/></mask></defs>'
+    + '<g transform="translate(6.4 15.4) rotate(45)" mask="url(#sbm-pen)"><path d="M0 0 4 -7.2V-8.4H-4V-7.2z" fill="currentColor" stroke-width="1.4"/><rect x="-3.9" y="-16.4" width="7.8" height="7.1" rx="1.8" fill="currentColor" stroke="none"/></g>'
+    + '<path d="M3.6 20.4H13" stroke-width="2" fill="none"/>',
+  drafter: '<circle cx="12" cy="4.4" r="2.1" fill="currentColor" stroke="none"/><path d="M12 1.6v1" stroke-width="1.9"/>'
+    + '<path d="M11 6.6 6.3 20.6M13 6.6l4.7 14" stroke-width="2.3" fill="none"/>'
+    + '<path d="M7.6 14.6c2.9 1.9 5.9 1.9 8.8 0" stroke-width="2" fill="none"/>',
+  cam: '<rect x="2.8" y="6.3" width="12.6" height="11.4" rx="3" fill="currentColor" stroke="none"/>'
+    + '<path d="M16.8 10.5 20.4 8.4c.5-.3 1.1.1 1.1.7v5.8c0 .6-.6 1-1.1.7l-3.6-2.1z" fill="currentColor" stroke-width="1.2"/>',
   dcompass: '<circle cx="12" cy="4.9" r="1.55"/><path d="M12 2.2v1.15"/><path d="M11.1 6.25 6.2 20.2M12.9 6.25l4.9 13.95"/><path d="M7.9 15.2c2.6 1.5 5.6 1.5 8.2 0"/>',
 };
+const BOLD = new Set(['planet', 'pen', 'drafter', 'cam']);
 export function railIcon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '22'); s.setAttribute('height', '22');
   s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.25'); // Nov 26: lighter
   s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
   s.classList.add('sb-ic');
+  if (BOLD.has(name)) s.classList.add('sb-ic-bold');
   s.innerHTML = RAIL_ICONS[name];
   return s;
 }
@@ -175,16 +193,16 @@ export function mountSidebar(ctx) {
   function paintRail() {
     rail.replaceChildren(
       item('space', 'logo', 'Overview', () => show('space')),
-      item('variables', 'orbit', 'Variables', () => show('variables')),
-      item('path', 'nib', 'Path', () => show('path')),
+      item('variables', 'planet', 'Variables', () => show('variables')),
+      item('path', 'pen', 'Path', () => show('path')),
       // Nov 27 — Blueprints opens the Blueprint view (a library-style canvas); Personal Space switches to your
       // personal space (it replaces the action removed from the canvas menu).
-      item('blueprints', 'dcompass', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
+      item('blueprints', 'drafter', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
       })),
       // Dec 9 — Call: below the other icons. Opens the existing call flow (in a call, it leaves it).
-      item('call', 'camera', callOn ? 'Leave call' : 'Call', () => liveAction('call'), {
+      item('call', 'cam', callOn ? 'Leave call' : 'Call', () => liveAction('call'), {
         class: ['sb-item', 'sb-call', callOn && 'is-on'], 'aria-current': 'false', 'aria-pressed': String(callOn),
       }),
       // More sits at the very bottom of the rail (Nov 25).
@@ -197,9 +215,9 @@ export function mountSidebar(ctx) {
   // What the rail holds, for the phone's icon sidebar (the same icons, in the same order).
   const railSpec = () => [
     { id: 'space', svg: railIcon('logo'), label: 'Overview' },
-    { id: 'variables', svg: railIcon('orbit'), label: 'Variables' },
-    { id: 'path', svg: railIcon('nib'), label: 'Path' },
-    { id: 'blueprints', svg: railIcon('dcompass'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
+    { id: 'variables', svg: railIcon('planet'), label: 'Variables' },
+    { id: 'path', svg: railIcon('pen'), label: 'Path' },
+    { id: 'blueprints', svg: railIcon('drafter'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
     ...views().map((v) => ({ id: `custom:${v.id}`, svg: railIcon('square'), label: v.name || 'My view' })),
     { id: 'more', svg: railIcon('dots'), label: 'More', bottom: true },
   ];

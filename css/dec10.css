@@ -1,0 +1,33 @@
+/* ================= Dec 10 — Architect SYSTEM Updates ================= */
+
+/* ---------- sidebar: the four buttons below the logo (Variables, Path, Blueprints, Call) ----------
+   Bold soft-white symbols on matching translucent red rounded-square backplates: a faint edge highlight and a
+   soft shadow, kept subtle (no gloss). The Architect logo, the custom views and More are unchanged. */
+.sb-rail .sb-item:is([data-v="variables"], [data-v="path"], [data-v="blueprints"], [data-v="call"])::before {
+  content: ''; display: block !important; /* nov27.css hides every rail ::before with !important */
+  background: color-mix(in srgb, #e5383f 24%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(255, 255, 255, .07), 0 3px 9px rgba(0, 0, 0, .28);
+  transition: background-color .12s var(--ease, ease), box-shadow .12s var(--ease, ease);
+}
+.sb-rail .sb-item:is([data-v="variables"], [data-v="path"], [data-v="blueprints"], [data-v="call"]):hover::before { background: color-mix(in srgb, #e5383f 32%, transparent); }
+.sb-rail .sb-item:is([data-v="variables"], [data-v="path"], [data-v="blueprints"], [data-v="call"]):is(.is-on, [aria-pressed="true"])::before { background: color-mix(in srgb, #e5383f 40%, transparent); }
+.sb-rail .sb-item:is([data-v="variables"], [data-v="path"], [data-v="blueprints"], [data-v="call"]):active::before { background: color-mix(in srgb, #e5383f 44%, transparent); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1), inset 0 0 0 1px rgba(255, 255, 255, .06), 0 1px 4px rgba(0, 0, 0, .3); }
+.sb-rail .sb-item .sb-ic.sb-ic-bold,
+[data-theme="light"] .sb-rail .sb-item .sb-ic.sb-ic-bold { color: #f6f1f1; opacity: 1; }
+.sb-rail .sb-item .sb-ic.sb-ic-bold *, .mob-side-item .sb-ic.sb-ic-bold * { vector-effect: none; } /* the bold strokes scale with the glyph */
+
+/* ---------- Voice chat: the Set-Point note by the composer ---------- */
+.ch.is-tts .ch-spnote {
+  flex: none; padding: 6px 12px 0; text-align: center;
+  font: 500 10.5px/1.3 var(--f-mono); letter-spacing: .02em; color: var(--fg-4); pointer-events: none;
+}
+
+/* ---------- Fleeting Moments: the timeline bar's right-click controls ---------- */
+.fi-hbarhit { position: absolute; z-index: 0; background: transparent; cursor: context-menu; }
+.fi-barctl { display: flex; flex-direction: column; gap: 10px; min-width: 230px; padding: 12px 14px; }
+.fi-barctl-head { font: 600 10px/1 var(--f-mono); letter-spacing: .12em; color: var(--fg-3); }
+.fi-barctl-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; font-size: 12.5px; color: var(--fg-2); }
+.fi-barctl-row > b { font: 600 11.5px/1 var(--f-mono); color: var(--fg); }
+.fi-barctl-row > input { grid-column: 1 / -1; width: 100%; accent-color: var(--sb-gold, #e9b52e); }
+.fi-barctl-reset { align-self: flex-end; border: 0; background: none; color: var(--fg-3); font: 500 11.5px/1 var(--f-mono); cursor: pointer; padding: 2px 0; }
+.fi-barctl-reset:hover { color: var(--fg); }

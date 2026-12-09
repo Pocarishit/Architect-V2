@@ -1068,6 +1068,35 @@ export function mountFleeting(root, el0, w, opts = {}) {
   // video, ⋯ menu, hover time) at their natural size. A moment you placed keeps its spot: hx / hy are its card's
   // top-left offset from its point on the trunk. Others hang above / below, spaced so nothing overlaps.
   let hGeo = null;
+  // Dec 10 — the timeline bar's Length (× the base length, from the left edge) and thickness (px), kept on the
+  // board object so everyone sees the same bar. barDraft is the slider's live value while you drag it.
+  let barDraft = null;
+  const clampN = (v, a, b, d) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d);
+  function barNow() {
+    const b = barDraft || el.fmBar || {};
+    return { len: clampN(b.len, 0.4, 2.5, 1), th: clampN(b.th, 2, 24, 6) };
+  }
+  function barMenu(at) {
+    const b0 = barNow();
+    let cur = { ...b0 }, raf = 0;
+    const paint = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { barDraft = { ...cur }; if (tab === 'story' && horiz) renderStoryH(); }); };
+    const save = () => { cancelAnimationFrame(raf); barDraft = null; const prev = el.fmBar || {}; if (prev.len !== cur.len || prev.th !== cur.th) w.live({ fmBar: { len: cur.len, th: cur.th } }); };
+    const row = (label, key, min, max, step, fmt) => {
+      const out = h('b', {}, fmt(cur[key]));
+      const inp = h('input', { type: 'range', min, max, step, value: cur[key], 'aria-label': label });
+      inp.addEventListener('input', () => { cur = { ...cur, [key]: +inp.value }; out.textContent = fmt(cur[key]); paint(); });
+      inp.addEventListener('change', save);
+      return h('label', { class: 'fi-barctl-row' }, h('span', {}, label), out, inp);
+    };
+    const body = h('div', { class: 'pop fi-barctl' },
+      h('div', { class: 'fi-barctl-head' }, 'TIMELINE · RIGHT-CLICK'),
+      row('Length', 'len', 0.4, 2.5, 0.05, (v) => `${Math.round(v * 100)}%`),
+      row('Bar thickness', 'th', 2, 24, 1, (v) => `${v} px`),
+      h('button', { type: 'button', class: 'fi-barctl-reset', onclick: () => { cur = { len: 1, th: 6 }; body.querySelectorAll('.fi-barctl-row').forEach((r, n) => { r.querySelector('input').value = n ? 6 : 1; r.querySelector('b').textContent = n ? '6 px' : '100%'; }); save(); if (!el.fmBar && tab === 'story' && horiz) renderStoryH(); } }, 'Reset'));
+    body.addEventListener('pointerdown', (e) => e.stopPropagation());
+    body.addEventListener('keydown', (e) => e.stopPropagation());
+    popover(at, body, { side: 'bottom', align: 'start', gap: 6 });
+  }
   function renderStoryH() {
     tl = null; // the vertical timeline's tools stay out of this layout
     box.classList.add('is-horiz');
@@ -1076,9 +1105,15 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const PL = 70, PR = 160, GAP = 22, LANE0 = 60; // GAP leaves room for the Set-Point label above each card
     // Dec 4e: the bar is fixed — same length and place whatever the moments do. Cards and branches move;
     // the bar never stretches, shifts or recentres (cards beyond the box simply hang outside it).
-    const TW = 2400, TY = 260, H = 520;
-    const xOf = (m) => PL + (m / 1440) * TW;
-    const W = PL + TW + PR;
+    const TW0 = 2400, TY = 260, H = 520;
+    // Dec 10 — right-click the bar: Length stretches the trunk from its right end (the left edge stays put) and
+    // Bar thickness widens the line around its centreline. Cards keep their places on the board (they're laid
+    // out on the base length); only the trunk, its Set-Point marks and the branches' trunk ends follow.
+    const bar = barNow();
+    const TW = Math.round(TW0 * bar.len), TH = bar.th;
+    const xOf = (m) => PL + (m / 1440) * TW;      // the trunk (marks, branches' trunk ends, Now, + Add Moment)
+    const cardX = (m) => PL + (m / 1440) * TW0;   // where cards are laid out (independent of Length)
+    const W = PL + Math.max(TW, TW0) + PR;
     const ht = h('div', { class: 'fi-htl', style: { width: `${W}px`, height: `${H}px` } });
     ht.style.zoom = bg || zoomT === 1 ? '' : String(zoomT);
     if (bg) root.closest('.el-widget')?.style.setProperty('--fi-hw', `${W}px`); // the board draws only inside the object's box
@@ -1087,20 +1122,20 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const items = list.map((f) => { const node = hFragment(f); ht.append(node); const c = node.firstChild; return { f, node, w: c.offsetWidth || 200, h: c.offsetHeight || 70 }; });
     const rects = [];
     const hitOf = (r) => rects.find((p) => r.x < p.x + p.w + GAP && r.x + r.w + GAP > p.x && r.y < p.y + p.h + GAP && r.y + r.h + GAP > p.y);
-    for (const q of items) if (q.f.hy != null) { q.own = true; q.x = Math.round(xOf(q.f.m) + (Number(q.f.hx) || 0)); q.y = Number(q.f.hy); rects.push(q); }
+    for (const q of items) if (q.f.hy != null) { q.own = true; q.x = Math.round(cardX(q.f.m) + (Number(q.f.hx) || 0)); q.y = Number(q.f.hy); rects.push(q); }
     let ai = 0;
     for (const q of items) {
       if (q.own) continue;
       const side = ai++ % 2 ? 1 : -1;
-      q.x = Math.round(xOf(q.f.m) - q.w / 2);
+      q.x = Math.round(cardX(q.f.m) - q.w / 2);
       q.y = side < 0 ? -LANE0 - q.h : LANE0;
       for (let g = 0, p; g < 60 && (p = hitOf(q)); g++) q.y = side < 0 ? p.y - GAP - q.h : p.y + p.h + GAP;
       rects.push(q);
     }
     ht.style.setProperty('--ty', `${TY}px`);
     for (const q of items) { q.node.style.left = `${q.x}px`; q.node.style.top = `${TY + q.y}px`; }
-    hGeo = { xOf, PL, TW, TY };
-    ht.dataset.pl = PL; ht.dataset.tw = TW; ht.dataset.ty = TY;
+    hGeo = { xOf: cardX, PL, TW: TW0, TWt: TW, TY };
+    ht.dataset.pl = PL; ht.dataset.tw = TW; ht.dataset.tw0 = TW0; ht.dataset.ty = TY;
     // the trunk (under the cards): one continuous line in four Set-Point stretches
     const NS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NS, 'svg');
@@ -1109,12 +1144,16 @@ export function mountFleeting(root, el0, w, opts = {}) {
     SETPOINTS.forEach((sp, i) => {
       const x0 = xOf(sp.from), x1 = i < SETPOINTS.length - 1 ? xOf(SETPOINTS[i + 1].from) : xOf(1440);
       under.push(
-        h('i', { class: 'fi-hseg', 'data-sp': sp.id, style: { left: `${x0}px`, width: `${x1 - x0}px`, top: `${TY - 3}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
+        h('i', { class: 'fi-hseg', 'data-sp': sp.id, style: { left: `${x0}px`, width: `${x1 - x0}px`, top: `${TY - TH / 2}px`, height: `${TH}px`, borderRadius: `${TH / 2}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
         h('i', { class: 'fi-htick', 'data-sp': sp.id, style: { left: `${x0}px`, top: `${TY}px`, '--sp': sp.color }, 'aria-hidden': 'true' }),
         h('span', { class: 'fi-hlabel', 'data-sp': sp.id, style: { left: `${x0 + 10}px`, top: `${TY + 14}px`, '--sp': sp.color } }, sp.label));
     });
     // Dec 4e: no hour ticks or timestamps on the bar — only the Set-Points
     under.push(h('span', { class: 'fi-hend', style: { left: `${xOf(1440) + 10}px`, top: `${TY - 7}px` } }, 'NEW MORNING'));
+    // Dec 10 — an invisible strip over the trunk takes the right-click (the trunk itself ignores the pointer)
+    const hit = h('i', { class: 'fi-hbarhit', style: { left: `${PL}px`, width: `${TW}px`, top: `${TY - Math.max(TH, 16) / 2}px`, height: `${Math.max(TH, 16)}px` }, title: 'Right-click: timeline length and bar thickness', 'aria-hidden': 'true' });
+    hit.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); barMenu({ x: e.clientX, y: e.clientY }); });
+    under.push(hit);
     if (day === storyKey()) { const now = storyMin(); under.push(h('span', { class: 'fi-hnow', style: { left: `${xOf(now)}px`, top: `${TY}px`, '--sp': spOf(now).color }, title: `Now · ${clockOf(now)}` }, h('i'))); }
     ht.prepend(...under);
     // branches: from the moment's time on the trunk to the card's nearest edge
@@ -1163,7 +1202,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
       const ht = node.parentElement;
       const k = ht.getBoundingClientRect().width / (ht.offsetWidth || 1);
       const sx = e.clientX, sy = e.clientY, l0 = node.offsetLeft, t0 = node.offsetTop;
-      const off = l0 - xOf(f.m); // the card's offset from its point on the trunk
+      void PL;
       let moved = false, m = f.m, left = l0, top = t0;
       hold++;
       const lb = card.querySelector('.fi-frag-sp');
@@ -1172,7 +1211,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
         if (!moved && Math.hypot(dx, dy) < 4) return;
         if (!moved) { moved = true; node.classList.add('is-moving'); ht.querySelectorAll(`.fi-branches [data-id="${CSS.escape(f.id)}"]`).forEach((n) => n.remove()); }
         left = Math.round(l0 + dx); top = Math.round(t0 + dy);
-        m = snapM(Math.round(Math.min(1439, Math.max(0, ((left - off - PL) / TW) * 1440))), ev.altKey);
+        m = snapM(Math.round(Math.min(1439, Math.max(0, f.m + ((left - l0) / (hGeo.TWt || TW)) * 1440))), ev.altKey); // Dec 10: along the trunk at its current length
         node.style.left = `${left}px`; node.style.top = `${top}px`;
         const sp = spOf(m);
         card.style.setProperty('--sp', sp.color); card.dataset.sp = sp.id;
@@ -1729,7 +1768,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     const ht = stage.querySelector(':scope > .fi-htl');
     const r = ht.getBoundingClientRect(), k = r.width / (ht.offsetWidth || 1);
     const cx = (e.clientX - r.left) / k, cy = (e.clientY - r.top) / k;
-    const hx = Math.round(cx - (Number(ht.dataset.pl) + (m / 1440) * Number(ht.dataset.tw)));
+    const hx = Math.round(cx - (Number(ht.dataset.pl) + (m / 1440) * Number(ht.dataset.tw0 || ht.dataset.tw))); // cards are laid out on the base length
     const hy = Math.round(cy - Number(ht.dataset.ty));
     const frag = addFragment({ kind: 'text', text: '', tl: true }, day, { m, hx, hy, x: story().length % 2 ? 0.71 : 0.29 });
     requestAnimationFrame(() => {
@@ -2552,7 +2591,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
   return {
     toggleFull: () => setFull(!full),
     update(next) {
-      const changed = next.ideas !== el.ideas || next.story !== el.story || next.weekly !== el.weekly;
+      const changed = next.ideas !== el.ideas || next.story !== el.story || next.weekly !== el.weekly || next.fmBar !== el.fmBar;
       const poolChanged = next.ideas !== el.ideas || next.story !== el.story || next.weekly !== el.weekly;
       el = next;
       if (poolChanged) poolReg?.changed();

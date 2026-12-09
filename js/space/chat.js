@@ -20,6 +20,21 @@ import { uploadMedia, pickMedia, mediaFiles } from './media.js';
 
 const MAX = 400; // messages kept on the object (older ones drop off; export before if you need them all)
 
+/* ---------------- Dec 10: Voice chat messages last until the next Set-Point ----------------
+   A shared cutoff, not a timer per message: the Set-Points start at 01:00, 06:00, 13:00 and 19:00 GMT+8 (the
+   same for everyone, whatever their device's time zone). A new message carries `exp` — the start of the next
+   Set-Point after it was sent — and is gone for everyone from then on (sent 12:59 → gone 13:00; sent 13:00 →
+   gone 19:00). Messages without `exp` (everything sent before this update) are left as they are. */
+const SP_STARTS = [1, 6, 13, 19].map((h) => h * 3_600_000); // ms after midnight, GMT+8
+const GMT8 = 8 * 3_600_000, DAY_MS = 86_400_000;
+export function nextSetPointAt(t = Date.now()) {
+  const local = t + GMT8;
+  const into = ((local % DAY_MS) + DAY_MS) % DAY_MS; // ms since midnight GMT+8
+  const next = SP_STARTS.find((b) => b > into) ?? SP_STARTS[0] + DAY_MS;
+  return t - into + next;
+}
+const expired = (m, now = Date.now()) => !!m?.exp && m.exp <= now;
+
 /* ---------------- speech ---------------- */
 const spoken = new Set();
 export const ttsSupported = () => typeof window !== 'undefined' && 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
@@ -190,7 +205,8 @@ export function mountChat(body, el, w, { tts = false } = {}) {
   // Voice chat's composer is the Side Chat composer: + for photos and videos, Enter sends.
   let sending = false;
   const plus = tts ? h('button', { class: 'sc-plus', type: 'button', 'aria-label': 'Add a photo or video', title: 'Add a photo or video', onclick: async () => { const fs = await pickMedia({ accept: 'image/*,video/*' }); if (fs.length) sendFiles(fs); } }, icon('plus', 18)) : null;
-  const root = h('div', { class: ['ch', tts && 'is-tts is-sc'] }, about, list, typingRow,
+  const spNote = tts ? h('div', { class: 'ch-spnote' }, 'Messages disappear at the next Set-Point') : null; // Dec 10
+  const root = h('div', { class: ['ch', tts && 'is-tts is-sc'] }, about, list, typingRow, spNote,
     tts ? h('div', { class: 'ch-compose sc-compose' }, plus, input) : h('div', { class: 'ch-compose' }, input, sendBtn));
   body.append(root);
   if (tts) {
@@ -306,7 +322,8 @@ export function mountChat(body, el, w, { tts = false } = {}) {
   function send(text = input.value, files = null) {
     const t = (tts ? expandEnd(String(text || '').trim()) : String(text || '')).trim();
     if (!t && !files?.length) return;
-    const m = { id: uid(), by: me.id, name: me.username || 'Me', text: t.slice(0, 2000), ts: Date.now(), ...(files?.length ? { files } : {}) };
+    const now = Date.now();
+    const m = { id: uid(), by: me.id, name: me.username || 'Me', text: t.slice(0, 2000), ts: now, ...(tts ? { exp: nextSetPointAt(now) } : {}), ...(files?.length ? { files } : {}) };
     mineSent.set(m.id, m);
     mineAfter.set(m.id, (w.current().messages || []).at(-1)?.id || null); // where it went, in case it has to be put back
     known.add(m.id);
@@ -316,7 +333,9 @@ export function mountChat(body, el, w, { tts = false } = {}) {
     paint(true);
   }
   function commit() {
-    const cur = w.current().messages || [];
+    if (tts) for (const [id, m] of mineSent) if (expired(m)) { mineSent.delete(id); mineAfter.delete(id); } // never put back a message whose Set-Point is over
+    const all = w.current().messages || [];
+    const cur = tts ? all.filter((x) => !expired(x)) : all; // expired ones leave the shared copy with the next write
     const have = new Set(cur.map((x) => x.id));
     const add = [...mineSent.values()].filter((m) => !have.has(m.id));
     if (!add.length) return;
@@ -334,12 +353,19 @@ export function mountChat(body, el, w, { tts = false } = {}) {
     next.splice(0, Math.max(0, next.length - MAX));
     w.live({ messages: next });
   }
+  // Dec 10 — at the Set-Point the expired messages leave the shared copy (one write; the next send does it too).
+  function purge() {
+    const all = w.current().messages || [];
+    if (!all.some((x) => expired(x))) return;
+    for (const [id, m] of mineSent) if (expired(m)) { mineSent.delete(id); mineAfter.delete(id); }
+    w.live({ messages: all.filter((x) => !expired(x)) });
+  }
 
   /* drawing */
   let lastSig = '';
   function paint(stick = false) {
     const cur = w.current();
-    const msgs = cur.messages || [];
+    const msgs = tts ? (cur.messages || []).filter((m) => !expired(m)) : (cur.messages || []); // Dec 10: past their Set-Point → gone
     // About-line for chats connected to an object.
     const target = cur.about ? ed()?.byId.get(cur.about) : null;
     about.hidden = !cur.about;
@@ -395,6 +421,14 @@ export function mountChat(body, el, w, { tts = false } = {}) {
   }
   paint(true);
 
+  // Dec 10 — repaint at each Set-Point start (no refresh needed), and when the tab comes back (timers sleep in
+  // the background). A small random delay spreads the purge writes from everyone's open boards.
+  let spTimer = 0;
+  const atSetPoint = () => { paint(); setTimeout(purge, 400 + Math.random() * 2600); };
+  const armSetPoint = () => { clearTimeout(spTimer); spTimer = setTimeout(() => { atSetPoint(); armSetPoint(); }, Math.max(1000, nextSetPointAt() - Date.now() + 250)); };
+  const onVis = () => { if (document.visibilityState === 'visible') { paint(); armSetPoint(); } };
+  if (tts) { armSetPoint(); document.addEventListener('visibilitychange', onVis); setTimeout(purge, 1500 + Math.random() * 2000); }
+
   return {
     update(next) {
       const msgs = next.messages || [];
@@ -403,13 +437,13 @@ export function mountChat(body, el, w, { tts = false } = {}) {
         if (known.has(m.id)) continue;
         known.add(m.id);
         if (typers.delete(m.by)) paintTyping();
-        if (tts && !muted && m.text && m.by !== me.id && m.ts > mountedAt - 15_000) speak(m);
+        if (tts && !muted && m.text && m.by !== me.id && m.ts > mountedAt - 15_000 && !expired(m)) speak(m);
       }
       // Lost in a simultaneous send (their copy didn't have yours yet): add it back.
-      if ([...mineSent.keys()].some((id) => !ids.has(id))) { clearTimeout(retry); retry = setTimeout(commit, 250 + Math.random() * 250); }
+      if ([...mineSent.entries()].some(([id, m]) => !ids.has(id) && !(tts && expired(m)))) { clearTimeout(retry); retry = setTimeout(commit, 250 + Math.random() * 250); }
       paint();
     },
-    destroy() { clearTimeout(retry); clearTimeout(typingTimer); stopTyping(); offSignal?.(); },
+    destroy() { clearTimeout(retry); clearTimeout(typingTimer); clearTimeout(spTimer); document.removeEventListener('visibilitychange', onVis); stopTyping(); offSignal?.(); },
     send,
   };
 }

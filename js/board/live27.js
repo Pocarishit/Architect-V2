@@ -800,7 +800,8 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
   // Talktrack and the board options are in the sidebar's More menu. They arrive here as events, handled by the
   // Space that's on screen.
   const onLiveAction = (e) => {
-    if (page.offsetParent === null) return;
+    // Dec 10: offsetParent is always null for a position:fixed page, so it can't tell if the Space is on screen
+    if (!page.isConnected || !page.getClientRects().length) return;
     const { action, anchor } = e.detail || {};
     if (action === 'call') { if (call) leaveCall(); else startCall(); }
     else if (action === 'present') { if (presenting) stopPresenting(); else startPresenting(); }

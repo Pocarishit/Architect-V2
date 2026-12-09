@@ -487,6 +487,8 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     camBtn?.classList.toggle('is-on', !!call);
     camBtn?.setAttribute('data-tip', call ? 'Leave call' : 'Call');
     camBtn?.setAttribute('aria-label', call ? 'Leave call' : 'Call');
+    // Dec 9: the sidebar's Call button mirrors the call state
+    if (window.__architectCallOn !== !!call) { window.__architectCallOn = !!call; window.dispatchEvent(new CustomEvent('architect:call-state', { detail: { on: !!call } })); }
   }
   function fillFeed(n, f) {
     const v = videoFor(f.key, f.stream, f.mine);
@@ -794,6 +796,21 @@ export function mountLive({ editor, page, getCollab, me, boardId, menuItems, onI
     window.dispatchEvent(new CustomEvent('architect:status'));
     toast(v ? `Status: ${v}` : 'Status cleared.', { ms: 1400 });
   }
+  // Dec 9 — the floating control bar is gone. Call lives in the sidebar; Present Board, Invite, status,
+  // Talktrack and the board options are in the sidebar's More menu. They arrive here as events, handled by the
+  // Space that's on screen.
+  const onLiveAction = (e) => {
+    if (page.offsetParent === null) return;
+    const { action, anchor } = e.detail || {};
+    if (action === 'call') { if (call) leaveCall(); else startCall(); }
+    else if (action === 'present') { if (presenting) stopPresenting(); else startPresenting(); }
+    else if (action === 'invite') onInvite?.();
+    else if (action === 'status') setStatus();
+    else if (action === 'talktrack') openTalktrack();
+    else if (action === 'board-menu') menu(anchor && anchor.isConnected ? anchor : { x: 90, y: window.innerHeight - 60 }, menuItems(), { side: 'right', align: 'end', gap: 10 });
+  };
+  window.addEventListener('architect:live', onLiveAction);
+  offs.push(() => window.removeEventListener('architect:live', onLiveAction));
   const setAvatar = (url) => { if (url) face.replaceChildren(h('img', { src: url, alt: '' })); };
 
   return {

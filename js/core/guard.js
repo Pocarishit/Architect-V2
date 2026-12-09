@@ -52,7 +52,7 @@ export function installGuards() {
       return;
     }
     // Esc, Esc: same thing, when nothing else wants the key.
-    const busy = isTypingTarget(e.target) || document.querySelector('.dlg-overlay, .menu, .popover, .is-presenting');
+    const busy = isTypingTarget(e.target) || document.querySelector('.dlg-overlay:not(.is-closing), .menu, .popover, .is-presenting');
     const now = performance.now();
     if (!busy && now - lastEsc < 450) {
       lastEsc = 0;

@@ -71,6 +71,8 @@ const RAIL_ICONS = {
   square: '<rect x="5" y="5" width="14" height="14" rx="3"/>',
   // Dec 1n — Path is a fountain-pen nib, Blueprints a drafting compass (plain glyphs, same stroke as the rest)
   nib: '<path d="M12 21 6.6 12.9c-.55-.82-.47-1.9.2-2.62L12 4.6l5.2 5.68c.67.72.75 1.8.2 2.62Z"/><path d="M9.3 4.6h5.4"/><circle cx="12" cy="12.2" r="1.35"/><path d="M12 13.55V21"/>',
+  // Dec 9 — Call moved off the floating control bar into the rail (the same camera glyph it had there)
+  camera: '<rect x="3" y="6.5" width="12.5" height="11" rx="3.2"/><path d="M15.5 10.4 20.2 8v8l-4.7-2.4"/>',
   dcompass: '<circle cx="12" cy="4.9" r="1.55"/><path d="M12 2.2v1.15"/><path d="M11.1 6.25 6.2 20.2M12.9 6.25l4.9 13.95"/><path d="M7.9 15.2c2.6 1.5 5.6 1.5 8.2 0"/>',
 };
 export function railIcon(name) {
@@ -158,6 +160,18 @@ export function mountSidebar(ctx) {
       onclick: (e) => onClick(e.currentTarget), ...extra,
     }, RAIL_ICONS[ic] ? railIcon(ic) : icon(ic, 18));
   }
+  // Dec 9 — the Space's call (and the rest of its old floating bar) is reached through these events.
+  const liveAction = (action, anchor = null) => window.dispatchEvent(new CustomEvent('architect:live', { detail: { action, anchor } }));
+  let callOn = !!window.__architectCallOn;
+  const onCallState = (e) => {
+    callOn = !!e.detail?.on;
+    const b = rail.querySelector('.sb-call');
+    if (!b) return;
+    b.classList.toggle('is-on', callOn); b.setAttribute('aria-pressed', String(callOn));
+    b.title = callOn ? 'Leave call' : 'Call'; b.setAttribute('aria-label', b.title);
+  };
+  window.addEventListener('architect:call-state', onCallState);
+  offs.push(() => window.removeEventListener('architect:call-state', onCallState));
   function paintRail() {
     rail.replaceChildren(
       item('space', 'logo', 'Overview', () => show('space')),
@@ -169,6 +183,10 @@ export function mountSidebar(ctx) {
       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
       })),
+      // Dec 9 — Call: below the other icons. Opens the existing call flow (in a call, it leaves it).
+      item('call', 'camera', callOn ? 'Leave call' : 'Call', () => liveAction('call'), {
+        class: ['sb-item', 'sb-call', callOn && 'is-on'], 'aria-current': 'false', 'aria-pressed': String(callOn),
+      }),
       // More sits at the very bottom of the rail (Nov 25).
       h('span', { class: 'sb-push', 'aria-hidden': 'true' }),
       // Nov 29: no show/hide button — the rail slides in from the left edge and away again.
@@ -203,6 +221,12 @@ export function mountSidebar(ctx) {
       { label: 'Profile', icon: 'user', onSelect: () => ctx.openSettings('profile') },
       { label: 'Custom', icon: 'layers', onSelect: () => newView() },
       { label: 'Voice Chat', icon: 'speaker', kbd: 'Ctrl+Shift+V', onSelect: () => window.dispatchEvent(new CustomEvent('architect:voice-chat', { detail: { from: cur || 'space' } })) },
+      // Dec 9 — what the removed floating control bar held (other than Call) stays reachable here
+      { label: 'Present Board', icon: 'present', onSelect: () => liveAction('present') },
+      { label: 'Invite People…', icon: 'userPlus', onSelect: () => liveAction('invite') },
+      { label: 'Set a status…', icon: 'edit', onSelect: () => liveAction('status') },
+      { label: 'Record Talktrack', icon: 'record', onSelect: () => liveAction('talktrack') },
+      { label: 'Board options…', icon: 'more', onSelect: () => liveAction('board-menu', anchor) },
       ...(views().length ? ['-', { header: 'Your views' }, ...views().map((v) => ({ label: v.name, icon: 'board', onSelect: () => show(`custom:${v.id}`) }))] : []),
       '-',
       { label: personalLabel(), icon: 'repeat', onSelect: () => goPersonal() },

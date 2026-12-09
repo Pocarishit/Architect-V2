@@ -177,6 +177,16 @@ const KINDS = {
       node.classList.add('is-fm-bg');
       if (!el.fmBg) { let n = 0; const go = () => { const ed = w.host.editor(); if (ed) placeFmBg(ed, el.id); else if (n++ < 120) setTimeout(go, 100); }; setTimeout(go, 0); }
       ctl = mountFleeting(body, el, w, { bg: true });
+      // Dec 9: the content keeps its own frame (fmAnchor) on the board. The Moment Zone's box can grow or
+      // shrink over it without moving a moment, a connector or the timeline bar.
+      const anchor = (e) => {
+        const a = e.fmAnchor || { x: e.x, y: e.y, w: e.w, h: e.h };
+        node.classList.toggle('is-fm-anchored', !!e.fmAnchor);
+        Object.assign(body.style, { flex: 'none', width: `${a.w}px`, height: `${a.h}px`, transform: `translate(${a.x - e.x}px, ${a.y - e.y}px)` });
+      };
+      anchor(el);
+      const inner = ctl;
+      ctl = { ...inner, update: (n) => { anchor(n); inner.update?.(n); } };
       // Nov 29: anchored — it isn't dragged around like an object. Its place and size are set with the Moment Zone
       // tool on the toolbar; the rest of the time it's just part of the background (its controls still work).
       if (el.fmBg && !el.locked) setTimeout(() => w.host.editor()?.updateEls([el.id], { locked: true }, { commit: false }), 0);

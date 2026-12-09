@@ -1,0 +1,41 @@
+/* Dec 9 — Softer object shapes and sidebar buttons (visual only; separate from the motion update).
+   Same colours, type, layout and sizes: only the corners change. Rounded rectangles, never pills. */
+
+/* ---------- compact cards and controls: a tighter curve ---------- */
+.el-sticky { border-radius: 10px; }
+.uf-note { border-radius: 10px; }
+.el.el-text.has-fill { border-radius: 10px; }
+.menu-item { border-radius: 10px; }
+
+/* ---------- larger panels: slightly softer ---------- */
+.el-widget:not(.is-fm-bg):not(.wg-fullscreen) { border-radius: 22px; }
+.menu, .popover { border-radius: 16px; }
+.bp-window:not(.is-max) { border-radius: 20px; }
+
+/* ---------- continuous (squircle) corners where the browser supports them ----------
+   A squircle at the same radius reads tighter than a circular arc, so the radius goes up to keep the
+   same softness — the curve just flows into the straight edge the way macOS windows do. */
+@supports (corner-shape: squircle) {
+  .el-widget:not(.is-fm-bg):not(.wg-fullscreen) { corner-shape: squircle; border-radius: 32px; }
+  .pcol, .dlg { corner-shape: squircle; border-radius: 32px; }
+  .bp-window:not(.is-max) { corner-shape: squircle; border-radius: 28px; }
+  .menu, .popover { corner-shape: squircle; border-radius: 22px; }
+  .menu-item { corner-shape: squircle; border-radius: 14px; }
+  .el-sticky, .uf-note, .el.el-text.has-fill { corner-shape: squircle; border-radius: 14px; }
+  .vr-card, .vr-cat, .ptask { corner-shape: squircle; }
+}
+
+/* ---------- sidebar: rounded-square backplates under each button below the logo ---------- */
+.sb-rail .sb-item:not([data-v="space"])::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px 0 0 -21px;
+  border-radius: 12px; background: transparent; pointer-events: none; z-index: 0;
+  transition: background-color .12s var(--ease, ease);
+}
+@supports (corner-shape: squircle) { .sb-rail .sb-item:not([data-v="space"])::before { corner-shape: squircle; border-radius: 16px; } }
+.sb-rail .sb-item:not([data-v="space"]) > * { position: relative; z-index: 1; }
+.sb-rail .sb-item:not([data-v="space"]):hover::before { background: color-mix(in srgb, var(--sb-icon, #f8f8ff) 8%, transparent); }
+.sb-rail .sb-item:not([data-v="space"]).is-on::before,
+.sb-rail .sb-item:not([data-v="space"])[aria-pressed="true"]::before { background: color-mix(in srgb, var(--sb-icon, #f8f8ff) 16%, transparent); }
+.sb-rail .sb-item:not([data-v="space"]):active::before { background: color-mix(in srgb, var(--sb-icon, #f8f8ff) 20%, transparent); }
+/* the Architect logo (first button) stays exactly as it was: unframed */
+.sb-rail .sb-item[data-v="space"]::before { content: none; }

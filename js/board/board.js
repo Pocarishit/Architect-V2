@@ -390,9 +390,10 @@ export function mountBoard(root, boardId, opts = {}) {
       // overlapping faces on the avatar (never a wide badge), and only when someone else is here.
       // Nov 29e: just Call, Present Board and your profile, in that order — Reactions, Timer and the presence
       // faces are gone. Each button is the left toolbar's square size.
-      space ? h('div', { class: 'bp-pill bp-pill-live is-29e' },
-        live.camBtn, opts.voiceBtn?.() || null, live.presentBtn,
-        live.profileBtn) : h('div', { class: 'bp-pill' },
+      // Dec 9: the Space's floating control bar is gone — Call is a camera button in the sidebar, and the rest
+      // (Present Board, Invite, status, Talktrack, board options) is in the sidebar's More menu. Voice Chat was
+      // already there. In-call controls stay on the camera circles.
+      space ? null : h('div', { class: 'bp-pill' },
         topUndo, topRedo,
         h('span', { class: 'bp-psep show-sm', 'aria-hidden': 'true' }),
         peoplePill,
@@ -655,7 +656,15 @@ export function mountBoard(root, boardId, opts = {}) {
         };
         const up = () => {
           box.removeEventListener('pointermove', mv); box.removeEventListener('pointerup', up);
-          if (live) editor.updateEls([el.id], live);
+          // Dec 9: resizing changes only how far the zone reaches. The moments, their connectors and the
+          // timeline are pinned to fmAnchor (the content's own frame on the board), so they never move or
+          // recentre. Dragging the whole zone is the one deliberate move: the content travels with it.
+          if (live) {
+            const a0 = e0.fmAnchor || r0;
+            const fmAnchor = d ? { x: a0.x, y: a0.y, w: a0.w, h: a0.h }
+              : { x: a0.x + (live.x - r0.x), y: a0.y + (live.y - r0.y), w: a0.w, h: a0.h };
+            editor.updateEls([el.id], { ...live, fmAnchor });
+          }
           live = null;
         };
         box.addEventListener('pointermove', mv); box.addEventListener('pointerup', up);

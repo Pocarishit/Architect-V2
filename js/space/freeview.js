@@ -1534,7 +1534,7 @@ export function mountFreeView(o) {
     // Finish any note being typed first (the drags below hold focus still, so it wouldn't blur itself).
     const ae = document.activeElement;
     if (ae?.isContentEditable && world.contains(ae) && !ae.contains(e.target)) ae.blur();
-    if (e.button === 0 && !e.target.closest('input, textarea, select, [contenteditable="true"]') && document.activeElement !== scroller) { scroller.focus({ preventScroll: true }); setTimeout(() => { if (stage.isConnected && !stage.contains(document.activeElement) && !document.querySelector('.dlg-overlay, .menu, .popover')) scroller.focus({ preventScroll: true }); }, 0); }
+    if (e.button === 0 && !e.target.closest('input, textarea, select, [contenteditable="true"]') && document.activeElement !== scroller) { scroller.focus({ preventScroll: true }); setTimeout(() => { if (stage.isConnected && !stage.contains(document.activeElement) && !document.querySelector('.dlg-overlay:not(.is-closing), .menu, .popover')) scroller.focus({ preventScroll: true }); }, 0); }
     // Dec 2: a playing embed stops taking the pointer once you press anywhere else
     if (liveCard && !e.target.closest(`[data-card="${CSS.escape(liveCard)}"]`)) setLive(null);
     if (tool !== 'move' || e.button !== 0 || spaceHeld) return;
@@ -1884,7 +1884,7 @@ export function mountFreeView(o) {
   const idleFocus = () => { const a = document.activeElement; return !a || a === document.body || a === document.documentElement; };
   const onWinKey = (e) => {
     if (!stage.isConnected || !idleFocus() || !stage.matches(':hover') || o.preview) return;
-    if (document.querySelector('.dlg-overlay, .menu, .popover')) return;
+    if (document.querySelector('.dlg-overlay:not(.is-closing), .menu, .popover')) return;
     onStageKey(e);
   };
   window.addEventListener('keydown', onWinKey);

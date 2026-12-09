@@ -490,7 +490,7 @@ export function mountArchive(root, folderId) {
   });
 
   const onKey = (e) => {
-    if (e.key === '/' && !isTypingTarget(e.target) && !document.querySelector('.dlg-overlay')) {
+    if (e.key === '/' && !isTypingTarget(e.target) && !document.querySelector('.dlg-overlay:not(.is-closing)')) {
       e.preventDefault();
       el.querySelector('.arc-search-input')?.focus();
     }

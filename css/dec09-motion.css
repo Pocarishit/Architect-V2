@@ -1,0 +1,36 @@
+/* Dec 9 — Mac-like motion and responsiveness.
+   Changes how Architect responds, not how it looks: no colours, sizes or layouts change here.
+   Rule of thumb: smooth the transition, never the input. */
+:root { --ease-mac: cubic-bezier(.25, .8, .25, 1); }
+
+/* Immediate hover / press feedback on controls that don't already define their own (zero specificity,
+   so every existing transition still wins). */
+:where(button, a, [role="button"], [role="menuitem"], [role="tab"], .menu-item, .tool-opt) {
+  transition: background-color .1s var(--ease-mac), color .1s var(--ease-mac), border-color .1s var(--ease-mac),
+    opacity .1s var(--ease-mac), box-shadow .12s var(--ease-mac);
+}
+
+/* Whatever you're holding follows the pointer 1:1 — no easing on position while it's in your hand. */
+:is(.is-held, .is-dragging, .is-drag, .fi-frag.is-moving):not(.bp-viewport) { transition: none !important; }
+body.bp-busy .bp-world [data-eid]:not(.is-remote) { transition: none !important; }
+/* pulling a divider: the docked toolbar keeps up instead of easing behind */
+body:has(.is-drag) :is(.bp-rail, .vr-fv-rail)[data-docked],
+body:has(.is-drag) .bp-rail.dock-anim { transition: none !important; }
+
+/* Snapping previews where the object will land; it lands there on release. */
+.ov-ghost {
+  pointer-events: none;
+  border: calc(1.5px * var(--iz, 1)) dashed var(--accent, #8fb4ff);
+  border-radius: calc(6px * var(--iz, 1));
+  background: color-mix(in srgb, var(--accent, #8fb4ff) 7%, transparent);
+}
+
+/* Menus and popovers settle in quickly and are usable from the first frame. */
+@keyframes mac-pop { from { opacity: 0; transform: translateY(-3px) scale(.985); } }
+.menu, .popover { animation: mac-pop .12s var(--ease-mac); transform-origin: top center; }
+
+/* A dialog fading out never catches the next click. */
+.dlg-overlay:not(.in), .dlg-overlay.is-closing { pointer-events: none; }
+
+/* Panning and pinching on the board are ours alone — no browser bounce or back-swipe in between. */
+body.is-board .bp-viewport { overscroll-behavior: none; }

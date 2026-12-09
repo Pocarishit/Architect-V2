@@ -1149,7 +1149,7 @@ export function mountSideChat({ me, embed = null, launcher = true, onChats = nul
   const onKey = (e) => {
     // The Side Chat shortcut (bound once in Options): opens it from anywhere, no smiley click.
     const hk = embed ? null : hotkey();
-    if (hk && !e.repeat && matchKey(e, hk) && !document.querySelector('.dlg-overlay') && (hk.ctrl || hk.alt || hk.meta || !isTypingTarget(e.target) || inPanel(e.target))) {
+    if (hk && !e.repeat && matchKey(e, hk) && !document.querySelector('.dlg-overlay:not(.is-closing)') && (hk.ctrl || hk.alt || hk.meta || !isTypingTarget(e.target) || inPanel(e.target))) {
       e.preventDefault(); e.stopImmediatePropagation();
       if (open && inPanel(document.activeElement)) setOpen(false);
       else { setOpen(true); setTimeout(() => (ideasOn ? ideasBox.querySelector('.fi-input') : input)?.focus({ preventScroll: true }), 40); }

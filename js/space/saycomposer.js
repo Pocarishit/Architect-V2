@@ -230,6 +230,6 @@ export function enterOpensComposer(e) {
   if (t instanceof Element) {
     if (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], button, a[href], [role="button"], [role="menuitem"], [role="tab"], [role="checkbox"], [role="switch"], summary, iframe')) return false;
   }
-  if (document.querySelector('.dlg-overlay, .menu, .popover, .er-room')) return false;
+  if (document.querySelector('.dlg-overlay:not(.is-closing), .menu, .popover, .er-room')) return false;
   return true;
 }

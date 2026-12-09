@@ -291,7 +291,7 @@ export class Editor {
     if (!animate || prefersReducedMotion()) { this.cam = target; this.applyCamera(); return; }
     const from = { ...this.cam };
     const t0 = performance.now();
-    const dur = 420;
+    const dur = 280; // Dec 9: short, so the view settles before your next move
     // Interpolate in screen space around fixed world point so motion feels straight.
     const step = (now) => {
       const t = Math.min(1, (now - t0) / dur);
@@ -432,6 +432,7 @@ export class Editor {
     const box = (r, cls) => h('div', { class: cls, style: { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` } });
     const g = this.g;
     if (g?.marquee) o.append(box(g.marquee, 'ov-marquee'));
+    if (this.ghost) o.append(box(this.ghost, 'ov-ghost')); // Dec 9: where a snapped move will land
     for (const gl of this.guides || []) {
       o.append(h('div', { class: ['ov-guide', gl.axis === 'x' ? 'is-v' : 'is-h'], style: gl.axis === 'x'
         ? { left: `${gl.v}px`, top: `${gl.a}px`, height: `${gl.b - gl.a}px` }
@@ -953,6 +954,8 @@ export class Editor {
 
   onDown(e) {
     if (!(e.target instanceof Element)) return;
+    // Dec 9: a press always wins over a view change still settling — it stops at once, nothing to wait for.
+    cancelAnimationFrame(this._anim); this.stopGlide();
     if (this.viewOnly) { this.viewDown(e); return; }
     // Moving the screen never depends on what's under the pointer:
     // right-drag, middle-drag or Space+drag pan from anywhere — objects and widgets included.
@@ -1333,25 +1336,35 @@ export class Editor {
         }
         let dx = p.x - start.p.x, dy = p.y - start.p.y;
         if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+        // Dec 9 — the object stays under your pointer at the exact grab point. Snapping (grid, or edges /
+        // centres of other objects) only shows where it will land: a ghost outline + guides. It lands there
+        // on release. Hold Ctrl/⌘ to drop freely.
+        let sx = dx, sy = dy;
         if (this.prefs.snap) {
           const first = startPos.values().next().value;
-          if (first && first.type !== 'line') { dx = snap(first.x + dx) - first.x; dy = snap(first.y + dy) - first.y; }
+          if (first && first.type !== 'line') { sx = snap(first.x + dx) - first.x; sy = snap(first.y + dy) - first.y; }
         }
-        // Objects snap to each other: edges touch, edges / centres line up. Hold Ctrl/⌘ to drop freely.
         this.guides = null;
-        if (this.prefs.guides !== false && !(e.ctrlKey || e.metaKey)) {
+        const free = e.ctrlKey || e.metaKey;
+        if (this.prefs.snap && free) { sx = dx; sy = dy; }
+        if (this.prefs.guides !== false && !free) {
           g.snapBase ||= this.snapBase(startPos);
           if (g.snapBase) {
-            const r = { ...g.snapBase.box, x: g.snapBase.box.x + dx, y: g.snapBase.box.y + dy };
+            const r = { ...g.snapBase.box, x: g.snapBase.box.x + sx, y: g.snapBase.box.y + sy };
             const hit = this.snapRect(r, g.snapBase.targets, { x: !(e.shiftKey && dx === 0), y: !(e.shiftKey && dy === 0) });
-            dx += hit.dx; dy += hit.dy;
+            sx += hit.dx; sy += hit.dy;
             this.guides = hit.guides;
           }
         }
+        g.land = (sx !== dx || sy !== dy) ? { dx: sx, dy: sy } : null;
+        if (g.land) { g.snapBase ||= this.snapBase(startPos); this.ghost = g.snapBase ? { ...g.snapBase.box, x: g.snapBase.box.x + sx, y: g.snapBase.box.y + sy } : null; }
+        else this.ghost = null;
         this.setEls(this.els.map((el) => (startPos.has(el.id) ? moved(startPos.get(el.id), dx, dy) : el)), { commit: false });
       },
       onUp: (p, e, cancelled) => {
-        if (this.guides) { this.guides = null; this.renderOverlay(); }
+        const land = g.land; g.land = null;
+        if (g.moved && land && !cancelled) this.setEls(this.els.map((el) => (startPos.has(el.id) ? moved(startPos.get(el.id), land.dx, land.dy) : el)), { commit: false });
+        if (this.guides || this.ghost) { this.guides = null; this.ghost = null; this.renderOverlay(); }
         if (g.moved) this.commitFrom(before);
         else if (start.link) window.open(start.link, '_blank', 'noopener'); // click a link inside an already-selected item
         else if (!cancelled && !start.shift && !start.alt) this.clickToEdit(start);
@@ -2338,7 +2351,7 @@ export class Editor {
 
   onPaste(e) {
     if (!this.vp.isConnected || this.offSurface || isTypingTarget(e.target) || this.editingId || this.presenting || this.inWidget) return;
-    if (document.querySelector('.dlg-overlay')) return;
+    if (document.querySelector('.dlg-overlay:not(.is-closing)')) return;
     const dt = e.clipboardData;
     if (!dt) return;
     const at = this.pasteAnchor();
@@ -2541,7 +2554,7 @@ export class Editor {
 
   onKeyDown(e) {
     if (!this.vp.isConnected || this.offSurface) return;
-    if (isTypingTarget(e.target) || document.querySelector('.dlg-overlay')) return;
+    if (isTypingTarget(e.target) || document.querySelector('.dlg-overlay:not(.is-closing)')) return;
     if (this.inWidget || (e.target instanceof Element && e.target.closest('.el-widget'))) return; // a widget is in use
     const mod = e.metaKey || e.ctrlKey;
     const k = e.key.toLowerCase();

@@ -203,6 +203,7 @@ export function dialog({ title, body, actions = [], width = 420, className }) {
       done = true;
       document.removeEventListener('keydown', onKey, true);
       overlay.classList.remove('in');
+      overlay.classList.add('is-closing'); // Dec 9: fading out, it no longer catches clicks or keys
       setTimeout(() => overlay.remove(), 160);
       if (prevFocus instanceof HTMLElement) prevFocus.focus({ preventScroll: true });
       resolve(val);

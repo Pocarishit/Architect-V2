@@ -1430,3 +1430,8 @@ body.fi-dragging .fi-field .fi-idea:not(.is-held) { transition: none; }
 /* Nov 19 — Variables: title beside the tabs (the section tabs ride in the widget header) */
 .wg-head .vr-tabs { margin-left: 12px; padding: 0; border-bottom: 0; gap: 14px; flex-wrap: nowrap; overflow-x: auto; min-width: 0; align-items: center; }
 .wg-head .vr-tab { font-size: 13px; }
+
+/* Dec 9 — Moment Zone: resizing the zone changes only its reach. The content keeps its own frame (set in
+   widgets.js), shows in full across the zone's edge, and the horizontal bar keeps its length and place. */
+.bp-viewport .el-widget.is-fm-bg { content-visibility: visible; overflow: visible; }
+.el-widget.is-fm-bg.is-fm-anchored:has(.fi.is-horiz) { min-width: 0; }

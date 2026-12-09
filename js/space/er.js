@@ -214,7 +214,7 @@ export function openEmergencyRoom(root, { me, spaceId = () => null, onClose } = 
 
   // E + R again walks you out.
   const onKey = (e) => {
-    if (closed || isTypingTarget(e.target) || document.querySelector('.dlg-overlay')) return;
+    if (closed || isTypingTarget(e.target) || document.querySelector('.dlg-overlay:not(.is-closing)')) return;
     if (combo.test(e)) { e.preventDefault(); e.stopPropagation(); close(); }
   };
   window.addEventListener('keydown', onKey, true);

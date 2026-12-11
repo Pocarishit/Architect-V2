@@ -828,11 +828,15 @@ export function mountSpace(root) {
     const on = page.querySelector('.sb-rail .sb-item[aria-current="page"]')?.dataset.v;
     return on || 'space';
   };
-  const voice = mountVoicePanel({ host: page, me, spaceChat: spaceVoice, varChat: () => currentVarChat(), viewNow: sbView });
+  // Dec 11b — the shared conversation the global Voice Chat panel shows: the Architect Space's Voice chat object
+  // (everyone's messages). The panel itself is app-wide; it handles More → Voice Chat / Ctrl+Shift+V itself.
+  function voiceFeed() {
+    const ed = slots.shared?.t?.editor || editor();
+    const el = ed?.els.find((e) => e.type === 'widget' && e.kind === 'tts' && !ed.isHidden(e));
+    return el ? { id: el.id, messages: el.messages || [] } : null;
+  }
+  const voice = mountVoicePanel({ host: page, me, spaceChat: spaceVoice, feed: voiceFeed, varChat: () => currentVarChat(), viewNow: sbView });
   offs.push(() => voice.destroy());
-  const onVoiceEvt = () => voice.toggle();
-  window.addEventListener('architect:voice-chat', onVoiceEvt);
-  offs.push(() => window.removeEventListener('architect:voice-chat', onVoiceEvt));
 
   function sayBar() {
     openSayComposer({

@@ -429,6 +429,7 @@ export function mountChat(body, el, w, { tts = false } = {}) {
     if (stick || atBottom) list.scrollTop = list.scrollHeight;
   }
   paint(true);
+  if (tts) setTimeout(() => window.dispatchEvent(new CustomEvent('architect:vc-feed', { detail: { id: el.id } })), 0);
 
   // Dec 10 — repaint at each Set-Point start (no refresh needed), and when the tab comes back (timers sleep in
   // the background). A small random delay spreads the purge writes from everyone's open boards.
@@ -451,6 +452,7 @@ export function mountChat(body, el, w, { tts = false } = {}) {
       // Lost in a simultaneous send (their copy didn't have yours yet): add it back.
       if ([...mineSent.entries()].some(([id, m]) => !ids.has(id) && !(tts && expired(m)))) { clearTimeout(retry); retry = setTimeout(commit, 250 + Math.random() * 250); }
       paint();
+      if (tts) window.dispatchEvent(new CustomEvent('architect:vc-feed', { detail: { id: el.id } })); // Dec 11b: the global Voice Chat panel follows
     },
     destroy() { clearTimeout(retry); clearTimeout(typingTimer); clearTimeout(spTimer); document.removeEventListener('visibilitychange', onVis); stopTyping(); offSignal?.(); },
     send,

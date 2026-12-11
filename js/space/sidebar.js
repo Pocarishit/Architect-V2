@@ -89,17 +89,17 @@ const RAIL_ICONS = {
     + '<path d="M7.6 14.6c2.9 1.9 5.9 1.9 8.8 0" stroke-width="2" fill="none"/>',
   cam: '<rect x="2.8" y="6.3" width="12.6" height="11.4" rx="3" fill="currentColor" stroke="none"/>'
     + '<path d="M16.8 10.5 20.4 8.4c.5-.3 1.1.1 1.1.7v5.8c0 .6-.6 1-1.1.7l-3.6-2.1z" fill="currentColor" stroke-width="1.2"/>',
-  // Dec 11 — Variables: a white document outline (folded corner, two short lines). Path: a filled white
-  // diagonal quill (feather vane with a central shaft, the nib at the lower left).
-  doc: '<path d="M6.4 3.2h7.6l4.6 4.6v12a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2V4.4a1.2 1.2 0 0 1 1.2-1.2z" stroke-width="1.8" fill="none"/>'
-    + '<path d="M14 3.2v3.4a1.2 1.2 0 0 0 1.2 1.2h3.4" stroke-width="1.8" fill="none"/>'
-    + '<path d="M8.6 12.6h6.8M8.6 16.2h4.6" stroke-width="1.8" fill="none"/>',
-  quill: '<defs><mask id="sbm-quill" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><path d="M7.6 16.4 19.4 4.6" stroke="#000" stroke-width="1.1" fill="none"/><path d="M12.6 11.4 9.9 10.9M15.3 8.7l-2.6-.5M14.1 13.9l-.5-2.7M16.8 11.2l-.5-2.6" stroke="#000" stroke-width=".9" fill="none"/></mask></defs>'
-    + '<path d="M20.6 3.4c-5.2.4-9.4 2.6-11.6 6.4-1.1 1.9-1.6 3.9-1.6 5.9l1.3 1.3c2 0 4-.5 5.9-1.6 3.8-2.2 6-6.4 6.4-11.6z" fill="currentColor" stroke="none" mask="url(#sbm-quill)"/>'
-    + '<path d="M8.4 15.6 3.6 20.4" stroke-width="2" fill="none"/>',
+  // Dec 11b — Variables: a rounded document outline with a folded corner and two short lines. Path: a softly
+  // curved filled feather — the central shaft and the notches are cut out (even-odd, no masks), thin quill below.
+  doc: '<path d="M7.2 3h6.9l4.9 4.9V19a2 2 0 0 1-2 2H7.2a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" stroke-width="2" fill="none"/>'
+    + '<path d="M14 3.2v3.7a1 1 0 0 0 1 1h3.8" stroke-width="2" fill="none"/>'
+    + '<path d="M8.9 12.6h6.2M8.9 16.2h4.2" stroke-width="2" fill="none"/>',
+  quill: '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M20.6 3.4C14.6 4 10.2 6.8 8.2 10.6c-.9 1.8-1.2 3.7-.9 5.6l.7.7 1.4-.2-.6-1.1 2.6.4c1.2-.2 2.3-.6 3.3-1.2l-1.9-.9 3.3-.5c.8-.7 1.5-1.5 2-2.3l-2.1-.6 2.9-.8c1.1-2 1.6-4.2 1.7-6.3zM8.53 14.84 18.23 4.94l.74.72-9.7 9.9z"/>'
+    + '<path d="M9.4 14.8 4.4 20.6" stroke-width="1.7" fill="none"/>',
+  wave: '<path d="M4.5 10.5v3M8.25 7.5v9M12 4.5v15M15.75 7.5v9M19.5 10.5v3" stroke-width="1.8"/>',
   dcompass: '<circle cx="12" cy="4.9" r="1.55"/><path d="M12 2.2v1.15"/><path d="M11.1 6.25 6.2 20.2M12.9 6.25l4.9 13.95"/><path d="M7.9 15.2c2.6 1.5 5.6 1.5 8.2 0"/>',
 };
-const BOLD = new Set(['planet', 'pen', 'drafter', 'cam', 'doc', 'quill']);
+const BOLD = new Set(['planet', 'pen', 'drafter', 'cam', 'doc', 'quill', 'wave']);
 export function railIcon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '22'); s.setAttribute('height', '22');
@@ -109,6 +109,80 @@ export function railIcon(name) {
   if (BOLD.has(name)) s.classList.add('sb-ic-bold');
   s.innerHTML = RAIL_ICONS[name];
   return s;
+}
+
+// Dec 11b — the Variables map box as a real viewport (see paintMapBox). Exported for tests.
+export function mapViewport(node, stage, mapBox) {
+  const view = { s: 1, tx: 0, ty: 0, user: false, w: 0, h: 0 };
+  const PAD = 22, SMAX = 1.15, SMIN = 0.25;
+  const apply = () => { stage.style.transform = `translate(${view.tx.toFixed(1)}px, ${view.ty.toFixed(1)}px) scale(${view.s.toFixed(4)})`; };
+  const bounds = () => {
+    const sr = stage.getBoundingClientRect();
+    const items = stage.querySelectorAll('.vr-grid > *, .vr-fv-flow [data-id], .vr-node');
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const it of items) {
+      const r = it.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
+    }
+    if (!isFinite(x0)) return null;
+    const k = view.s || 1;
+    return { x: (x0 - sr.left) / k, y: (y0 - sr.top) / k, w: (x1 - x0) / k, h: (y1 - y0) / k };
+  };
+  const fitView = () => {
+    const w = node.clientWidth, hh = node.clientHeight;
+    if (!w || !hh) return;
+    const b = bounds();
+    if (!b) { view.s = Math.min(SMAX, w / 560); view.tx = 0; view.ty = 0; apply(); return; }
+    view.s = Math.max(SMIN, Math.min(SMAX, (w - PAD * 2) / b.w, (hh - PAD * 2) / b.h));
+    view.tx = (w - b.w * view.s) / 2 - b.x * view.s;
+    view.ty = (hh - b.h * view.s) / 2 - b.y * view.s;
+    apply();
+  };
+  const onResize = () => {
+    const w = node.clientWidth, hh = node.clientHeight;
+    if (!w || !hh) return;
+    if (view.user && view.w) { view.tx += (w - view.w) / 2; view.ty += (hh - view.h) / 2; apply(); }
+    else fitView();
+    view.w = w; view.h = hh;
+  };
+  const zoomAt = (cx, cy, f) => {
+    const ns = Math.max(SMIN, Math.min(3, view.s * f));
+    view.tx = cx - (cx - view.tx) * (ns / view.s); view.ty = cy - (cy - view.ty) * (ns / view.s); view.s = ns;
+    view.user = true; apply();
+  };
+  node.addEventListener('wheel', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const r = node.getBoundingClientRect();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.01));
+    else { view.tx -= e.deltaX; view.ty -= e.deltaY; view.user = true; apply(); }
+  }, { passive: false });
+  node.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    const x0 = e.clientX, y0 = e.clientY, t0x = view.tx, t0y = view.ty;
+    let dragging = false;
+    const mv = (ev) => {
+      if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      dragging = true; view.user = true;
+      view.tx = t0x + ev.clientX - x0; view.ty = t0y + ev.clientY - y0; apply();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up);
+      if (!dragging) return;
+      const eat = (ce) => { ce.stopPropagation(); ce.preventDefault(); };
+      mapBox.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => mapBox.removeEventListener('click', eat, { capture: true }), 0);
+    };
+    window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
+  });
+  node.addEventListener('dblclick', (e) => { e.stopPropagation(); view.user = false; fitView(); });
+  let mt = 0;
+  const mo = new MutationObserver(() => { if (view.user) return; clearTimeout(mt); mt = setTimeout(fitView, 60); });
+  mo.observe(stage, { childList: true, subtree: true });
+  const ro = new ResizeObserver(onResize); ro.observe(node);
+  requestAnimationFrame(() => requestAnimationFrame(fitView));
+  stage.querySelectorAll('img').forEach((im) => im.addEventListener('load', () => { if (!view.user) fitView(); }, { once: true }));
+  return { ro, mo, refit: () => { if (!view.user) fitView(); } };
 }
 
 // Objects a custom view can hold.
@@ -202,7 +276,7 @@ export function mountSidebar(ctx) {
   // repaints, so switching moves it (a short slide) to the newly selected control; the others sit bare on the rail.
   const bubble = h('span', { class: 'sb-bubble', 'aria-hidden': 'true' });
   function placeBubble() {
-    const on = rail.querySelector(':scope > .sb-item.is-on:not([data-v="space"]):not(.sb-more)');
+    const on = rail.querySelector(':scope > .sb-item.is-on:not([data-v="space"]):not(.sb-more):not(.sb-voice)');
     if (!on) { bubble.classList.remove('is-on'); return; }
     const y = on.offsetTop + on.offsetHeight / 2, x = on.offsetLeft + on.offsetWidth / 2;
     const first = !bubble.classList.contains('is-on');
@@ -216,15 +290,17 @@ export function mountSidebar(ctx) {
     rail.replaceChildren(
       bubble,
       item('space', 'logo', 'Overview', () => show('space')),
-      // Dec 11 — below the logo: Variables (document) then Path (quill). Blueprints and Call left the rail
-      // (both are in More); positions, click targets and actions of these two are unchanged.
-      item('variables', 'doc', 'Variables', () => show('variables')),
+      // Dec 11b — below the logo: Path (feather) then Variables (document); each keeps its action, tooltip and state.
       item('path', 'quill', 'Path', () => show('path')),
+      item('variables', 'doc', 'Variables', () => show('variables')),
       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
       })),
       // More sits at the very bottom of the rail (Nov 25).
       h('span', { class: 'sb-push', 'aria-hidden': 'true' }),
+      // Dec 11b — Voice Chat: one entry point on the rail, the same panel from every view (Ctrl+Shift+V too)
+      item('voice', 'wave', 'Voice Chat (Ctrl+Shift+V)', () => window.dispatchEvent(new CustomEvent('architect:voice-chat', { detail: { from: cur || 'space' } })),
+        { class: ['sb-item', 'sb-voice', document.querySelector('.vc-panel.is-global:not([hidden])') && 'is-open'] }),
       // Nov 29: no show/hide button — the rail slides in from the left edge and away again.
       item('more', 'dots', 'More', (b) => moreMenu(b), { class: 'sb-item sb-more' }));
     placeBubble();
@@ -234,9 +310,10 @@ export function mountSidebar(ctx) {
   // What the rail holds, for the phone's icon sidebar (the same icons, in the same order).
   const railSpec = () => [
     { id: 'space', svg: railIcon('logo'), label: 'Overview' },
-    { id: 'variables', svg: railIcon('doc'), label: 'Variables' },
     { id: 'path', svg: railIcon('quill'), label: 'Path' },
+    { id: 'variables', svg: railIcon('doc'), label: 'Variables' },
     ...views().map((v) => ({ id: `custom:${v.id}`, svg: railIcon('square'), label: v.name || 'My view' })),
+    { id: 'voice', svg: railIcon('wave'), label: 'Voice Chat', bottom: true },
     { id: 'more', svg: railIcon('dots'), label: 'More', bottom: true },
   ];
 
@@ -1037,16 +1114,11 @@ export function mountSidebar(ctx) {
         const node = h('div', { class: 'sbv-mapmini' }, stage);
         const ctl = mountVariables(stage, { id: `sidebar-mini-${me.id}-${cat}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, field: true, boxMap: true, source: S(), preview: true });
         ctl.show?.({ section: rootId(), sub: null, open: null });
-        const fit = () => {
-          const w = node.clientWidth, hh = node.clientHeight;
-          if (!w || !hh) return;
-          const k = w / 560;
-          node.style.setProperty('--mk', String(k));
-          stage.style.height = `${Math.round(hh / k)}px`;
-        };
-        const ro = new ResizeObserver(fit); ro.observe(node);
-        mini = { key, node, ctl, ro };
-        requestAnimationFrame(fit);
+        // Dec 11b — the box is a real viewport: the content is measured, fitted with even padding at a readable
+        // zoom and centred (a single tile sits comfortably in the middle). Ctrl/pinch-wheel zooms, wheel or drag pans
+        // larger maps; once you've moved it, resizing keeps your view's centre instead of resetting it.
+        const vp = mapViewport(node, stage, mapBox);
+        mini = { key, node, ctl, ro: vp.ro, mo: vp.mo, refit: vp.refit };
       } else mini.ctl.show?.({ section: rootId(), sub: null, open: null });
       if (mini.node.parentNode !== mapBox) mapBox.replaceChildren(mini.node);
     }
@@ -1071,7 +1143,7 @@ export function mountSidebar(ctx) {
       mapCtl.show?.({ section: rootId(), sub: null, open: null });
       requestAnimationFrame(() => card.querySelector('.vr-cat, .vr-card')?.focus({ preventScroll: true }));
     }
-    function destroyMini() { if (!mini) return; try { mini.ro.disconnect(); mini.ctl.destroy?.(); } catch {} mini = null; }
+    function destroyMini() { if (!mini) return; try { mini.ro.disconnect(); mini.mo?.disconnect(); mini.ctl.destroy?.(); } catch {} mini = null; }
     function openMap(mode) {
       mapMode = mode;
       if (mapCtl?._watch) clearInterval(mapCtl._watch);

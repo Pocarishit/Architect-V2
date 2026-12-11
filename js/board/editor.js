@@ -150,6 +150,8 @@ export class Editor {
     L(window, 'blur', () => this.resetPointers());
     L(document, 'visibilitychange', () => { if (document.hidden) this.resetPointers(); });
     L(this.vp, 'dblclick', (e) => this.onDblClick(e));
+    // Dec 11: the play button on an idle video preview loads the player in place.
+    L(this.vp, 'bp-play', (e) => { const id = e.detail?.id; if (!id || !this.byId.has(id)) return; this.sel = new Set([id]); this.syncSelection(); this.activate(id); });
     // Widgets (Ticket board, Paths…) drag their own things; the canvas leaves them alone.
     const inWidget = (e) => (e.target instanceof Element && e.target.closest('.wg-body'));
     L(this.vp, 'dragstart', (e) => { if (!inWidget(e)) e.preventDefault(); });

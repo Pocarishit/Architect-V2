@@ -83,6 +83,18 @@ function shield(label) {
   return h('div', { class: 'el-shield' }, h('span', { class: 'el-badge' }, icon('play', 12), label));
 }
 
+// Dec 11: the small centred play button on idle video previews. A click asks the board to make the object live.
+function playButton(node, id) {
+  return h('button', { class: 'vp-play', type: 'button', 'aria-label': 'Play video', 'data-noptr': '',
+    onclick: (e) => { e.stopPropagation(); node._wantPlay = true; node.dispatchEvent(new CustomEvent('bp-play', { bubbles: true, detail: { id } })); } },
+  h('span', { class: 'vp-play-tri' }));
+}
+function ytIdOf(embed) {
+  const m = /youtube(?:-nocookie)?\.com\/embed\/([\w-]{6,})/.exec(embed || '');
+  return m && m[1] !== 'videoseries' ? m[1] : null;
+}
+function withAutoplay(url) { return url.includes('autoplay=') ? url : `${url}${url.includes('?') ? '&' : '?'}autoplay=1`; }
+
 function safeMedia(url) {
   return typeof url === 'string' && /^(https?:|blob:|data:(image|video)\/)/i.test(url) ? url : null;
 }
@@ -160,7 +172,7 @@ export function updateNode(node, el, ctx) {
         node._play = h('button', {
           type: 'button', class: 'el-frame-play', 'data-noptr': '', 'aria-label': 'Play this frame', title: 'Play this frame in sequence',
           onpointerdown: (e) => e.stopPropagation(),
-          onclick: (e) => { e.stopPropagation(); node.dispatchEvent(new CustomEvent('bp-play-frame', { bubbles: true, detail: { id: node.dataset.eid } })); },
+          onclick: (e) => { e.stopPropagation(); node._wantPlay = true; node.dispatchEvent(new CustomEvent('bp-play-frame', { bubbles: true, detail: { id: node.dataset.eid } })); },
         }, icon('play', 11), h('span', {}, 'Play'));
         node.append(node._body, node._title, node._play);
       }
@@ -196,11 +208,12 @@ export function updateNode(node, el, ctx) {
       if (url) {
         if (!node._video) {
           node._video = h('video', { class: 'el-media', playsinline: '', preload: 'metadata' });
-          node._shield = shield('Double-click to play');
+          node._shield = h('div', { class: 'el-shield is-bare' }, playButton(node, el.id));
           node.replaceChildren(node._video, node._shield);
         }
         if (node._video.getAttribute('src') !== url) node._video.setAttribute('src', url);
         node._video.controls = live;
+        if (live && node._wantPlay) { node._wantPlay = false; node._video.play().catch(() => {}); }
         if (!live && !node._video.paused) node._video.pause();
       } else {
         node._video = null;
@@ -213,26 +226,43 @@ export function updateNode(node, el, ctx) {
       place(node, el);
       const live = ctx.activeId === el.id;
       if (!safeHref(el.embed)) {
-        node._frame = null;
+        node._frame = null; node._ytThumb = null;
         node.replaceChildren(h('div', { class: 'el-missing' }, icon('embed', 22), h('span', {}, 'Embed unavailable')));
         break;
       }
-      if (!node._frame || node._frame.dataset.src !== el.embed) {
+      // Dec 11: a YouTube video sits as a clean preview (thumbnail + a small play button) until Play is pressed;
+      // only then is the player loaded, in place, autoplaying. Once loaded it stays (playback carries on).
+      const ytId = el.provider === 'YouTube' ? ytIdOf(el.embed) : null;
+      if (ytId && !node._played && !live) {
+        if (node._ytThumb !== ytId) {
+          node._ytThumb = ytId; node._frame = null;
+          const img = h('img', { class: 'el-media vp-thumb', alt: '', draggable: 'false', referrerpolicy: 'no-referrer', src: `https://i.ytimg.com/vi/${ytId}/maxresdefault.jpg` });
+          img.onload = () => { if (img.naturalWidth <= 120 && !img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`; } };
+          img.onerror = () => { if (!img.dataset.fb) { img.dataset.fb = '1'; img.src = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`; } };
+          node.replaceChildren(img, playButton(node, el.id));
+        }
+        node.classList.toggle('is-live', live);
+        break;
+      }
+      if (ytId && live && !node._played) node._played = true;
+      const src = ytId && node._played ? withAutoplay(el.embed) : el.embed;
+      if (!node._frame || node._frame.dataset.src !== src) {
+        node._ytThumb = null;
         const attrs = {
           class: 'el-media',
-          src: el.embed,
+          src,
           title: el.provider || 'Embedded page',
           allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write',
           allowfullscreen: '',
           referrerpolicy: 'strict-origin-when-cross-origin',
-          loading: 'lazy',
+          loading: ytId ? 'eager' : 'lazy',
         };
         if (el.provider === 'Web page') attrs.sandbox = 'allow-scripts allow-same-origin allow-popups allow-forms';
         node._frame = h('iframe', attrs);
-        node._frame.dataset.src = el.embed;
+        node._frame.dataset.src = src;
         node.replaceChildren(
           node._frame,
-          h('span', { class: 'el-chip' }, el.provider || 'Embed'),
+          ytId ? null : h('span', { class: 'el-chip' }, el.provider || 'Embed'),
           // Dec 2: YouTube previews stay unobstructed — no DOUBLE-CLICK TO PLAY pill (double-click still plays)
           el.provider === 'YouTube' ? h('div', { class: 'el-shield is-bare' }) : shield(el.provider === 'Spotify' || el.provider === 'Web page' || el.provider === 'Google Maps' || el.provider === 'Figma' || el.provider === 'Google Docs' || el.provider === 'Google Drive' ? 'Double-click to interact' : 'Double-click to play'),
         );

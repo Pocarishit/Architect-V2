@@ -473,6 +473,7 @@ export function mountBoard(root, boardId, opts = {}) {
 
     // Avatars of everyone else on the board right now. Tap one to jump to where they are.
     function renderPeople(list) {
+      if (space) window.dispatchEvent(new CustomEvent('architect:space-people', { detail: { boardId, list } })); // Dec 11b: Voice Chat's "connected"
       const others = list.filter((p) => !p.self);
       hereNow = new Set(others.map((p) => p.name));
       peoplePill.hidden = !others.length;

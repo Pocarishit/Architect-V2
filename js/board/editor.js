@@ -1336,9 +1336,8 @@ export class Editor {
         }
         let dx = p.x - start.p.x, dy = p.y - start.p.y;
         if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-        // Dec 9 — the object stays under your pointer at the exact grab point. Snapping (grid, or edges /
-        // centres of other objects) only shows where it will land: a ghost outline + guides. It lands there
-        // on release. Hold Ctrl/⌘ to drop freely.
+        // Snapping (grid, or edges / centres of other objects) moves the object onto the match as you drag,
+        // with guides. Hold Ctrl/⌘ to drop freely.
         let sx = dx, sy = dy;
         if (this.prefs.snap) {
           const first = startPos.values().next().value;
@@ -1356,14 +1355,11 @@ export class Editor {
             this.guides = hit.guides;
           }
         }
-        g.land = (sx !== dx || sy !== dy) ? { dx: sx, dy: sy } : null;
-        if (g.land) { g.snapBase ||= this.snapBase(startPos); this.ghost = g.snapBase ? { ...g.snapBase.box, x: g.snapBase.box.x + sx, y: g.snapBase.box.y + sy } : null; }
-        else this.ghost = null;
-        this.setEls(this.els.map((el) => (startPos.has(el.id) ? moved(startPos.get(el.id), dx, dy) : el)), { commit: false });
+        // Dec 11 fix: snap live — the object sits on the guide while dragging (the Dec 9 ghost-only preview read as "snapping is broken").
+        this.ghost = null;
+        this.setEls(this.els.map((el) => (startPos.has(el.id) ? moved(startPos.get(el.id), sx, sy) : el)), { commit: false });
       },
       onUp: (p, e, cancelled) => {
-        const land = g.land; g.land = null;
-        if (g.moved && land && !cancelled) this.setEls(this.els.map((el) => (startPos.has(el.id) ? moved(startPos.get(el.id), land.dx, land.dy) : el)), { commit: false });
         if (this.guides || this.ghost) { this.guides = null; this.ghost = null; this.renderOverlay(); }
         if (g.moved) this.commitFrom(before);
         else if (start.link) window.open(start.link, '_blank', 'noopener'); // click a link inside an already-selected item

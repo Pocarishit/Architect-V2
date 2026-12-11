@@ -8,7 +8,8 @@
 //   · Variables → the Variables chat that's open on screen (if none is, it says so instead of sending).
 import { h } from '../core/dom.js';
 import { icon } from '../core/icons.js';
-import { toast } from '../core/ui.js';
+import { toast, menu, confirmDialog } from '../core/ui.js';
+import { ttsOff, setTtsOff, ttsSupported, speak } from './chat.js';
 import { store } from '../core/util.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -19,6 +20,16 @@ export function waveIcon(size = 18) {
   s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.6');
   s.setAttribute('stroke-linecap', 'round'); s.setAttribute('aria-hidden', 'true');
   s.innerHTML = '<path d="M4 10.5v3M8 7.5v9M12 4.5v15M16 7.5v9M20 10.5v3"/>';
+  return s;
+}
+
+/** Dec 11 — the settings mark: three horizontal sliders. */
+function slidersIcon(size = 15) {
+  const s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', String(size)); s.setAttribute('height', String(size));
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.7');
+  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = '<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>';
   return s;
 }
 
@@ -73,18 +84,57 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   const GLOBAL = { kind: 'space' };
   try { store.set(`architect.vc.dest.${me?.id || 'me'}`, null); } catch {} // the old per-device destination is gone
 
+  // Dec 11 — the Voice Chat overlay: no title and no chat selector. Two icon-only controls sit above the thread
+  // (the speaker turns read-aloud on / off; the sliders open Voice Chat settings), recent messages scroll right
+  // above the input. Enter sends, Shift+Enter adds a line, Esc closes without sending.
   const list = h('div', { class: 'vc-log', role: 'log', 'aria-live': 'polite' });
-  const input = h('input', { class: 'vc-input', type: 'text', maxlength: 2000, placeholder: 'Say something to Voice Chat…', 'aria-label': 'Say something to Voice Chat', autocomplete: 'off' });
+  const input = h('textarea', { class: 'vc-input', rows: 1, maxlength: 2000, placeholder: 'Say something to Voice Chat…', 'aria-label': 'Say something to Voice Chat', autocomplete: 'off', spellcheck: true });
+  const grow = () => { input.style.height = 'auto'; input.style.height = `${Math.min(140, input.scrollHeight)}px`; };
   const micB = h('button', { type: 'button', class: 'vc-mic', 'aria-label': 'Speak', title: 'Speak (fills the box)' }, icon('mic', 14));
   const sendB = h('button', { type: 'button', class: 'vc-send', 'aria-label': 'Send', title: 'Send (Enter)' }, icon('send', 14));
   const box = h('div', { class: 'vc-box' }, h('span', { class: 'vc-box-ic' }, waveIcon(15)), input, micB, sendB);
   const foot = h('div', { class: 'vc-foot' }, box);
-  const panel = h('aside', { class: 'vc-panel', role: 'dialog', 'aria-label': 'Voice Chat', hidden: true },
-    h('header', { class: 'vc-head' },
-      h('span', { class: 'vc-title' }, waveIcon(16), h('b', {}, 'Voice Chat'), h('span', { class: 'vc-tag' }, 'GLOBAL')),
-      h('button', { type: 'button', class: 'vc-x', 'aria-label': 'Close Voice Chat', title: 'Close', onclick: () => setOpen(false) }, icon('close', 15))),
+  const ttsB = h('button', { type: 'button', class: 'vc-ctl vc-tts', onclick: () => setTtsOff(!ttsOff()) });
+  const paintTts = () => {
+    const off = ttsOff();
+    ttsB.replaceChildren(icon(off ? 'mute' : 'speaker', 15));
+    ttsB.classList.toggle('is-muted', off);
+    ttsB.setAttribute('aria-pressed', String(off));
+    ttsB.title = off ? 'Read-aloud is off — turn it on' : 'Read-aloud is on — turn it off (the call and mic stay as they are)';
+    ttsB.setAttribute('aria-label', off ? 'Turn read-aloud on' : 'Turn read-aloud off');
+  };
+  paintTts();
+  const onTtsOff = () => paintTts();
+  window.addEventListener('architect:tts-off', onTtsOff);
+  const setB = h('button', { type: 'button', class: 'vc-ctl vc-set', 'aria-label': 'Voice Chat settings', title: 'Voice Chat settings', onclick: (e) => settingsMenu(e.currentTarget) }, slidersIcon(15));
+  const panel = h('aside', { class: 'vc-panel is-overlay', role: 'dialog', 'aria-label': 'Voice Chat', hidden: true },
+    h('div', { class: 'vc-ctls' }, ttsB, setB),
     list,
     foot);
+  function settingsMenu(anchor) {
+    const voicePref = store.get('architect.tts.voice', '');
+    const rate = Number(store.get('architect.tts.rate', 1)) || 1;
+    let vs = [];
+    try { vs = (ttsSupported() ? window.speechSynthesis.getVoices() : []).filter((v) => /^en|^fil|^tl/i.test(v.lang)).slice(0, 14); } catch {}
+    menu(anchor, [
+      { header: 'Voice (only for you)' },
+      { label: 'Default voice', checked: !voicePref, onSelect: () => store.set('architect.tts.voice', '') },
+      ...vs.map((v) => ({ label: v.name, checked: voicePref === v.name, onSelect: () => { store.set('architect.tts.voice', v.name); speak({ id: `vc-try-${Date.now()}`, text: 'Like this.' }, { force: true }); } })),
+      '-',
+      { header: 'Speed' },
+      ...[[0.85, 'Slow'], [1, 'Normal'], [1.2, 'Fast'], [1.45, 'Faster']].map(([r, l]) => ({ label: l, checked: rate === r, onSelect: () => store.set('architect.tts.rate', r) })),
+      '-',
+      { label: 'Wipe history…', icon: 'trash', danger: true, onSelect: wipe },
+    ], { side: 'bottom', align: 'start' });
+  }
+  // Clears Voice Chat's own history only — other chats, Radio and an active call are left exactly as they are.
+  async function wipe() {
+    const ok = await confirmDialog('Wipe Voice Chat history?', 'Every Voice Chat message shown here is cleared. Other chats, Radio and your call aren’t touched. This can’t be undone.', { ok: 'Wipe history', danger: true });
+    if (!ok) return;
+    store.set(logKey, []);
+    paintLog();
+    if (open) requestAnimationFrame(() => input.focus({ preventScroll: true }));
+  }
   host.append(panel);
 
   // The microphone: speech fills the message box (Chrome / Edge). Send stays your call.
@@ -105,7 +155,7 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
   function paintLog() {
     const items = log();
     if (!items.length) {
-      list.replaceChildren(h('div', { class: 'vc-empty' }, waveIcon(22), h('b', {}, 'Voice Chat is ready'), h('span', {}, 'Use the box below to start. It clears each day.')));
+      list.replaceChildren(h('div', { class: 'vc-empty' }, h('span', {}, 'No messages yet today.')));
       return;
     }
     list.replaceChildren(...items.map((m) => h('div', { class: 'vc-msg' },
@@ -122,18 +172,18 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
       if (!vc) { toast('Voice Chat isn’t ready yet — try again in a moment.', { tone: 'error', ms: 3200 }); return; }
       vc.send(text);
     } catch (e) { toast(e?.message || 'That didn’t send.', { tone: 'error' }); return; }
-    input.value = ''; store.set(draftKey, null);
+    input.value = ''; grow(); store.set(draftKey, null);
     store.set(logKey, [...log(), { id: `${Date.now()}`, text, ts: Date.now(), dest: 'space', toLabel: 'Voice Chat' }].slice(-200));
     paintLog();
   }
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
-    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
     else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); }
   });
   input.addEventListener('keyup', (e) => e.stopPropagation());
   input.value = store.get(draftKey, '') || ''; // the draft you left, wherever you left it
-  input.addEventListener('input', () => store.set(draftKey, input.value || null));
+  input.addEventListener('input', () => { store.set(draftKey, input.value || null); grow(); });
   sendB.addEventListener('click', submit);
   panel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target !== input) { e.stopPropagation(); setOpen(false); } });
 
@@ -143,7 +193,8 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
     if (open) {
       const saved = store.get(draftKey, '') || '';
       if (saved !== input.value) input.value = saved; // the same draft from every entry point
-      paintLog();
+      paintLog(); paintTts();
+      requestAnimationFrame(grow);
     }
     void viewNow; void varChat; void GLOBAL;
     panel.hidden = !open;
@@ -151,6 +202,9 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
     syncButtons();
     if (open) requestAnimationFrame(() => input.focus({ preventScroll: true }));
   }
+  // a click outside the overlay closes it (a menu or dialog it opened doesn't count)
+  const onDown = (e) => { if (open && !panel.contains(e.target) && !e.target.closest?.('.menu, .popover, .dlg-overlay, .dlg, .vc-btn')) setOpen(false); };
+  window.addEventListener('pointerdown', onDown, true);
   const onKey = (e) => {
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && (e.key === 'V' || e.key === 'v')) { e.preventDefault(); e.stopPropagation(); setOpen(!open); }
   };
@@ -167,6 +221,6 @@ export function mountVoicePanel({ host, me, spaceChat, varChat, viewNow }) {
       b.classList.toggle('is-on', open);
       return b;
     },
-    destroy() { window.removeEventListener('keydown', onKey, true); clearTimeout(dayTimer); try { rec?.abort(); } catch {} panel.remove(); },
+    destroy() { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true); window.removeEventListener('architect:tts-off', onTtsOff); clearTimeout(dayTimer); try { rec?.abort(); } catch {} panel.remove(); },
   };
 }

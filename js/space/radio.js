@@ -139,6 +139,34 @@ export function mountRadio(body, el, w, opts = {}) { // Dec 4: opts.kami === fal
   const ctl = h('span', { class: 'rd-qctl' }, prevB, nextB);
   function paintCtl() {}
   stage.append(holder, shield, tune);
+  // Dec 11 — the same YouTube player, sitting right in Radio. YouTube sizes its own controls (play / pause, the
+  // seek bar, volume) for the frame's pixel size, but on the board the frame is scaled with the canvas — zoomed
+  // out, those controls came out tiny and hard to hit; zoomed in, oversized. The frame is now laid out at its
+  // on-screen size and scaled back into the stage, so YouTube's controls are always their normal size and
+  // reach, at any zoom and any panel size. (Never under 240 × 200 px: YouTube needs that much to play.) The
+  // click-to-play layer leaves the whole control strip and seek bar uncovered at that same on-screen size.
+  let fitK = 0, fitW = 0, fitH = 0, fitT = 0;
+  function fitFrame() {
+    const w0 = stage.offsetWidth, h0 = stage.offsetHeight;
+    if (!w0 || !h0 || !stage.isConnected) return;
+    const r = stage.getBoundingClientRect();
+    let k = r.width / w0;
+    if (!isFinite(k) || k <= 0) k = 1;
+    k = Math.max(k, 240 / w0, 200 / h0);
+    k = Math.round(k * 100) / 100;
+    if (k === fitK && w0 === fitW && h0 === fitH) return;
+    fitK = k; fitW = w0; fitH = h0;
+    if (Math.abs(k - 1) < 0.02) { holder.style.width = holder.style.height = holder.style.transform = holder.style.transformOrigin = ''; stage.style.removeProperty('--rd-strip'); return; }
+    Object.assign(holder.style, { width: `${Math.round(w0 * k)}px`, height: `${Math.round(h0 * k)}px`, transform: `scale(${(1 / k).toFixed(4)})`, transformOrigin: '0 0' });
+    stage.style.setProperty('--rd-strip', `${Math.ceil(72 / k)}px`);
+  }
+  const fitSoon = () => { clearTimeout(fitT); fitT = setTimeout(fitFrame, 140); }; // after a zoom settles
+  const fitRO = window.ResizeObserver ? new ResizeObserver(fitSoon) : null;
+  fitRO?.observe(stage);
+  let offCam = null;
+  try { offCam = w.host?.editor?.()?.on?.('camera', fitSoon) || null; } catch {}
+  const fitTick = setInterval(() => { if (stage.isConnected) fitFrame(); }, 1500); // borrowed into a view, moved boards
+  requestAnimationFrame(fitFrame);
   const title = h('span', { class: 'rd-title' }, 'Radio');
   const artist = h('span', { class: 'rd-artist' }, '');
   const live = h('span', { class: 'rd-live' });
@@ -693,6 +721,6 @@ export function mountRadio(body, el, w, opts = {}) { // Dec 4: opts.kami === fal
       if (streaming() && tunedIn && !iControl() && next.st?.at) apply(next.st);
       else paint();
     },
-    destroy() { offNative(); destroyed = true; window.removeEventListener('architect:kami-radio', onKami); clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
+    destroy() { offNative(); fitRO?.disconnect(); offCam?.(); clearInterval(fitTick); clearTimeout(fitT); destroyed = true; window.removeEventListener('architect:kami-radio', onKami); clearInterval(tick); clearTimeout(watchT); try { player?.destroy?.(); } catch {} },
   };
 }

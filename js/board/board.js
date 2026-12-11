@@ -677,8 +677,22 @@ export function mountBoard(root, boardId, opts = {}) {
     }
     cleanups.push(() => setMZ(false));
     void lineBtn; void sep;
-    const rail = h('div', { class: 'bp-rail' }, toolbar, history);
+    const rail = h('div', { class: 'bp-rail', role: 'toolbar', 'aria-label': 'Canvas toolbar' }, toolbar, history);
     page.append(rail);
+    // Dec 11 — hidden, the dock leaves a small restore button at the bottom centre; right-click the dock to hide it.
+    // On the Architect Space it's the Space's own Show Toolbar switch; on other canvases, the canvas one.
+    const setDock = (on) => {
+      if (page.classList.contains('is-world') && !(on && rail.classList.contains('is-user-hidden'))) window.dispatchEvent(new CustomEvent('architect:space-rail', { detail: { on } }));
+      else {
+        if (on && page.classList.contains('rail-off')) window.dispatchEvent(new CustomEvent('architect:space-rail', { detail: { on } })); window.dispatchEvent(new CustomEvent('architect:canvas-toolbar', { detail: { on } })); setPref('canvasToolbar', on).catch(() => {}); }
+    };
+    const restore = h('button', { type: 'button', class: 'bp-dock-restore', 'aria-label': 'Show the toolbar', 'data-tip': 'Show toolbar', 'data-tip-pos': 'top', onclick: () => setDock(true) }, icon('chevronUp', 15));
+    page.append(restore);
+    rail.addEventListener('contextmenu', (e) => {
+      if (e.target.closest('input, textarea')) return;
+      e.preventDefault(); e.stopPropagation();
+      menu({ x: e.clientX, y: e.clientY }, [{ label: 'Hide toolbar', icon: 'chevronDown', onSelect: () => setDock(false) }]);
+    });
     // Nov 30: right-click the canvas → Show Toolbar hides or brings back the whole rail (tools + Undo / Redo).
     // Saved on your account; the sidebar showing or hiding never changes it.
     let railOn = getPref('canvasToolbar', true) !== false;
@@ -787,9 +801,10 @@ export function mountBoard(root, boardId, opts = {}) {
     syncTools();
     syncHistory();
 
+    // Dec 11: the toolbar is a dock along the bottom, so its menus open upward
     const flyOpts = window.matchMedia('(max-width: 720px)').matches
       ? { side: 'top', align: 'start', gap: 10 }
-      : { side: 'right', align: 'start', gap: 10 };
+      : { side: 'top', align: 'center', gap: 10 };
     function shapeFly(anchor) {
       const grid = h('div', { class: 'shape-grid' });
       const paint = () => grid.replaceChildren(...SHAPES.map((k) => h('button', {

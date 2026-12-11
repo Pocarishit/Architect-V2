@@ -248,6 +248,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
   };
   document.addEventListener('pointerdown', onDocDown, true);
   document.addEventListener('pointerup', onDocUp, true);
+  document.addEventListener('pointercancel', onDocUp, true); // Dec 11: a cancelled press (native drag, touch) ends too
 
   function render() {
     if (pointerDown && !drag && !colDrag && !marquee) { pendingRender = true; return; }
@@ -1660,6 +1661,7 @@ export function mountPaths(root, initialOpen = null, opts = {}) {
       offs.forEach((f) => f());
       document.removeEventListener('pointerdown', onDocDown, true);
       document.removeEventListener('pointerup', onDocUp, true);
+      document.removeEventListener('pointercancel', onDocUp, true);
       document.removeEventListener('touchmove', onTouchMove);
       document.removeEventListener('touchend', onTouchEnd);
       document.removeEventListener('touchcancel', onTouchEnd);

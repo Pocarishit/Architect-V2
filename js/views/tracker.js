@@ -264,6 +264,7 @@ export function mountTracker(root) {
   const onUp = () => { pressing = false; if (deferred) { deferred = false; setTimeout(refreshAround, 0); } };
   document.addEventListener('pointerdown', onDown, true);
   document.addEventListener('pointerup', onUp, true);
+  document.addEventListener('pointercancel', onUp, true); // Dec 11: a cancelled press ends too
 
   // Refresh everything except the inputs being typed into.
   function refreshAround() {
@@ -759,6 +760,7 @@ export function mountTracker(root) {
       clearInterval(poll);
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', onUp, true);
       softRefresh.cancel();
       flushAll();
       el.remove();

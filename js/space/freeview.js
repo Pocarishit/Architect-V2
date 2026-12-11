@@ -63,6 +63,7 @@ export function mountFreeView(o) {
   const zonesOn = !!o.zones; // chats only (the object-level grid has no messages to protect)
   let tool = TOOLS.includes(lastTool) ? lastTool : 'move';
   let busy = false;
+  let editingText = null; // Dec 11: the note being typed into — if it leaves the page, the canvas isn't busy any more
   // Read fresh (Nov 26): a save can land after an await (a dialog), when this view may have been rebuilt.
   const free = () => ({ on: true, pos: {}, size: {}, links: [], ink: [], shapes: [], cards: [], zones: [], embeds: [], ...((o.entry?.() || x).free || {}) });
   const sel = selMem.get(x.id) || { msgs: new Set(), cards: new Set(), shapes: new Set() };
@@ -89,14 +90,15 @@ export function mountFreeView(o) {
   const sizer = h('div', { class: 'vr-fv-sizer' }, board);
   const scroller = h('div', { class: o.className || 'vr-msgs vr-fv', role: o.role || 'log', tabindex: -1 }, sizer);
   const tools = h('div', { class: 'vr-fv-rail', role: 'toolbar', 'aria-label': 'Free view tools', 'aria-orientation': 'vertical' });
-  const railTab = h('button', { type: 'button', class: 'vr-fv-railtab', 'aria-label': 'Show tools', 'data-tip': 'Show tools', onclick: () => setRail(true) }, icon('chevronRight', 16));
+  // Dec 11: the toolbar is a dock along the bottom; hidden, it leaves this small restore button at the bottom centre
+  const railTab = h('button', { type: 'button', class: 'vr-fv-railtab', 'aria-label': 'Show the toolbar', 'data-tip': 'Show toolbar', 'data-tip-pos': 'top', onclick: () => setRail(true) }, icon('chevronUp', 15));
   const selbar = h('div', { class: 'vr-fv-selbar', role: 'toolbar', 'aria-label': 'Selection' });
   const hist = histMem.get(x.id) || { undo: [], redo: [] };
   histMem.set(x.id, hist);
   const stage = h('div', { class: ['vr-fv-stage', o.stageClass, railOff && 'is-rail-off'] }, scroller, tools, railTab, selbar);
   tools.addEventListener('contextmenu', (e) => {
     e.preventDefault(); e.stopPropagation();
-    menu({ x: e.clientX, y: e.clientY }, [{ label: 'Hide toolbar', icon: 'chevronLeft', onSelect: () => setRail(false) }]);
+    menu({ x: e.clientX, y: e.clientY }, [{ label: 'Hide toolbar', icon: 'chevronDown', onSelect: () => setRail(false) }]);
   });
   // Nov 29e: in the sidebar's Variables view the rail is bottom-aligned with the sidebar's ⋮ (space/dock.js
   // decides per layout; elsewhere it keeps its spot).
@@ -720,7 +722,7 @@ export function mountFreeView(o) {
     const text = node.querySelector('.vr-fv-note-text');
     if (!text || text.isContentEditable) return;
     { const z = !fresh && zoneOf(id); if (z) { lockedMsg(z); return; } }
-    busy = true;
+    busy = true; editingText = text;
     node.classList.add('is-editing');
     text.contentEditable = 'true';
     text.focus();
@@ -730,7 +732,7 @@ export function mountFreeView(o) {
       text.removeEventListener('blur', onBlur); text.removeEventListener('keydown', onKey);
       text.contentEditable = 'false';
       node.classList.remove('is-editing');
-      busy = false;
+      busy = false; editingText = null;
       const t = keep ? text.innerText.replace(/\n{3,}/g, '\n\n').trim().slice(0, 2000) : before.trim();
       if (fresh) {
         if (!t) { node.remove(); cardEls.delete(id); setTimeout(() => o.idle?.(), 0); return; }
@@ -780,7 +782,7 @@ export function mountFreeView(o) {
   }
 
   /* ---------------- the toolbar: Blueprint's vertical pill ---------------- */
-  const flyOpts = () => ({ side: 'right', align: 'start', gap: 10 }); // the rail is vertical everywhere, phones too
+  const flyOpts = () => (innerWidth > 720 ? { side: 'top', align: 'center', gap: 10 } : { side: 'right', align: 'start', gap: 10 }); // Dec 11: the dock is along the bottom (phones keep the old rail)
   function paintTools() {
     const btn = (key, ic, label, fn, extra = {}) => h('button', {
       type: 'button', class: ['bp-tool vr-fv-tool', extra.fly && 'has-fly', (extra.on ?? (key && tool === key)) && 'is-on'],
@@ -1924,7 +1926,7 @@ export function mountFreeView(o) {
     el: stage,
     scroller,
     tools,
-    busy: () => busy,
+    busy: () => { if (busy && editingText && !editingText.isConnected) { busy = false; editingText = null; } return busy; },
     zoned: () => lockMap(),
     setTool: (t) => { setTool(t); scroller.focus({ preventScroll: true }); },
     // Nov 27: fit everything into the view by changing the zoom only — nothing moves, nothing is saved.

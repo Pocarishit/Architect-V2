@@ -1,0 +1,124 @@
+/* ================= Dec 11 — Architect SYSTEM Updates ================= */
+
+/* ---------- sidebar: one red bubble behind the selected control ----------
+   No backplates on the other buttons (Dec 9 / Dec 10 plates are switched off); the bubble is a single element
+   that slides to whichever control is selected. The Architect logo stays unframed. */
+.sb-rail .sb-item[data-v]::before { display: none !important; }
+.sb-rail > .sb-item { z-index: 1; }
+.sb-rail > .sb-bubble {
+  position: absolute; left: 0; top: 0; width: 42px; height: 42px; margin: -21px 0 0 -21px; z-index: 0;
+  border-radius: 12px; pointer-events: none; opacity: 0;
+  background: color-mix(in srgb, #e5383f 42%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(255, 255, 255, .07), 0 3px 9px rgba(0, 0, 0, .28);
+  transition: transform .22s cubic-bezier(.2, .7, .2, 1), opacity .12s ease;
+}
+@supports (corner-shape: squircle) { .sb-rail > .sb-bubble { corner-shape: squircle; border-radius: 16px; } }
+.sb-rail > .sb-bubble.is-on { opacity: 1; }
+.sb-rail > .sb-bubble.no-anim { transition: none; }
+@media (prefers-reduced-motion: reduce) { .sb-rail > .sb-bubble { transition: opacity .12s ease; } }
+.sb-rail .sb-item:is([data-v="variables"], [data-v="path"]) .sb-ic { color: #f8f8ff; opacity: 1; }
+.sb-rail .sb-item:is([data-v="variables"], [data-v="path"]):hover .sb-ic { color: #fff; }
+
+/* ---------- Variables: no left navigation; the map fills the top-right box; one global chat pane ---------- */
+.sbv-vars > .sbv-side, .sbv-vars > .sbv-sidehandle { display: none !important; }
+.sbv-vars .sbv-main { position: relative; }
+.sbv-vars .sbv-cats { padding-right: calc(var(--sbv-dockw, 360px) + 14px); }
+/* the chat pane runs up into the top bar's right end, so the map sits where that row was */
+.sbv-vars .vr-fv-split > .vr-dock.has-top { margin-top: -58px; z-index: 6; }
+.sbv-vars .vr-chat:not(.has-dock) > .sbv-mapbox { margin-top: -58px; }
+.sbv-mapbox {
+  position: relative; z-index: 2; flex: none; height: clamp(170px, 30vh, 300px); padding: 0; margin: 0;
+  overflow: hidden; cursor: pointer; background: var(--bg); border: 0; border-radius: 0; outline: 0;
+}
+.sbv-mapbox[hidden] { display: none; }
+.sbv-mapbox .sbv-mapmini { position: absolute; inset: 0; }
+.sbv-mapbox .sbv-mapmini-stage { width: 560px; }
+.sbv-mapbox:focus-visible { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--fg) 40%, transparent); }
+.sbv-mapbox.is-float { position: absolute; top: 0; right: 0; width: min(360px, 42%); z-index: 6; }
+/* the chat picker: centred on the screen, subsection tiles first */
+.sbv-map.is-picker { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: color-mix(in srgb, var(--bg) 55%, transparent); backdrop-filter: blur(2px); }
+.sbv-pick-card {
+  position: relative; width: min(760px, calc(100vw - 48px)); height: min(560px, calc(100vh - 48px)); overflow: hidden;
+  border-radius: 22px; background: var(--s1); border: 1px solid var(--line-2); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, .8);
+}
+@supports (corner-shape: squircle) { .sbv-pick-card { corner-shape: squircle; border-radius: 32px; } }
+.sbv-pick-body { position: absolute; inset: 0; overflow: auto; padding: 18px 18px 22px; }
+.sbv-pick-body > .vr, .sbv-pick-body .vr-home { height: auto; min-height: 100%; background: transparent; }
+.sbv-pick-x { position: absolute; z-index: 3; top: 10px; right: 10px; width: 32px; height: 32px; color: var(--fg-2); }
+.sbv-pick-x:hover { color: var(--fg); background: var(--s3); }
+.sbv-pick-body .vr-bar { padding-right: 40px; }
+
+/* ---------- Voice Chat: the overlay (Enter on the canvas, More → Voice Chat, Ctrl/⌘+Shift+V) ---------- */
+.vc-panel.is-overlay {
+  position: fixed; z-index: 70; left: 50%; right: auto; top: auto; bottom: 76px; transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px)); height: auto; max-height: min(62vh, 560px);
+  display: flex; flex-direction: column; border-radius: 20px; overflow: hidden;
+  background: color-mix(in srgb, var(--s1) 96%, transparent); border: 1px solid var(--line-2);
+  box-shadow: 0 30px 70px -24px rgba(0, 0, 0, .85); backdrop-filter: blur(10px);
+}
+.vc-panel.is-overlay[hidden] { display: none; }
+@supports (corner-shape: squircle) { .vc-panel.is-overlay { corner-shape: squircle; border-radius: 28px; } }
+.vc-panel.is-overlay .vc-ctls { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 10px 0; }
+.vc-ctl { width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--fg-2); cursor: pointer; }
+.vc-ctl:hover { background: var(--s3); color: var(--fg); }
+.vc-ctl.vc-tts.is-muted { color: var(--red, #ff5a5a); background: color-mix(in srgb, var(--red, #ff5a5a) 12%, transparent); }
+.vc-panel.is-overlay .vc-log { flex: 1 1 auto; min-height: 0; max-height: 40vh; overflow-y: auto; padding: 6px 14px 4px; gap: 8px; }
+.vc-panel.is-overlay .vc-empty { margin: 6px auto; font-size: 12px; }
+.vc-panel.is-overlay .vc-bubble { white-space: pre-wrap; }
+.vc-panel.is-overlay .vc-foot { flex: none; padding: 8px 10px 10px; }
+.vc-panel.is-overlay .vc-box { height: auto; min-height: 46px; align-items: flex-end; padding: 6px 6px 6px 12px; }
+.vc-panel.is-overlay .vc-box-ic { align-self: center; }
+.vc-panel.is-overlay .vc-input { height: 22px; max-height: 140px; resize: none; padding: 6px 0 4px; font: 400 14px/1.35 var(--f-sans, inherit); overflow-y: auto; }
+.vc-panel.is-overlay .vc-mic, .vc-panel.is-overlay .vc-send { align-self: flex-end; }
+
+/* ---------- Radio: the YouTube player sits at its on-screen size (see radio.js fitFrame) ---------- */
+.rd-yt { right: auto; bottom: auto; }
+.rd-stage .rd-shield { bottom: max(var(--rd-strip, 72px), 22%); }
+
+/* ---------- Canvas toolbar: a compact horizontal dock centred along the bottom of the canvas ----------
+   Same tools, same order, icons upright, same actions. Undo / Redo together on the right after a subtle divider.
+   Docked rails get their exact centre from js/space/dock.js; any other canvas uses the CSS centre. Phones keep
+   their own layout. */
+@media (min-width: 721px) {
+  .bp-rail, .vr-fv-rail.is-split {
+    top: auto !important; bottom: 14px; left: 50%; right: auto; transform: translateX(-50%) !important;
+    flex-direction: row !important; align-items: center !important; justify-content: center !important; gap: 0 !important;
+    max-height: none !important; max-width: calc(100% - 24px); width: max-content;
+    padding: 5px !important; border-radius: 16px !important;
+    background: #1f1f1f !important; border: 0 !important; box-shadow: 0 12px 30px -14px rgba(0, 0, 0, .9) !important;
+    pointer-events: auto;
+  }
+  [data-theme="light"] .bp-rail, [data-theme="light"] .vr-fv-rail.is-split { background: var(--s1) !important; border: 1px solid var(--line) !important; }
+  .space-host.has-sb .bp-page.is-world.show-chrome .bp-rail, .bp-page.is-world .bp-rail { left: 50%; }
+  .bp-rail > .bp-tools, .vr-fv-rail.is-split > .vr-fv-pill {
+    width: auto !important; flex-direction: row !important; align-items: center; gap: 2px !important;
+    padding: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important;
+    border-radius: 0 !important; overflow: visible !important; max-height: none !important; mask-image: none !important;
+  }
+  .bp-rail > .bp-history, .vr-fv-rail.is-split > .vr-fv-pill.is-hist {
+    margin-left: 6px; padding-left: 6px !important; border-left: 1px solid rgba(255, 255, 255, .1) !important;
+  }
+  [data-theme="light"] .bp-rail > .bp-history, [data-theme="light"] .vr-fv-rail.is-split > .vr-fv-pill.is-hist { border-left-color: var(--line) !important; }
+  .bp-rail .bp-tool, .vr-fv-rail .vr-fv-pill .bp-tool, .vr-fv-rail .vr-fv-pill .bp-tool:first-child { width: 40px; height: 40px; }
+  .bp-rail .bp-tool[aria-label="Insert"], .vr-fv-pill .bp-tool[aria-label="Insert"] { margin-top: 0; margin-left: 6px; }
+  .bp-rail .bp-tool svg, .vr-fv-pill .bp-tool svg { transform: none; rotate: none; }
+  /* the dock never slides sideways with the sidebar; it just stays centred */
+  .bp-rail[data-docked], .vr-fv-rail[data-docked] { transition: left .18s cubic-bezier(.2, .7, .2, 1); }
+  .vr-fv-stage.is-rail-off .vr-fv-rail { transform: translateX(-50%) translateY(12px) !important; }
+  .vr-fv-stage:not(.is-rail-off) .vr-fv-flow { padding-left: 0; padding-bottom: 72px; }
+  /* hidden: a small restore button at the bottom centre */
+  .vr-fv-railtab, .bp-dock-restore {
+    position: absolute; z-index: 20; left: 50%; top: auto; bottom: 12px; transform: translateX(-50%);
+    width: 34px; height: 22px; place-items: center; padding: 0; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--line-2); background: var(--s1); color: var(--fg-2); box-shadow: var(--shadow);
+  }
+  .vr-fv-railtab:hover, .bp-dock-restore:hover { color: var(--fg); }
+  .bp-dock-restore { display: none; }
+  .bp-page.is-world.rail-off > .bp-dock-restore,
+  .bp-page:not(.is-world):has(> .bp-rail.is-user-hidden) > .bp-dock-restore,
+  .bp-page.is-world:not(.rail-off):has(> .bp-rail.is-user-hidden) > .bp-dock-restore { display: grid; }
+  .space-host.is-viewmode .bp-dock-restore, .space-host.bp-compact-open .bp-page.is-world > .bp-dock-restore { display: none !important; }
+}
+@media (max-width: 720px) { .bp-dock-restore { display: none !important; } }
+/* the map box is the map only: no hints or empty-group notes */
+.sbv-mapbox .vr-hint, .sbv-mapbox .vr-group-empty, .sbv-mapbox .vr-bar, .sbv-mapbox .vr-fv-toggle { display: none !important; }

@@ -1003,6 +1003,10 @@ export function mountSpace(root) {
     setPref('spaceRail', !!on).catch(() => {});
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   }
+  // Dec 11: the docked toolbar's restore button / right-click Hide toolbar (board.js) flip the same switch
+  const onSpaceRail = (e) => setRail(!!e.detail?.on);
+  window.addEventListener('architect:space-rail', onSpaceRail);
+  offs.push(() => window.removeEventListener('architect:space-rail', onSpaceRail));
   async function settings(tab) {
     openSettings({
       tab, spaceId: await idFor('shared'),
@@ -1375,6 +1379,9 @@ export function mountSpace(root) {
     const ed = editor();
     if (!surf && ed && (ed.sel.size || ed.editingId)) return;
     e.preventDefault(); e.stopPropagation();
+    // Dec 11 — on the canvas, Enter opens the Voice Chat overlay with its composer focused (sidebar views keep
+    // the Enter prompt)
+    if (!surf) { voice.open(); return; }
     sayBar();
   };
   window.addEventListener('keydown', onEnter, true);

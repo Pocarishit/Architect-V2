@@ -45,6 +45,15 @@ function voices() {
   try { return window.speechSynthesis.getVoices() || []; } catch { return []; }
 }
 
+// Dec 11 — Voice Chat's speaker button: read-aloud on / off for you (this device). It only stops the reading — the
+// call, its microphone and Radio are never touched.
+const TTS_OFF = 'architect.tts.off';
+export const ttsOff = () => !!store.get(TTS_OFF, false);
+export function setTtsOff(off) {
+  store.set(TTS_OFF, !!off);
+  if (off) { try { window.speechSynthesis.cancel(); } catch {} }
+  window.dispatchEvent(new CustomEvent('architect:tts-off', { detail: { off: !!off } }));
+}
 export function speak(m, { force = false } = {}) {
   if (!ttsSupported() || !m?.text) return;
   if (!force && spoken.has(m.id)) return;
@@ -329,7 +338,7 @@ export function mountChat(body, el, w, { tts = false } = {}) {
     known.add(m.id);
     if (text === input.value) { input.value = ''; grow(); stopTyping(); }
     commit();
-    if (tts && !muted && m.text) speak(m);
+    if (tts && !muted && !ttsOff() && m.text) speak(m);
     paint(true);
   }
   function commit() {
@@ -437,7 +446,7 @@ export function mountChat(body, el, w, { tts = false } = {}) {
         if (known.has(m.id)) continue;
         known.add(m.id);
         if (typers.delete(m.by)) paintTyping();
-        if (tts && !muted && m.text && m.by !== me.id && m.ts > mountedAt - 15_000 && !expired(m)) speak(m);
+        if (tts && !muted && !ttsOff() && m.text && m.by !== me.id && m.ts > mountedAt - 15_000 && !expired(m)) speak(m);
       }
       // Lost in a simultaneous send (their copy didn't have yours yet): add it back.
       if ([...mineSent.entries()].some(([id, m]) => !ids.has(id) && !(tts && expired(m)))) { clearTimeout(retry); retry = setTimeout(commit, 250 + Math.random() * 250); }

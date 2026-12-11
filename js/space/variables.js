@@ -211,6 +211,7 @@ function innerRightPan(root) {
 }
 
 export function mountVariables(root, el0, w) {
+  const GLOBAL = !!w?.sidebar; // Dec 11: the sidebar's Variables view (one global chat pane)
   let el = el0;
   const me = api.auth.current()?.user;
   const memKey = `architect.var.${el.id}`;
@@ -300,7 +301,7 @@ export function mountVariables(root, el0, w) {
     return null;
   }
   const liveEd = () => { try { return w?.liveEditor?.() || w?.host?.editor?.() || null; } catch { return null; } };
-  const player = w?.preview || w?.field ? null : createVarPlayer({
+  const player = w?.preview || w?.field || w?.picker ? null : createVarPlayer({
     me,
     slotOf: () => box.querySelector('.vr-player-slot'),
     entryOf: () => (ready && open) || null,
@@ -316,7 +317,8 @@ export function mountVariables(root, el0, w) {
     return true;
   }
 
-  function render() { render0(); if (outbox?.size) markOutbox(); paintPick(); w?.onZones?.(); }
+  // Dec 11 — the sidebar's chat picker (w.picker): picking a chat hands it to the sidebar instead of opening it here
+  function render() { if (w?.picker && open) { const id = open; open = null; remember(); w.onPick?.(id); return; } render0(); if (outbox?.size) markOutbox(); paintPick(); w?.onZones?.(); }
   // Dec 3: a data change (a save here, a sync from elsewhere) refreshes the open chat in place — the canvas is
   // updated, not rebuilt, so embedded players keep loading / playing and nothing flashes.
   let paintedName = null;
@@ -345,6 +347,8 @@ export function mountVariables(root, el0, w) {
       return;
     }
     if (dragging || freeBusy()) { pending = true; return; }
+    // Dec 11: 'busy' means a field here has focus; if that field is gone (replaced without a blur), it isn't
+    if (busy && !(document.activeElement && box.contains(document.activeElement))) busy = false;
     if (busy) {
       // Typing a note: refresh the messages in place, keep the composer (and your cursor) alone.
       const x = open && entries().find((e) => e.id === open);
@@ -669,7 +673,7 @@ export function mountVariables(root, el0, w) {
     // holds the items you've already pulled onto it — that's what left the map an empty dotted grid).
     // Nov 27: the sidebar's map shows the same Free View canvas as the Variables object (every node where you
     // put it, links and arrows included) and fits it to the preview by zooming — the layout isn't touched.
-    const fvOn = freeOn() || (!!w?.field && !!secById(cur)?.free);
+    const fvOn = !w?.picker && (freeOn() || (!!w?.field && !!secById(cur)?.free)); // Dec 11: the picker is always the grid
     const cats = kids(cur);
     const list = inSec(cur);
 
@@ -738,10 +742,14 @@ export function mountVariables(root, el0, w) {
     } else if (w?.field) {
       // The sidebar's map (Nov 24): each subsection opens out in place — its variables and its own
       // subsections are on the map without opening it first.
-      main = h('div', { class: 'vr-grid is-groups' }, ...cards(), w?.preview ? null : addCard, ...cats.map((c) => group(c)));
+      // Dec 11 — the sidebar's map box (w.boxMap): the space's subsection tiles, then its own chats
+      main = w?.boxMap ? h('div', { class: 'vr-grid' }, ...tiles(), ...cards())
+        : h('div', { class: 'vr-grid is-groups' }, ...cards(), w?.preview ? null : addCard, ...cats.map((c) => group(c)));
       main.addEventListener('contextmenu', (e) => { if (e.target === main) gridMenu(e); });
     } else {
-      main = h('div', { class: 'vr-grid' }, ...tiles(), ...cards(), addCard);
+      main = w?.picker
+        ? h('div', { class: 'vr-grid' }, ...(sub ? [...cards(), ...tiles()] : [...tiles(), ...cards()])) // Dec 11: tiles first; inside a subsection, its chats
+        : h('div', { class: 'vr-grid' }, ...tiles(), ...cards(), addCard);
       main.addEventListener('contextmenu', (e) => { if (e.target === main) gridMenu(e); });
     }
 
@@ -754,8 +762,8 @@ export function mountVariables(root, el0, w) {
     // VARIABLES, like Path's day tabs — the header loses a whole row.
     if (w?.slot) w.slot.replaceChildren(tabs);
     // In the sidebar's map (w.field, Nov 23b) the space is the whole field: no tabs, no other spaces.
-    return fitVars(h('div', { class: ['vr-home', fvOn && 'is-free', w?.field && 'is-field'] }, w?.slot || w?.field ? null : tabs, w?.field ? null : banner,
-      w?.field ? null : h('div', { class: 'vr-bar' }, h('div', { class: 'vr-crumb' }, ...bar), fvToggle),
+    return fitVars(h('div', { class: ['vr-home', fvOn && 'is-free', w?.field && 'is-field'] }, w?.slot || w?.field || w?.picker ? null : tabs, w?.field || w?.picker ? null : banner,
+      w?.field || (w?.picker && !sub) ? null : h('div', { class: 'vr-bar' }, h('div', { class: 'vr-crumb' }, ...bar), w?.picker ? null : fvToggle),
       main,
       !list.length && !cats.length && !fvOn ? h('p', { class: 'vr-hint' }, 'A teacher, a committee, your family, the office — every influence gets its own space. Right-click here to add one.') : null));
   }
@@ -1070,7 +1078,8 @@ export function mountVariables(root, el0, w) {
     }
     // Nov 29f: photos and videos you just added show here at once (from this device) while they upload.
     for (const u of (upLocal.get(x.id) || [])) rows.push(localUpRow(x, u));
-    return rows.length ? rows : (x.notes?.length ? [] : [h('p', { class: 'sc-empty' }, `Notes on ${x.name}. Reflect, keep track, see how things change.`)]);
+    // Dec 11: no introductory line in the sidebar's global chat pane
+    return rows.length ? rows : (x.notes?.length || GLOBAL ? [] : [h('p', { class: 'sc-empty' }, `Notes on ${x.name}. Reflect, keep track, see how things change.`)]);
   }
   function localUpRow(x, u) {
     const media = u.items.map((it) => (it.kind === 'video'
@@ -1164,7 +1173,9 @@ export function mountVariables(root, el0, w) {
   // into a writing-only layout: the same chat fills the workspace, the canvas and its toolbar go out of view, and
   // the sidebar's left navigation stays. Restore split (same spot) brings the canvas back where you left it.
   // The open Variable, the conversation, the unsent draft and the canvas position / zoom survive either way.
-  let chatMax = !!store.get('architect.vr.chatMax', false);
+  // Dec 11 — in the sidebar's Variables view the chat is one global pane: no Maximize, no closing it, so
+  // switching chats never changes the pane or the canvas layout (board objects keep both, as before).
+  let chatMax = GLOBAL ? false : !!store.get('architect.vr.chatMax', false);
   function setChatMax(on) {
     const ta = box.querySelector('.vr-input');
     const typing = !!ta && document.activeElement === ta;
@@ -1179,7 +1190,7 @@ export function mountVariables(root, el0, w) {
       if (t2 && typing) { t2.focus({ preventScroll: true }); try { t2.setSelectionRange(caret[0], caret[1]); } catch {} }
     });
   }
-  let chatOff = !!store.get('architect.vr.chatOff', false);
+  let chatOff = GLOBAL ? false : !!store.get('architect.vr.chatOff', false);
   function setChatOff(on) {
     const ta = box.querySelector('.vr-input');
     if (ta && !editing) draft = ta.value;
@@ -1210,7 +1221,8 @@ export function mountVariables(root, el0, w) {
     // the window when it opens again.
     const edge = h('div', { class: 'vr-dock-edge', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Resize the chat', tabindex: 0, title: 'Drag to resize' });
     // Dec 3: no header row on the chat — Maximize / Restore is a small icon beside the message field.
-    const dock = h('div', { class: 'vr-dock' }, chatMax ? null : edge, list, editingHere ? editBar(x) : null, compose);
+    // Dec 11 — the sidebar's Variables map rides at the top of the global chat pane (w.dockTop)
+    const dock = h('div', { class: ['vr-dock', w?.dockTop && 'has-top'] }, w?.dockTop || null, chatMax ? null : edge, list, editingHere ? editBar(x) : null, compose);
     w?.chatToggle?.replaceChildren(); // no Show / Hide chat any more
     list.addEventListener('scroll', () => { dockScroll = list.scrollTop; }, { passive: true });
     requestAnimationFrame(() => { list.scrollTop = dockScroll ?? list.scrollHeight; });
@@ -1277,7 +1289,7 @@ export function mountVariables(root, el0, w) {
       let closing = false;
       const mv = (ev) => {
         const want = w0 + (x0 - ev.clientX);
-        closing = want < MIN - 70;
+        closing = !GLOBAL && want < MIN - 70;
         split.classList.toggle('is-dock-closing', closing);
         dock.style.width = `${Math.round(Math.min(maxW(), Math.max(MIN, want)))}px`;
       };
@@ -1406,13 +1418,13 @@ export function mountVariables(root, el0, w) {
     const compose = h('div', { class: ['vr-compose sc-compose', editingHere && 'is-editing'] },
       h('button', { class: ['sc-plus', sending && 'is-busy'], type: 'button', 'aria-label': 'Add a photo', disabled: sending, onclick: async () => { const fs = await pickMedia({ accept: 'image/*,video/*' }); if (fs.length) sendFiles(x.id, fs); } },
         sending ? h('span', { class: 'dots-loader sm' }, h('i'), h('i'), h('i')) : icon('plus', 18)),
-      free ? h('button', {
+      free && !GLOBAL ? h('button', {
         type: 'button', class: ['vr-maxbtn', chatMax && 'is-on'], 'aria-pressed': String(chatMax),
         'aria-label': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip': chatMax ? 'Restore split' : 'Maximize chat', 'data-tip-pos': 'top',
         onclick: () => setChatMax(!chatMax),
       }, icon(chatMax ? 'exitFullscreen' : 'fullscreen', 15)) : null,
       ta);
-    const wrap = h('div', { class: ['vr-chat is-sc', fvOn && 'is-free', free && 'has-dock'] }, head,
+    const wrap = h('div', { class: ['vr-chat is-sc', fvOn && 'is-free', free && 'has-dock'] }, head, free ? null : w?.dockTop || null,
       finding ? findBar() : null,
       kamiWorkerBanner(x),
       free ? fvDock(x, free, editingHere, compose) : h('div', { class: 'vr-msgs sc-list', role: 'log' }, orderRows(x)),
@@ -1696,7 +1708,7 @@ export function mountVariables(root, el0, w) {
   render();
   const off = src.on((d, keys) => { if (keys && keys.every((k) => k === 'ideas')) return; renderData(); }); // ideas share the row: don't repaint for them
   // Enter to talk (Nov 24): an open chat here is where the composer sends.
-  const offSay = w?.field ? () => {} : registerVarChat({
+  const offSay = w?.field || w?.picker ? () => {} : registerVarChat({
     root: box,
     isOpen: () => !!open && entries().some((e) => e.id === open),
     name: () => entries().find((e) => e.id === open)?.name || 'this chat',

@@ -5,7 +5,7 @@
 // canvas's left edge, still bottom-aligned with the ⋮. Pan and zoom don't move it; window resizes, the sidebar
 // pinning and the list scrolling are followed. Phones, floating Blueprint windows and the mini map keep their
 // own layout.
-const GAP = 8, EDGE = 10, MIN_BOTTOM = 8;
+const EDGE = 10;
 const rails = new Set();
 let raf = 0, wired = false;
 
@@ -15,44 +15,34 @@ function clear(rail) {
   for (const k of ['top', 'bottom', 'left', 'transform', 'maxHeight']) rail.style[k] = '';
 }
 
+// Dec 11 — the canvas toolbar is a compact horizontal dock, centred along the bottom edge of the canvas you can
+// see (a pinned sidebar doesn't count as canvas; one that only peeks over it does). Tools keep their order; Undo / Redo sit together on
+// the right after a subtle divider (css/dec11.css). Pan and zoom don't move it; resizes are followed.
 function place(rail) {
   if (!rail.isConnected) { rails.delete(rail); return; }
   const ok = innerWidth > 720
     && rail.closest('.space-host')
     && rail.closest('.bp-page.is-world, .bp-page.is-inline-bp, .sbv, .bpc-layer.is-inline')
     && !rail.closest('.bp-window, .sbv-mapmini');
-  const sb = ok ? document.querySelector('.space-host .sb-rail') : null;
-  const more = sb?.querySelector('.sb-more');
   const parent = rail.offsetParent;
-  if (!ok || !sb || !more || !parent || getComputedStyle(rail).display === 'none') { clear(rail); return; }
+  if (!ok || !parent || getComputedStyle(rail).display === 'none') { clear(rail); return; }
   const pr = parent.getBoundingClientRect();
   if (!pr.width || !pr.height) return;
-  const hostR = (sb.offsetParent || document.body).getBoundingClientRect();
-  // where the ⋮ sits when the sidebar is showing (its slide-in transform doesn't count)
-  const dotsRight = hostR.left + sb.offsetLeft + sb.offsetWidth;
-  // Dec 1: the whole stack sits one toolbar slot higher — the centre of its bottom button (Redo) lines up one
-  // slot above the centre of the ⋮. The slot is the toolbar's own button pitch, so it holds at any size.
-  const mr = more.getBoundingClientRect();
-  const dotsMid = mr.top + mr.height / 2;
-  const btns = [...rail.querySelectorAll('.bp-tool')].filter((b) => b.offsetParent && b.getBoundingClientRect().height);
-  const rr = rail.getBoundingClientRect();
-  const last = btns[btns.length - 1], prev = btns[btns.length - 2];
-  const lr = last?.getBoundingClientRect(), pv = prev?.getBoundingClientRect();
-  const slot = lr ? (pv && Math.abs(pv.left - lr.left) < 2 ? (lr.top + lr.height / 2) - (pv.top + pv.height / 2) : lr.height + 4) : 0;
-  const belowMid = lr ? rr.bottom - (lr.top + lr.height / 2) : 0; // rail bottom edge → bottom button's centre
-  const dotsBottom = lr && slot > 0 ? dotsMid - slot + belowMid : mr.bottom;
-  // Nov 30: when the sidebar auto-hides (sb-auto, not peeking) the canvas reaches the window's edge, so the
-  // rail slides left to that edge instead of waiting at the old offset. Tools and Undo / Redo move together.
-  const host = sb.closest('.space-host');
-  const sideHidden = !!host && host.classList.contains('sb-auto') && !host.classList.contains('sb-peek');
-  const left = (sideHidden ? pr.left + EDGE : Math.max(dotsRight + GAP, pr.left + EDGE)) - pr.left;
-  const bottom = Math.max(MIN_BOTTOM, pr.bottom - dotsBottom);
+  let left = pr.left;
+  const sb = document.querySelector('.space-host .sb-rail');
+  const host = sb?.closest('.space-host');
+  const sideShown = !!host && !host.classList.contains('sb-auto'); // a pinned sidebar takes room; a peek only overlays
+  if (sb && sideShown) {
+    const hostR = (sb.offsetParent || document.body).getBoundingClientRect();
+    left = Math.max(left, hostR.left + sb.offsetLeft + sb.offsetWidth);
+  }
+  const mid = (left + pr.right) / 2 - pr.left;
   rail.dataset.docked = '1';
   rail.style.top = 'auto';
-  rail.style.transform = 'none';
-  rail.style.left = `${Math.round(left)}px`;
-  rail.style.bottom = `${Math.round(bottom)}px`;
-  rail.style.maxHeight = `${Math.max(120, Math.round(pr.height - bottom - 12))}px`;
+  rail.style.transform = 'translateX(-50%)';
+  rail.style.left = `${Math.round(mid)}px`;
+  rail.style.bottom = `${EDGE + 4}px`;
+  rail.style.maxHeight = '';
 }
 
 function all() { raf = 0; for (const r of [...rails]) place(r); }

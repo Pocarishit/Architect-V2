@@ -89,9 +89,17 @@ const RAIL_ICONS = {
     + '<path d="M7.6 14.6c2.9 1.9 5.9 1.9 8.8 0" stroke-width="2" fill="none"/>',
   cam: '<rect x="2.8" y="6.3" width="12.6" height="11.4" rx="3" fill="currentColor" stroke="none"/>'
     + '<path d="M16.8 10.5 20.4 8.4c.5-.3 1.1.1 1.1.7v5.8c0 .6-.6 1-1.1.7l-3.6-2.1z" fill="currentColor" stroke-width="1.2"/>',
+  // Dec 11 — Variables: a white document outline (folded corner, two short lines). Path: a filled white
+  // diagonal quill (feather vane with a central shaft, the nib at the lower left).
+  doc: '<path d="M6.4 3.2h7.6l4.6 4.6v12a1.2 1.2 0 0 1-1.2 1.2H6.4a1.2 1.2 0 0 1-1.2-1.2V4.4a1.2 1.2 0 0 1 1.2-1.2z" stroke-width="1.8" fill="none"/>'
+    + '<path d="M14 3.2v3.4a1.2 1.2 0 0 0 1.2 1.2h3.4" stroke-width="1.8" fill="none"/>'
+    + '<path d="M8.6 12.6h6.8M8.6 16.2h4.6" stroke-width="1.8" fill="none"/>',
+  quill: '<defs><mask id="sbm-quill" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/><path d="M7.6 16.4 19.4 4.6" stroke="#000" stroke-width="1.1" fill="none"/><path d="M12.6 11.4 9.9 10.9M15.3 8.7l-2.6-.5M14.1 13.9l-.5-2.7M16.8 11.2l-.5-2.6" stroke="#000" stroke-width=".9" fill="none"/></mask></defs>'
+    + '<path d="M20.6 3.4c-5.2.4-9.4 2.6-11.6 6.4-1.1 1.9-1.6 3.9-1.6 5.9l1.3 1.3c2 0 4-.5 5.9-1.6 3.8-2.2 6-6.4 6.4-11.6z" fill="currentColor" stroke="none" mask="url(#sbm-quill)"/>'
+    + '<path d="M8.4 15.6 3.6 20.4" stroke-width="2" fill="none"/>',
   dcompass: '<circle cx="12" cy="4.9" r="1.55"/><path d="M12 2.2v1.15"/><path d="M11.1 6.25 6.2 20.2M12.9 6.25l4.9 13.95"/><path d="M7.9 15.2c2.6 1.5 5.6 1.5 8.2 0"/>',
 };
-const BOLD = new Set(['planet', 'pen', 'drafter', 'cam']);
+const BOLD = new Set(['planet', 'pen', 'drafter', 'cam', 'doc', 'quill']);
 export function railIcon(name) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', '22'); s.setAttribute('height', '22');
@@ -190,34 +198,44 @@ export function mountSidebar(ctx) {
   };
   window.addEventListener('architect:call-state', onCallState);
   offs.push(() => window.removeEventListener('architect:call-state', onCallState));
+  // Dec 11 — one red rounded-square bubble, behind the selected control only. It's one element kept across
+  // repaints, so switching moves it (a short slide) to the newly selected control; the others sit bare on the rail.
+  const bubble = h('span', { class: 'sb-bubble', 'aria-hidden': 'true' });
+  function placeBubble() {
+    const on = rail.querySelector(':scope > .sb-item.is-on:not([data-v="space"]):not(.sb-more)');
+    if (!on) { bubble.classList.remove('is-on'); return; }
+    const y = on.offsetTop + on.offsetHeight / 2, x = on.offsetLeft + on.offsetWidth / 2;
+    const first = !bubble.classList.contains('is-on');
+    if (first) bubble.classList.add('no-anim');
+    bubble.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    bubble.classList.add('is-on');
+    if (first) requestAnimationFrame(() => bubble.classList.remove('no-anim'));
+  }
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => placeBubble()); ro.observe(rail); offs.push(() => ro.disconnect()); }
   function paintRail() {
     rail.replaceChildren(
+      bubble,
       item('space', 'logo', 'Overview', () => show('space')),
-      item('variables', 'planet', 'Variables', () => show('variables')),
-      item('path', 'pen', 'Path', () => show('path')),
-      // Nov 27 — Blueprints opens the Blueprint view (a library-style canvas); Personal Space switches to your
-      // personal space (it replaces the action removed from the canvas menu).
-      item('blueprints', 'drafter', 'Blueprints', () => ctx.openBlueprints?.(), { 'aria-current': 'false', class: 'sb-item' }),
+      // Dec 11 — below the logo: Variables (document) then Path (quill). Blueprints and Call left the rail
+      // (both are in More); positions, click targets and actions of these two are unchanged.
+      item('variables', 'doc', 'Variables', () => show('variables')),
+      item('path', 'quill', 'Path', () => show('path')),
       ...views().map((v) => item(`custom:${v.id}`, 'square', v.name || 'My view', () => show(`custom:${v.id}`), {
         oncontextmenu: (e) => { e.preventDefault(); viewMenu({ x: e.clientX, y: e.clientY }, v); },
       })),
-      // Dec 9 — Call: below the other icons. Opens the existing call flow (in a call, it leaves it).
-      item('call', 'cam', callOn ? 'Leave call' : 'Call', () => liveAction('call'), {
-        class: ['sb-item', 'sb-call', callOn && 'is-on'], 'aria-current': 'false', 'aria-pressed': String(callOn),
-      }),
       // More sits at the very bottom of the rail (Nov 25).
       h('span', { class: 'sb-push', 'aria-hidden': 'true' }),
       // Nov 29: no show/hide button — the rail slides in from the left edge and away again.
       item('more', 'dots', 'More', (b) => moreMenu(b), { class: 'sb-item sb-more' }));
+    placeBubble();
     ctx.onRail?.(railSpec());
   }
 
   // What the rail holds, for the phone's icon sidebar (the same icons, in the same order).
   const railSpec = () => [
     { id: 'space', svg: railIcon('logo'), label: 'Overview' },
-    { id: 'variables', svg: railIcon('planet'), label: 'Variables' },
-    { id: 'path', svg: railIcon('pen'), label: 'Path' },
-    { id: 'blueprints', svg: railIcon('drafter'), label: 'Blueprints', run: () => ctx.openBlueprints?.() },
+    { id: 'variables', svg: railIcon('doc'), label: 'Variables' },
+    { id: 'path', svg: railIcon('quill'), label: 'Path' },
     ...views().map((v) => ({ id: `custom:${v.id}`, svg: railIcon('square'), label: v.name || 'My view' })),
     { id: 'more', svg: railIcon('dots'), label: 'More', bottom: true },
   ];
@@ -238,6 +256,9 @@ export function mountSidebar(ctx) {
       { label: 'Settings', icon: 'settings', onSelect: () => ctx.openSettings('general') },
       { label: 'Profile', icon: 'user', onSelect: () => ctx.openSettings('profile') },
       { label: 'Custom', icon: 'layers', onSelect: () => newView() },
+      // Dec 11 — Blueprints and Call left the rail; they're here
+      { label: 'Blueprints', icon: 'board', onSelect: () => ctx.openBlueprints?.() },
+      { label: callOn ? 'Leave call' : 'Call', icon: 'video', onSelect: () => liveAction('call') },
       { label: 'Voice Chat', icon: 'speaker', kbd: 'Ctrl+Shift+V', onSelect: () => window.dispatchEvent(new CustomEvent('architect:voice-chat', { detail: { from: cur || 'space' } })) },
       // Dec 9 — what the removed floating control bar held (other than Call) stays reachable here
       { label: 'Present Board', icon: 'present', onSelect: () => liveAction('present') },
@@ -490,7 +511,7 @@ export function mountSidebar(ctx) {
     let cat = st.cat || null;      // a top-level section id, or "s:<sharedItemId>" for someone else's space
     let open = st.open || null;    // entry id
     let mapMode = null;            // null | 'compact' | 'full'
-    let sideHidden = !!st.sideHidden;
+    let sideHidden = false; // Dec 11: the left navigation (Zones) is gone — the canvas reaches the left edge
     let adding = null;             // { parent } — the inline "new chat" field is open under this section
     let renaming = null;           // { kind: 'entry' | 'sec', id } — renaming in place
     const remember = () => store.set(vmem, { cat, open, sideHidden });
@@ -563,14 +584,21 @@ export function mountSidebar(ctx) {
       try { chatCtl?.destroy?.(); } catch {}
       chatHost.replaceChildren();
       chatKey = key;
-      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, source: S(), onZones: () => { paintZones(); }, liveEditor: () => { try { return ctx.editor?.() || null; } catch { return null; } } });
+      chatCtl = mountVariables(chatHost, { id: `sidebar-${me.id}-${key}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, sidebar: true, chatTools, chatToggle, dockTop: mapBox, source: S(), onZones: () => { paintZones(); }, liveEditor: () => { try { return ctx.editor?.() || null; } catch { return null; } } });
       return chatCtl;
     }
     const side = h('aside', { class: 'sbv-side' });
     const top = h('div', { class: 'sbv-cats', role: 'tablist', 'aria-label': 'Spaces' });
     const main = h('div', { class: 'sbv-main' }, top, chatHost, organHost);
     const mapLayer = h('div', { class: 'sbv-map', hidden: true });
-    v.append(side, main, mapLayer);
+    // Dec 11 — the left navigation (AI selector, Zones heading, list, gutter, divider) is gone: the canvas runs
+    // to the left edge. Its top-right row (Search, Select, ···, Private) is replaced by the Variables map, which
+    // fills the top of the one global chat pane. Click anywhere on it to pick a chat (the picker opens centred).
+    const mapBox = h('div', { class: 'sbv-mapbox', role: 'button', tabindex: 0, 'aria-label': 'Pick a chat', title: 'Pick a chat',
+      onclick: () => openPicker(),
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPicker(); } } });
+    v.append(main, mapLayer);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => { const r = mapBox.getBoundingClientRect(); if (r.width) v.style.setProperty('--sbv-dockw', `${Math.round(r.width)}px`); }); ro.observe(mapBox); offs.push(() => ro.disconnect()); }
     // Nov 27 — drag the sidebar's right edge to make it wider or narrower (remembered on your account).
     // Dec 1 — the sidebar is a share of the Variables box, not a fixed width: make Architect (or the window)
     // bigger and it grows with it. Drag it to any size between 12% and 75%. Everything inside — names, headings,
@@ -677,7 +705,10 @@ export function mountSidebar(ctx) {
         : s?.organs ? h('span', { class: 'sbv-share is-ro', title: 'The Organ chats are private to you' }, icon('lock', 15), h('span', {}, 'PRIVATE'))
           : isForeign() ? h('span', { class: 'sbv-share is-ro' }, icon('users', 15), h('span', {}, `SHARED BY ${(foreignItem()?.data?.owner || '').toUpperCase()}`)) : null;
       mineTabs.forEach((b, i) => { b.dataset.top = tops()[i].id; b.addEventListener('pointerdown', (e) => dragTab(e, b)); });
-      top.replaceChildren(h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }), chatTools, shareBtn || '', chatToggle);
+      // Dec 11: Search, Select, ··· and the Private badge left this row (the map took their place). Sharing is
+      // unchanged — Share / Make private stays in the space's right-click menu.
+      void shareBtn;
+      top.replaceChildren(h('div', { class: 'sbv-cats-row' }, ...mineTabs, ...theirs), h('span', { class: 'sbv-flex' }));
     }
     // Nov 30 — drag a section title (Position, Network, Traits…) left or right to reorder it. A line shows
     // where it will land; a plain click still opens it. Only the order changes (saved on your account).
@@ -780,7 +811,6 @@ export function mountSidebar(ctx) {
       list = list || h('div', { class: 'sbv-list', role: 'list' });
       paintZones();
       side.replaceChildren(h('header', { class: 'sbv-spacebar' }, h('span', { class: 'wg-grip sbv-dothandle', 'aria-hidden': 'true' }), pick), zoneBox, sizer);
-      destroyMini();
       paintList();
       paintSideHandle();
     }
@@ -805,7 +835,7 @@ export function mountSidebar(ctx) {
       window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up);
     });
     sideHandle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sideHidden = false; remember(); paint(); } });
-    function paintSideHandle() { if (sideHidden) { if (!sideHandle.isConnected) v.prepend(sideHandle); } else sideHandle.remove(); }
+    function paintSideHandle() { sideHandle.remove(); } // Dec 11: no left pane to reopen
     let list = null;
     const inline = (placeholder, done, value = '') => {
       const inp = h('input', { class: 'sbv-inline', placeholder, value, maxlength: 120, 'aria-label': placeholder, spellcheck: false });
@@ -995,6 +1025,52 @@ export function mountSidebar(ctx) {
         mini.node,
         h('button', { type: 'button', class: 'sbv-mapsq-full', 'aria-label': 'Open the map full screen', title: 'Open the map', onclick: (e) => { e.stopPropagation(); openMap('full'); } }, icon('fullscreen', 14)));
     }
+    // Dec 11 — the map box at the top of the chat pane: the space's real map (subsection tiles with their own
+    // gradients and dotted lettering), laid out at the box's own shape and scaled to it, so tiles stay square.
+    function paintMapBox() {
+      if (!rootId() || isOrgans()) { destroyMini(); mapBox.replaceChildren(); mapBox.hidden = true; return; }
+      mapBox.hidden = false;
+      const key = `${cat}`;
+      if (!mini || mini.key !== key) {
+        destroyMini();
+        const stage = h('div', { class: 'sbv-mapmini-stage', 'aria-hidden': 'true', inert: '' });
+        const node = h('div', { class: 'sbv-mapmini' }, stage);
+        const ctl = mountVariables(stage, { id: `sidebar-mini-${me.id}-${cat}`, kind: 'variables', sections: [], entries: [] }, { host: { personal: false }, field: true, boxMap: true, source: S(), preview: true });
+        ctl.show?.({ section: rootId(), sub: null, open: null });
+        const fit = () => {
+          const w = node.clientWidth, hh = node.clientHeight;
+          if (!w || !hh) return;
+          const k = w / 560;
+          node.style.setProperty('--mk', String(k));
+          stage.style.height = `${Math.round(hh / k)}px`;
+        };
+        const ro = new ResizeObserver(fit); ro.observe(node);
+        mini = { key, node, ctl, ro };
+        requestAnimationFrame(fit);
+      } else mini.ctl.show?.({ section: rootId(), sub: null, open: null });
+      if (mini.node.parentNode !== mapBox) mapBox.replaceChildren(mini.node);
+    }
+    // Click the map box: the picker opens centred — subsection tiles first, a subsection shows only its chats,
+    // and picking a chat closes the picker and loads that thread in the pane below the map.
+    function openPicker() {
+      if (!rootId() || isOrgans()) return;
+      closeMap();
+      mapMode = 'picker';
+      const body = h('div', { class: 'sbv-pick-body' });
+      const card = h('div', { class: 'sbv-pick-card', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Pick a chat' }, body,
+        h('button', { type: 'button', class: 'sbv-icon sbv-pick-x', 'aria-label': 'Close', title: 'Close (Esc)', onclick: closeMap }, icon('close', 15)));
+      mapLayer.replaceChildren(card);
+      mapLayer.classList.add('is-picker');
+      mapLayer.hidden = false;
+      mapLayer.onpointerdown = (e) => { if (e.target === mapLayer) closeMap(); };
+      document.body.classList.add('sbv-map-open');
+      mapCtl = mountVariables(body, { id: `sidebar-pick-${me.id}-${cat}`, kind: 'variables', sections: [], entries: [] }, {
+        host: { personal: false }, picker: true, source: S(),
+        onPick: (id) => { open = id; remember(); closeMap(); paint(); },
+      });
+      mapCtl.show?.({ section: rootId(), sub: null, open: null });
+      requestAnimationFrame(() => card.querySelector('.vr-cat, .vr-card')?.focus({ preventScroll: true }));
+    }
     function destroyMini() { if (!mini) return; try { mini.ro.disconnect(); mini.ctl.destroy?.(); } catch {} mini = null; }
     function openMap(mode) {
       mapMode = mode;
@@ -1029,7 +1105,7 @@ export function mountSidebar(ctx) {
       while (s?.parent && !seen.has(s.id)) { seen.add(s.id); s = secById(s.parent); }
       return s?.id || null;
     }
-    function closeMap() { if (mapCtl?._watch) clearInterval(mapCtl._watch); mapCtl?.destroy(); mapCtl = null; mapMode = null; mapLayer.hidden = true; mapLayer.replaceChildren(); document.body.classList.remove('sbv-map-open'); }
+    function closeMap() { if (mapCtl?._watch) clearInterval(mapCtl._watch); mapCtl?.destroy(); mapCtl = null; mapMode = null; mapLayer.hidden = true; mapLayer.classList.remove('is-picker'); mapLayer.onpointerdown = null; mapLayer.replaceChildren(); document.body.classList.remove('sbv-map-open'); }
     const onEsc = (e) => { if (e.key === 'Escape' && mapMode && !document.querySelector('.dlg, .menu')) { e.preventDefault(); closeMap(); } };
     window.addEventListener('keydown', onEsc);
 
@@ -1049,11 +1125,15 @@ export function mountSidebar(ctx) {
       chatHost.hidden = !x;
       if (!x) {
         chatTools.replaceChildren(); chatToggle.replaceChildren();
-        main.append(blank(rootId() ? (sideHidden ? 'Open the sidebar to pick a chat.' : 'Pick a chat on the left — or make a new one.') : 'Right-click the top bar to add a space.'));
+        main.append(blank(rootId() ? 'Click the map to pick a chat — or right-click the space’s name for New chat.' : 'Right-click the top bar to add a space.'));
+        paintMapBox(); if (rootId()) { mapBox.classList.add('is-float'); main.append(mapBox); }
         return;
       }
+      mapBox.classList.remove('is-float');
+      paintMapBox();
       const st2 = ctl.state?.() || {};
       if (st2.open !== x.id) ctl.show({ section: topOf(x.id), sub: null, open: x.id });
+      else if (!mapBox.closest('.vr-chat')) ctl.show({ section: topOf(x.id), sub: null, open: x.id, force: true });
     }
     const blank = (t) => h('div', { class: 'sbv-blank' }, h('span', { class: 'sbv-blank-ic' }, icon('chat', 22)), h('p', {}, t));
 
@@ -1084,7 +1164,7 @@ export function mountSidebar(ctx) {
       if (s.organs) {
         menu(anchor, [
           { header: s.name },
-          { label: 'New organ', icon: 'plus', onSelect: () => { if (cat !== s.id) pickCat(s.id); adding = { parent: 'organs' }; paintList(); } },
+          { label: 'New organ', icon: 'plus', onSelect: async () => { if (cat !== s.id) pickCat(s.id); const n = (await promptDialog('New organ', { maxLength: 120, ok: 'Create' }))?.trim(); if (n) ensureOrgans().add(n).then(() => paintList(true)); } },
           { label: 'Rename', icon: 'edit', onSelect: () => rename(s) },
           { label: 'Color', icon: 'textColor', onSelect: () => pickColor(anchor, s.color).then((c) => { if (c !== undefined) patchMine(s.id, { color: c }); }) },
           { label: s.img ? 'Change cover' : 'Add a cover', icon: 'image', onSelect: () => setCover(s) },
@@ -1100,7 +1180,7 @@ export function mountSidebar(ctx) {
       const theirs = isForeign();
       menu(anchor, [
         { header: s.name },
-        { label: 'New chat', icon: 'plus', onSelect: () => { adding = { parent: s.id }; paintList(); } },
+        { label: 'New chat', icon: 'plus', onSelect: () => newChat(s) },
         { label: 'New sub-section', icon: 'folder', onSelect: () => newSub(s) },
         { label: 'Rename', icon: 'edit', onSelect: () => rename(s) },
         { label: 'Color', icon: 'textColor', onSelect: () => pickColor(anchor, s.color).then((c) => { if (c !== undefined) patchSec(s.id, { color: c }); }) },
@@ -1108,7 +1188,6 @@ export function mountSidebar(ctx) {
         s.img ? { label: 'Remove cover', icon: 'eyeOff', onSelect: () => patchSec(s.id, { img: null }) } : null,
         theirs ? null : { label: s.share?.item ? 'Make private' : 'Share with your Space', icon: s.share?.item ? 'lock' : 'users', onSelect: () => toggleShare(s) },
         { label: 'Open map', icon: 'grid', onSelect: () => openMap('compact') },
-        { label: 'Sidebar icon size…', icon: 'image', onSelect: () => iconSizer(anchor instanceof Element ? anchor : side.querySelector('.sbv-spacepick') || side) },
         '-',
         undoItem(),
         theirs ? null : { label: 'New space…', icon: 'plus', onSelect: newCategory },
@@ -1156,7 +1235,7 @@ export function mountSidebar(ctx) {
     function groupMenu(anchor, s) {
       menu(anchor, [
         { header: s.name },
-        { label: 'New chat here', icon: 'plus', onSelect: () => { adding = { parent: s.id }; paintList(); } },
+        { label: 'New chat here', icon: 'plus', onSelect: () => newChat(s) },
         { label: 'New sub-section', icon: 'folder', onSelect: () => newSub(s) },
         { label: 'Rename', icon: 'edit', kbd: 'Dbl-click', onSelect: () => { renaming = { kind: 'sec', id: s.id }; paintList(); } },
         { label: 'Color', icon: 'textColor', onSelect: () => pickColor(anchor, s.color).then((c) => { if (c !== undefined) patchSec(s.id, { color: c }); }) },
@@ -1214,6 +1293,10 @@ export function mountSidebar(ctx) {
       const n = await promptDialog(`New sub-section in ${parent.name}`, { maxLength: 120, ok: 'Create' });
       if (!n?.trim()) return;
       setV({ sections: [...sections(), { id: uid(), name: n.trim().slice(0, 120), parent: parent.id }] });
+    }
+    async function newChat(parent) {
+      const n = (await promptDialog(`New chat in ${parent.name}`, { placeholder: 'Chat name', maxLength: 120, ok: 'Create' }))?.trim();
+      if (n) createChat(parent.id, n);
     }
     function createChat(parent, name) {
       if (typing()) document.activeElement.blur();

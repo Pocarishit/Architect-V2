@@ -1,3 +1,4 @@
+import './core/clicks.js'; // Dec 11: first, so a lost release or a swapped button never eats a click
 import { api } from './data/api.js';
 import { parseRoute } from './core/router.js';
 import { closeFloating } from './core/ui.js';

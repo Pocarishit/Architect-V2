@@ -1149,7 +1149,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
         h('span', { class: 'fi-hlabel', 'data-sp': sp.id, style: { left: `${x0 + 10}px`, top: `${TY + 14}px`, '--sp': sp.color } }, sp.label));
     });
     // Dec 4e: no hour ticks or timestamps on the bar — only the Set-Points
-    under.push(h('span', { class: 'fi-hend', style: { left: `${xOf(1440) + 10}px`, top: `${TY - 7}px` } }, 'NEW MORNING'));
+    // Dec 11 — no gray label after the bar's right end
     // Dec 10 — an invisible strip over the trunk takes the right-click (the trunk itself ignores the pointer)
     const hit = h('i', { class: 'fi-hbarhit', style: { left: `${PL}px`, width: `${TW}px`, top: `${TY - Math.max(TH, 16) / 2}px`, height: `${Math.max(TH, 16)}px` }, title: 'Right-click: timeline length and bar thickness', 'aria-hidden': 'true' });
     hit.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); barMenu({ x: e.clientX, y: e.clientY }); });
@@ -1175,7 +1175,7 @@ export function mountFleeting(root, el0, w, opts = {}) {
     svg.replaceChildren(...paths);
     // + Add Moment on the trunk (at Now today, at GM on another day), like the vertical timeline
     ht.append(addMomentBtn((m) => ({ left: `${xOf(m) + 16}px`, top: `${TY}px` }), 'is-h'));
-    if (!list.length) ht.append(h('p', { class: 'fi-hempty', style: { left: `${PL}px`, top: `${TY - 64}px` } }, 'No moments on this day yet.'));
+    // Dec 11 — an empty day shows just the timeline (no placeholder message)
     lookupWho(list.map((f) => f.by), () => { if (tab === 'story') refresh(); });
     if (first) {
       stage.scrollTop = Math.max(0, TY * (Number(ht.style.zoom) || 1) - (stage.clientHeight || 400) / 2);
